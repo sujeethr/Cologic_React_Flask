@@ -1,0 +1,454 @@
+from flask import Blueprint, request, jsonify
+from flask_jwt_extended import jwt_required, get_jwt_identity
+from models import db, SecondaryOrder, Inventory, CologicUser, Brand, Store
+from datetime import datetime, UTC, timedelta
+import uuid
+
+orders_bp = Blueprint('orders', __name__)
+
+@orders_bp.route('/secondary-orders', methods=['GET'])
+@jwt_required()
+def get_secondary_orders():
+    """Get all secondary orders with optional filtering"""
+    try:
+        # Get query parameters
+        page = request.args.get('page', 1, type=int)
+        per_page = request.args.get('per_page', 25, type=int)
+        search = request.args.get('search', '', type=str)
+        status = request.args.get('status', '', type=str)
+        city = request.args.get('city', '', type=str)
+        start_date = request.args.get('start_date', '', type=str)
+        end_date = request.args.get('end_date', '', type=str)
+        sort_by = request.args.get('sort_by', 'booking_date', type=str)
+        sort_order = request.args.get('sort_order', 'desc', type=str)
+        
+        # Set default date range if not provided (last 2 days)
+        if not start_date:
+            yesterday = (datetime.now() - timedelta(days=1)).strftime('%Y-%m-%d')
+            start_date = yesterday
+        if not end_date:
+            today = datetime.now().strftime('%Y-%m-%d')
+            end_date = today
+            
+        print(f"🔍 API Request params: page={page}, per_page={per_page}, search='{search}', status='{status}', city='{city}', dates={start_date} to {end_date}, sort={sort_by} {sort_order}")
+        
+        # Build query with joins to get brand and store names from inventory schema
+        query = db.session.query(
+            SecondaryOrder,
+            Brand.brand_name,
+            Store.store_name
+        ).outerjoin(
+            Brand, SecondaryOrder.order_brand == Brand.brand_id
+        ).outerjoin(
+            Store, SecondaryOrder.store_id == Store.store_id
+        )
+        
+        # Apply filters
+        if search:
+            query = query.filter(
+                db.or_(
+                    SecondaryOrder.order_number.ilike(f'%{search}%'),
+                    db.cast(SecondaryOrder.order_no, db.String).ilike(f'%{search}%'),
+                    Brand.brand_name.ilike(f'%{search}%'),
+                    Store.store_name.ilike(f'%{search}%'),
+                    SecondaryOrder.order_city.ilike(f'%{search}%')
+                )
+            )
+        
+        if status and status != 'All':
+            query = query.filter(SecondaryOrder.order_status == status)
+            
+        if city and city != 'All':
+            query = query.filter(SecondaryOrder.order_city == city)
+            
+        # Apply date range filter (always applied with defaults)
+        try:
+            start_date_obj = datetime.strptime(start_date, '%Y-%m-%d').date()
+            query = query.filter(db.func.date(SecondaryOrder.booking_date) >= start_date_obj)
+        except ValueError:
+            # If date parsing fails, use yesterday as default
+            yesterday = (datetime.now() - timedelta(days=1)).date()
+            query = query.filter(db.func.date(SecondaryOrder.booking_date) >= yesterday)
+                
+        try:
+            end_date_obj = datetime.strptime(end_date, '%Y-%m-%d').date()
+            query = query.filter(db.func.date(SecondaryOrder.booking_date) <= end_date_obj)
+        except ValueError:
+            # If date parsing fails, use today as default
+            today = datetime.now().date()
+            query = query.filter(db.func.date(SecondaryOrder.booking_date) <= today)
+        
+        # Apply sorting with proper column mapping
+        # For joined columns, we need to sort by the joined table columns
+        if sort_by == 'brand_name':
+            if sort_order == 'desc':
+                query = query.order_by(Brand.brand_name.desc().nulls_last())
+            else:
+                query = query.order_by(Brand.brand_name.asc().nulls_last())
+        elif sort_by == 'store_name':
+            if sort_order == 'desc':
+                query = query.order_by(Store.store_name.desc().nulls_last())
+            else:
+                query = query.order_by(Store.store_name.asc().nulls_last())
+        else:
+            # For other columns, map to SecondaryOrder columns
+            column_mapping = {
+                'order_number': 'order_number',
+                'city': 'order_city',
+                'locality': 'order_locality',
+                'trip': 'trip_number',
+                'invoice_number': 'invoice_id',
+                'order_quantity': 'order_qty',
+                'invoice_amount': 'invoice_amount',
+                'cologic_charges': 'cologic_charges',
+                'driver': 'trip_assigned',
+                'order_date': 'booking_date',
+                'status': 'order_status'
+            }
+            
+            actual_column = column_mapping.get(sort_by, 'booking_date')
+            sort_column = getattr(SecondaryOrder, actual_column, SecondaryOrder.booking_date)
+            
+            if sort_order == 'desc':
+                query = query.order_by(sort_column.desc().nulls_last())
+            else:
+                query = query.order_by(sort_column.asc().nulls_last())
+        
+        # Paginate
+        paginated_results = query.paginate(
+            page=page, 
+            per_page=per_page, 
+            error_out=False
+        )
+        
+        # Convert to dict with proper brand and store names
+        orders_data = []
+        for order, brand_name, store_name in paginated_results.items:
+            order_dict = order.to_dict(brand_name=brand_name, store_name=store_name)
+            orders_data.append(order_dict)
+
+        print(f"📦 Returning {len(orders_data)} orders out of {paginated_results.total} total")
+
+        return jsonify({
+            'isSuccess': True,
+            'data': {
+                'orders': orders_data,
+                'pagination': {
+                    'page': page,
+                    'pages': paginated_results.pages,
+                    'per_page': per_page,
+                    'total': paginated_results.total,
+                    'has_next': paginated_results.has_next,
+                    'has_prev': paginated_results.has_prev
+                }
+            },
+            'message': 'Secondary orders retrieved successfully'
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error retrieving secondary orders: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/debug/schema', methods=['GET'])
+@jwt_required()
+def debug_schema():
+    """Debug endpoint to check schema alignment"""
+    try:
+        # Test query
+        sample_order = db.session.query(SecondaryOrder).first()
+        if sample_order:
+            return jsonify({
+                'isSuccess': True,
+                'data': {
+                    'sample_order': sample_order.to_dict(),
+                    'table_columns': [c.name for c in SecondaryOrder.__table__.columns],
+                    'database_name': db.engine.url.database,
+                    'schema': 'inventory'
+                },
+                'message': 'Schema debug info retrieved successfully'
+            })
+        else:
+            return jsonify({
+                'isSuccess': True,
+                'data': {
+                    'sample_order': None,
+                    'table_columns': [c.name for c in SecondaryOrder.__table__.columns],
+                    'database_name': db.engine.url.database,
+                    'schema': 'inventory'
+                },
+                'message': 'No orders found, but schema info retrieved'
+            })
+    except Exception as e:
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error getting schema debug info: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/secondary-orders', methods=['POST'])
+@jwt_required()
+def create_secondary_order():
+    """Create a new secondary order"""
+    try:
+        current_user_id = get_jwt_identity()
+        data = request.get_json()
+        
+        # Generate order number if not provided
+        if not data.get('order_number'):
+            # Format: S-MM-YYYY-XXXX
+            now = datetime.now()
+            # Get the next sequence number (simplified)
+            last_order = SecondaryOrder.query.filter(
+                SecondaryOrder.order_number.like(f'S-{now.month:02d}-{now.year}-%')
+            ).order_by(SecondaryOrder.order_number.desc()).first()
+            
+            if last_order:
+                last_seq = int(last_order.order_number.split('-')[-1])
+                next_seq = last_seq + 1
+            else:
+                next_seq = 1000
+                
+            order_number = f'S-{now.month:02d}-{now.year}-{next_seq}'
+        else:
+            order_number = data['order_number']
+        
+        # Create new order
+        new_order = SecondaryOrder(
+            order_number=order_number,
+            brand_name=data.get('brand_name'),
+            store_name=data.get('store_name'),
+            city=data.get('city'),
+            locality=data.get('locality'),
+            trip=data.get('trip'),
+            invoice_number=data.get('invoice_number'),
+            order_quantity=data.get('order_quantity', 0),
+            invoice_amount=data.get('invoice_amount', 0),
+            cologic_charges=data.get('cologic_charges', 0),
+            driver=data.get('driver'),
+            order_date=datetime.strptime(data['order_date'], '%Y-%m-%d') if data.get('order_date') else datetime.now(),
+            status=data.get('status', 'Pending'),
+            comments=data.get('comments'),
+            created_by=current_user_id
+        )
+        
+        db.session.add(new_order)
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': new_order.to_dict(),
+            'message': 'Secondary order created successfully'
+        }), 201
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error creating secondary order: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/secondary-orders/<int:order_id>', methods=['GET'])
+@jwt_required()
+def get_secondary_order(order_id):
+    """Get a specific secondary order"""
+    try:
+        order = SecondaryOrder.query.get_or_404(order_id)
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': order.to_dict(),
+            'message': 'Secondary order retrieved successfully'
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error retrieving secondary order: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/secondary-orders/<int:order_id>', methods=['PUT'])
+@jwt_required()
+def update_secondary_order(order_id):
+    """Update a secondary order"""
+    try:
+        order = SecondaryOrder.query.get_or_404(order_id)
+        data = request.get_json()
+        
+        # Update fields
+        for field in ['brand_name', 'store_name', 'city', 'locality', 'trip', 
+                     'invoice_number', 'order_quantity', 'invoice_amount', 
+                     'cologic_charges', 'driver', 'status', 'comments']:
+            if field in data:
+                setattr(order, field, data[field])
+        
+        if 'order_date' in data:
+            order.order_date = datetime.strptime(data['order_date'], '%Y-%m-%d')
+        
+        order.updated_at = datetime.now(UTC)
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': order.to_dict(),
+            'message': 'Secondary order updated successfully'
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error updating secondary order: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/secondary-orders/<int:order_id>', methods=['DELETE'])
+@jwt_required()
+def delete_secondary_order(order_id):
+    """Delete a secondary order"""
+    try:
+        order = SecondaryOrder.query.get_or_404(order_id)
+        
+        db.session.delete(order)
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Secondary order deleted successfully'
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error deleting secondary order: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/inventory', methods=['GET'])
+@jwt_required()
+def get_inventory():
+    """Get inventory items"""
+    try:
+        # Get query parameters
+        page = request.args.get('page', 1, type=int)
+        per_page = request.args.get('per_page', 25, type=int)
+        search = request.args.get('search', '', type=str)
+        city = request.args.get('city', '', type=str)
+        
+        # Build query
+        query = Inventory.query
+        
+        # Apply filters
+        if search:
+            query = query.filter(
+                db.or_(
+                    Inventory.product_name.ilike(f'%{search}%'),
+                    Inventory.brand_name.ilike(f'%{search}%'),
+                    Inventory.store_name.ilike(f'%{search}%')
+                )
+            )
+            
+        if city and city != 'All':
+            query = query.filter(Inventory.city == city)
+        
+        # Order by most recent first
+        query = query.order_by(Inventory.updated_at.desc())
+        
+        # Paginate
+        paginated_inventory = query.paginate(
+            page=page, 
+            per_page=per_page, 
+            error_out=False
+        )
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': {
+                'inventory': [item.to_dict() for item in paginated_inventory.items],
+                'pagination': {
+                    'page': page,
+                    'pages': paginated_inventory.pages,
+                    'per_page': per_page,
+                    'total': paginated_inventory.total,
+                    'has_next': paginated_inventory.has_next,
+                    'has_prev': paginated_inventory.has_prev
+                }
+            },
+            'message': 'Inventory retrieved successfully'
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error retrieving inventory: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/cities', methods=['GET'])
+@jwt_required()
+def get_cities():
+    """Get unique cities from orders and inventory"""
+    try:
+        # Get cities from secondary orders
+        order_cities = db.session.query(SecondaryOrder.order_city).distinct().filter(
+            SecondaryOrder.order_city.isnot(None), 
+            SecondaryOrder.order_city != ''
+        ).all()
+        
+        # Combine and deduplicate
+        all_cities = set()
+        for city_tuple in order_cities:
+            if city_tuple[0] and city_tuple[0].strip():
+                all_cities.add(city_tuple[0].strip())
+        
+        cities = sorted(list(all_cities))
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': cities,
+            'message': 'Cities retrieved successfully'
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error retrieving cities: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/brands', methods=['GET'])
+@jwt_required()
+def get_brands():
+    """Get unique brands from orders and inventory"""
+    try:
+        # Get brands from the brands table
+        brand_records = db.session.query(Brand.brand_name).distinct().filter(
+            Brand.brand_name.isnot(None),
+            Brand.brand_name != ''
+        ).all()
+        
+        # Convert to list
+        all_brands = []
+        for brand_tuple in brand_records:
+            if brand_tuple[0] and brand_tuple[0].strip():
+                all_brands.append(brand_tuple[0].strip())
+        
+        brands = sorted(all_brands)
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': brands,
+            'message': 'Brands retrieved successfully'
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error retrieving brands: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500

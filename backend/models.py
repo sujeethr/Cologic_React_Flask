@@ -1,0 +1,213 @@
+from flask_sqlalchemy import SQLAlchemy
+from datetime import datetime, UTC
+import bcrypt
+
+db = SQLAlchemy()
+
+class CologicUser(db.Model):
+    """Maps to existing admin.Logins table in PostgreSQL"""
+    __tablename__ = 'Logins'
+    __table_args__ = {'schema': 'admin'}
+    
+    # Primary key
+    LoginIID = db.Column('LoginIID', db.BigInteger, primary_key=True)
+    
+    # Core user fields - these definitely exist
+    LoginUserID = db.Column('LoginUserID', db.String(255))
+    LoginEmailID = db.Column('LoginEmailID', db.String(255), unique=True, nullable=False)
+    UserName = db.Column('UserName', db.String(255))
+    ProfileFile = db.Column('ProfileFile', db.String(255))
+    
+    # Password fields - confirmed to exist
+    Password = db.Column('Password', db.String(255))
+    PasswordHint = db.Column('PasswordHint', db.String(255))
+    PasswordSalt = db.Column('PasswordSalt', db.String(255))
+    
+    # Foreign key relationships - confirmed to exist
+    CustomerID = db.Column('CustomerID', db.BigInteger)
+    SupplierID = db.Column('SupplierID', db.BigInteger)
+    EmployeeID = db.Column('EmployeeID', db.BigInteger)
+    
+    # Status - confirmed to exist
+    StatusID = db.Column('StatusID', db.SmallInteger)
+    
+    # Basic timestamp - confirmed to exist
+    LastLoginDate = db.Column('LastLoginDate', db.DateTime)
+    
+    # Basic site info - confirmed to exist
+    SiteID = db.Column('SiteID', db.Integer)
+    
+    def __repr__(self):
+        return f'<CologicUser {self.LoginEmailID}>'
+    
+    def verify_password(self, password):
+        """Verify password against existing .NET hash format"""
+        if not self.Password:
+            return False
+        
+        try:
+            # TODO: Implement actual .NET password verification
+            return bcrypt.checkpw(password.encode('utf-8'), self.Password.encode('utf-8'))
+        except:
+            return False
+    
+    def to_dict(self):
+        """Convert user object to dictionary for JSON response"""
+        return {
+            'login_iid': self.LoginIID,
+            'login_user_id': self.LoginUserID,
+            'login_email_id': self.LoginEmailID,
+            'user_name': self.UserName,
+            'full_name': self.UserName or self.LoginUserID,
+            'profile_file': self.ProfileFile,
+            'customer_id': self.CustomerID,
+            'supplier_id': self.SupplierID,
+            'employee_id': self.EmployeeID,
+            'status_id': self.StatusID,
+            'last_login_date': self.LastLoginDate.isoformat() if self.LastLoginDate else None,
+            'site_id': self.SiteID,
+            'is_active': self.StatusID == 1 if self.StatusID else True,
+            
+            # Additional fields for compatibility with React frontend
+            'loginID': str(self.LoginIID),
+            'userID': self.LoginIID,
+            'sessionId': f'flask_session_{self.LoginIID}'
+        }
+
+class UserSession(db.Model):
+    """Track user sessions for JWT token management"""
+    __tablename__ = 'user_sessions'
+    
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.BigInteger, db.ForeignKey('admin.Logins.LoginIID'), nullable=False)
+    session_id = db.Column(db.String(255), unique=True, nullable=False)
+    ip_address = db.Column(db.String(45))
+    is_active = db.Column(db.Boolean, default=True)
+    created_at = db.Column(db.DateTime, default=lambda: datetime.now(UTC))
+    last_activity = db.Column(db.DateTime, default=lambda: datetime.now(UTC))
+    
+    user = db.relationship('CologicUser', backref='sessions')
+
+class Brand(db.Model):
+    """Maps to existing inventory.brands table in PostgreSQL"""
+    __tablename__ = 'brands'
+    __table_args__ = {'schema': 'inventory'}
+    
+    brand_id = db.Column('brand_id', db.Integer, primary_key=True)
+    brand_name = db.Column('brand_name', db.Text)
+    address = db.Column('address', db.Text)
+    gstno = db.Column('gstno', db.Text)
+    contactno = db.Column('contactno', db.Integer)
+    billing_method = db.Column('billing_method', db.Text)
+    billing_rate = db.Column('billing_rate', db.Numeric(10, 0))
+    legal_entity = db.Column('legal_entity', db.Text)
+    fssai_no = db.Column('fssai_no', db.Text)
+
+class Store(db.Model):
+    """Maps to existing inventory.stores table in PostgreSQL"""
+    __tablename__ = 'stores'
+    __table_args__ = {'schema': 'inventory'}
+    
+    store_id = db.Column('store_id', db.Integer, primary_key=True)
+    store_name = db.Column('store_name', db.Text)
+    store_locality = db.Column('store_locality', db.Text)
+    address = db.Column('address', db.Text)
+    city_id = db.Column('city_id', db.Integer)
+    brand_master = db.Column('brand_master', db.Text)
+    locality_1 = db.Column('locality_1', db.Text)
+    salesman_name = db.Column('salesman_name', db.Text)
+    status = db.Column('status', db.Text)
+    warehouse_master = db.Column('warehouse_master', db.Text)
+    latitude = db.Column('latitude', db.Numeric(12, 8))
+    longitude = db.Column('longitude', db.Numeric(12, 8))
+
+class Inventory(db.Model):
+    """Maps to existing inventories table in PostgreSQL"""
+    __tablename__ = 'inventories'
+    
+    # Primary key
+    id = db.Column('id', db.BigInteger, primary_key=True)
+    
+    # Core inventory fields
+    product_name = db.Column('product_name', db.String(255))
+    brand_name = db.Column('brand_name', db.String(255))
+    store_name = db.Column('store_name', db.String(255))
+    city = db.Column('city', db.String(255))
+    locality = db.Column('locality', db.String(255))
+    quantity = db.Column('quantity', db.Integer)
+    price = db.Column('price', db.Numeric(10, 2))
+    
+    # Timestamps
+    created_at = db.Column('created_at', db.DateTime, default=lambda: datetime.now(UTC))
+    updated_at = db.Column('updated_at', db.DateTime, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
+    
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'product_name': self.product_name,
+            'brand_name': self.brand_name,
+            'store_name': self.store_name,
+            'city': self.city,
+            'locality': self.locality,
+            'quantity': self.quantity,
+            'price': float(self.price) if self.price else 0,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+        }
+
+class SecondaryOrder(db.Model):
+    """Maps to existing inventory.secondaryorders table in PostgreSQL"""
+    __tablename__ = 'secondaryorders'
+    __table_args__ = {'schema': 'inventory'}
+    
+    # Primary key
+    order_no = db.Column('order_no', db.Integer, primary_key=True)
+    
+    # Core order fields matching exact database schema
+    order_brand = db.Column('order_brand', db.Integer)  # Foreign key to inventory.brands table
+    booking_date = db.Column('booking_date', db.DateTime)  # timestamp without time zone
+    store_id = db.Column('store_id', db.Integer)  # Foreign key to inventory.stores table
+    delivery_reqd_date = db.Column('delivery_reqd_date', db.Date)
+    order_qty = db.Column('order_qty', db.Integer)
+    order_city = db.Column('order_city', db.Text)
+    order_locality = db.Column('order_locality', db.Text)
+    trip_number = db.Column('trip_number', db.Text)
+    trip_assigned = db.Column('trip_assigned', db.Integer)
+    invoice_date = db.Column('invoice_date', db.Date)
+    invoice_id = db.Column('invoice_id', db.String(45))
+    invoice_amount = db.Column('invoice_amount', db.Numeric(10, 0))
+    cologic_charges = db.Column('cologic_charges', db.Numeric(10, 0))
+    order_status = db.Column('order_status', db.String(45))
+    order_city_id = db.Column('order_city_id', db.Integer)
+    order_number = db.Column('order_number', db.Text)
+    vehicle_id = db.Column('vehicle_id', db.Text)
+    origin_warehouse_id = db.Column('origin_warehouse_id', db.Integer)
+
+    
+    def to_dict(self, brand_name=None, store_name=None):
+        return {
+            'id': self.order_no,
+            'order_no': self.order_no,
+            'order_number': self.order_number or f'ORD-{self.order_no}',
+            'brand_name': brand_name or 'Unknown Brand',
+            'store_name': store_name or 'Unknown Store',
+            'city': self.order_city or '',
+            'locality': self.order_locality or '',
+            'trip': self.trip_number or '',
+            'invoice_number': self.invoice_id or '',
+            'order_quantity': self.order_qty or 0,
+            'invoice_amount': float(self.invoice_amount) if self.invoice_amount else 0.0,
+            'cologic_charges': float(self.cologic_charges) if self.cologic_charges else 0.0,
+            'driver': str(self.trip_assigned) if self.trip_assigned else '',
+            'order_date': self.booking_date.strftime('%Y-%m-%d') if self.booking_date else '',
+            'booking_date': self.booking_date.isoformat() if self.booking_date else None,
+            'status': self.order_status or 'Pending',
+            'delivery_reqd_date': self.delivery_reqd_date.strftime('%Y-%m-%d') if self.delivery_reqd_date else '',
+            'invoice_date': self.invoice_date.strftime('%Y-%m-%d') if self.invoice_date else '',
+            'vehicle_id': self.vehicle_id or '',
+            'origin_warehouse_id': self.origin_warehouse_id,
+            'order_brand_id': self.order_brand,
+            'store_id': self.store_id,
+            'order_city_id': self.order_city_id,
+            'trip_assigned': self.trip_assigned
+        }
