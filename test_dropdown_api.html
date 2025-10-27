@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Test Dropdown API</title>
+</head>
+<body>
+    <h1>Dropdown API Test</h1>
+    <div id="results"></div>
+    
+    <script>
+        // Test the dropdown API endpoints
+        async function testDropdownAPI() {
+            const resultsDiv = document.getElementById('results');
+            
+            try {
+                resultsDiv.innerHTML += '<h2>Testing Brands Endpoint (without auth)</h2>';
+                
+                // Test without authentication first
+                const response = await fetch('http://localhost:8000/api/v1/orders/dropdown/brands');
+                const data = await response.json();
+                
+                resultsDiv.innerHTML += `<p>Status: ${response.status}</p>`;
+                resultsDiv.innerHTML += `<p>Response: ${JSON.stringify(data, null, 2)}</p>`;
+                
+                if (response.status === 401) {
+                    resultsDiv.innerHTML += '<p><strong>✅ Confirmed: Authentication required</strong></p>';
+                }
+                
+            } catch (error) {
+                resultsDiv.innerHTML += `<p>❌ Error: ${error.message}</p>`;
+            }
+        }
+        
+        // Run test when page loads
+        testDropdownAPI();
+    </script>
+</body>
+</html>

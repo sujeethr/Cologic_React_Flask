@@ -133,6 +133,118 @@ class OrdersApiService {
 
     return this.handleResponse(response);
   }
+
+  // ============================================
+  // DROPDOWN APIS MATCHING .NET PATTERNS
+  // ============================================
+
+  // Get brands for dropdown - matches .NET MutualController.GetBrands()
+  async getDropdownBrands(brandId?: number, cityId?: number) {
+    const queryParams = new URLSearchParams();
+    if (brandId) queryParams.append('brandId', brandId.toString());
+    if (cityId) queryParams.append('cityId', cityId.toString());
+
+    const response = await fetch(
+      `${API_BASE_URL}/orders/dropdown/brands?${queryParams}`,
+      {
+        method: 'GET',
+        headers: this.getAuthHeaders(),
+      }
+    );
+
+    return this.handleResponse(response);
+  }
+
+  // Get stores for dropdown - matches .NET MutualController.GetStores(brandId, cityId)
+  async getDropdownStores(brandId?: string, cityId?: string) {
+    const queryParams = new URLSearchParams();
+    if (brandId) queryParams.append('brandId', brandId);
+    if (cityId) queryParams.append('cityId', cityId);
+
+    const response = await fetch(
+      `${API_BASE_URL}/orders/dropdown/stores?${queryParams}`,
+      {
+        method: 'GET',
+        headers: this.getAuthHeaders(),
+      }
+    );
+
+    return this.handleResponse(response);
+  }
+
+  // Get warehouses for dropdown - matches .NET MutualController.GetWarehouses(brandId, cityId)
+  async getDropdownWarehouses(brandId?: string, cityId?: string) {
+    const queryParams = new URLSearchParams();
+    if (brandId) queryParams.append('brandId', brandId);
+    if (cityId) queryParams.append('cityId', cityId);
+
+    const response = await fetch(
+      `${API_BASE_URL}/orders/dropdown/warehouses?${queryParams}`,
+      {
+        method: 'GET',
+        headers: this.getAuthHeaders(),
+      }
+    );
+
+    return this.handleResponse(response);
+  }
+
+  // Get cities for dropdown - filtered by brand if provided
+  async getDropdownCities(brandId?: string) {
+    const queryParams = new URLSearchParams();
+    if (brandId) queryParams.append('brandId', brandId);
+
+    const response = await fetch(
+      `${API_BASE_URL}/orders/dropdown/cities?${queryParams}`,
+      {
+        method: 'GET',
+        headers: this.getAuthHeaders(),
+      }
+    );
+
+    return this.handleResponse(response);
+  }
+
+  // Product search matching .NET ProductSKUController.ProductSKUSearch
+  async searchProductsSKU(params: {
+    lookupName?: string;
+    searchText?: string;
+    brandId?: number;
+    cityId?: number;
+    inventoryCheck?: boolean;
+    dataSize?: number;
+  }) {
+    const queryParams = new URLSearchParams();
+    if (params.lookupName) queryParams.append('lookupName', params.lookupName);
+    if (params.searchText) queryParams.append('searchText', params.searchText);
+    if (params.brandId) queryParams.append('brandId', params.brandId.toString());
+    if (params.cityId) queryParams.append('cityId', params.cityId.toString());
+    if (params.inventoryCheck !== undefined) queryParams.append('inventoryCheck', params.inventoryCheck.toString());
+    if (params.dataSize) queryParams.append('dataSize', params.dataSize.toString());
+
+    const response = await fetch(
+      `${API_BASE_URL}/orders/dropdown/products/search?${queryParams}`,
+      {
+        method: 'GET',
+        headers: this.getAuthHeaders(),
+      }
+    );
+
+    return this.handleResponse(response);
+  }
+
+  // Get product batches - matches .NET ProductSKUController.GetProductBatches
+  async getProductBatches(skuId: number) {
+    const response = await fetch(
+      `${API_BASE_URL}/orders/dropdown/products/${skuId}/batches`,
+      {
+        method: 'GET',
+        headers: this.getAuthHeaders(),
+      }
+    );
+
+    return this.handleResponse(response);
+  }
 }
 
 export const ordersApiService = new OrdersApiService();

@@ -48,6 +48,7 @@ import {
 } from '@mui/icons-material';
 import { SecondaryOrder } from '../../types/orders';
 import { ordersApiService } from '../../services/ordersApi';
+import SecondaryOrderForm from './SecondaryOrderForm';
 
 // Resizable Table Cell Component
 const ResizableTableCell: React.FC<{
@@ -151,6 +152,7 @@ const SecondaryOrders: React.FC = () => {
   const [openDialog, setOpenDialog] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<SecondaryOrder | null>(null);
   const [isEditing, setIsEditing] = useState(false);
+  const [showCreateForm, setShowCreateForm] = useState(false);
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [error, setError] = useState<string | null>(null);
@@ -284,9 +286,12 @@ const SecondaryOrders: React.FC = () => {
   };
 
   const handleNewOrder = () => {
-    setSelectedOrder(null);
-    setIsEditing(false);
-    setOpenDialog(true);
+    setShowCreateForm(true);
+  };
+
+  const handleCloseCreateForm = () => {
+    setShowCreateForm(false);
+    loadOrders(); // Refresh the orders list
   };
 
   const handleEditOrder = (order: SecondaryOrder) => {
@@ -790,7 +795,22 @@ const SecondaryOrders: React.FC = () => {
         </CardContent>
       </Card>
 
-      {/* Order Dialog */}
+      {/* Create New Order Dialog */}
+      <Dialog 
+        open={showCreateForm} 
+        onClose={handleCloseCreateForm}
+        maxWidth="lg"
+        fullWidth
+        PaperProps={{
+          sx: { height: '90vh' }
+        }}
+      >
+        <DialogContent sx={{ p: 0 }}>
+          <SecondaryOrderForm onClose={handleCloseCreateForm} />
+        </DialogContent>
+      </Dialog>
+
+      {/* View/Edit Order Dialog */}
       <Dialog 
         open={openDialog} 
         onClose={() => setOpenDialog(false)}
@@ -798,7 +818,7 @@ const SecondaryOrders: React.FC = () => {
         fullWidth
       >
         <DialogTitle>
-          {isEditing ? 'Edit Secondary Order' : selectedOrder ? 'View Secondary Order' : 'New Secondary Order'}
+          {isEditing ? 'Edit Secondary Order' : 'View Secondary Order'}
         </DialogTitle>
         <DialogContent>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 2 }}>

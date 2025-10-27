@@ -1,61 +1,84 @@
-# Cologic ERP - React + Flask Migration
+# Cologic ERP - React + .NET Web API Migration
 
-🚀 **Modern web application stack migrating from .NET Core to React + Flask**
+🚀 **Modern React frontend with enterprise .NET Web API backend**
+
+⚠️ **STRATEGIC UPDATE**: Originally prototyped with Flask, now migrating to existing .NET Web API infrastructure for optimal performance and team efficiency.
 
 ## Architecture Overview
 
+### Current State (Development)
 ```
 Cologic_React_Flask/
-├── backend/           # Flask REST API
-│   ├── app.py        # Main Flask application
-│   ├── auth.py       # JWT authentication routes
-│   ├── models.py     # SQLAlchemy models
-│   ├── requirements.txt
-│   ├── .env          # Environment variables
-│   └── venv/         # Python virtual environment
-├── frontend/         # React TypeScript app
+├── backend/           # Flask REST API (PROTOTYPE - TO BE DEPRECATED)
+│   ├── app.py        # Flask application (proof of concept)
+│   ├── auth.py       # JWT authentication (prototype)
+│   ├── models.py     # SQLAlchemy models (validation)
+│   └── requirements.txt
+├── frontend/         # React TypeScript app (PRODUCTION READY)
 │   ├── src/
 │   │   ├── components/
-│   │   │   └── auth/
-│   │   │       └── LoginForm.tsx
+│   │   │   ├── auth/LoginForm.tsx
+│   │   │   ├── orders/SecondaryOrders/
+│   │   │   └── layout/Dashboard.tsx
 │   │   ├── services/
-│   │   │   └── api.ts        # API service with JWT handling
+│   │   │   └── api.ts        # API service (to be updated for .NET)
 │   │   ├── types/
 │   │   │   └── auth.ts       # TypeScript interfaces
 │   │   └── App.tsx           # Main React component
-│   ├── package.json
-│   └── node_modules/
-└── README.md         # This file
+│   └── package.json
+└── README.md
+```
+
+### Target Architecture (.NET Web API Integration)
+```
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────┐
+│     React       │───▶│  .NET Web API    │───▶│ PostgreSQL  │
+│   TypeScript    │    │ (Cologic.PublicApi)│    │  Database   │
+│   (Frontend)    │    │   (Backend)      │    │             │
+└─────────────────┘    └──────────────────┘    └─────────────┘
 ```
 
 ## Technology Stack
 
-### Backend (Flask)
-- **Flask 3.0** - Web framework
-- **Flask-JWT-Extended** - JWT authentication
-- **SQLAlchemy** - Database ORM
-- **psycopg2-binary** - PostgreSQL adapter
-- **Flask-CORS** - Cross-origin requests
+### 🎯 Target Production Stack
 
-### Frontend (React)
+#### Backend (.NET Web API)
+- **.NET 9.0** - Enterprise web framework
+- **Entity Framework Core** - Advanced ORM with existing models
+- **Hangfire** - Background job processing
+- **Swagger/OpenAPI** - API documentation
+- **Built-in Authentication** - Enterprise security
+
+#### Frontend (React)
 - **React 19** with TypeScript
 - **Material-UI** - Component library
 - **React Hook Form** - Form handling
+- **React Query** - Server state management
 - **Axios** - HTTP client
-- **Yup** - Form validation
 
-### Database
+#### Database
 - **PostgreSQL** - Production database (existing)
-- **Schema**: `admin.Logins` table for user authentication
+- **Entity Framework Models** - Complete schema with relationships
+- **Business Logic** - TransactionBL, WarehouseBL (existing)
 
-## Quick Start
+### 📦 Legacy/Prototype Components
+
+#### Flask Backend (Proof of Concept)
+- **Flask 3.0** - Validated React integration ✅
+- **SQLAlchemy** - Confirmed database connectivity ✅
+- **JWT Authentication** - Proved auth flow works ✅
+- **Status**: Successful prototype, ready for .NET migration
+
+## 🚀 Development Setup
+
+### Current Development (Flask Prototype)
 
 ### Prerequisites
 - Python 3.12+
 - Node.js 18+
 - Access to PostgreSQL database
 
-### Backend Setup
+#### Flask Prototype Setup (Current)
 ```bash
 cd backend
 python -m venv venv
@@ -64,17 +87,29 @@ pip install -r requirements.txt
 python app.py
 ```
 
-### Frontend Setup
+#### React Frontend Setup
 ```bash
 cd frontend
 npm install
 npm start
 ```
 
-### Access Points
-- **Frontend**: http://localhost:3000
-- **Backend API**: http://localhost:8000
+#### Current Access Points
+- **React Frontend**: http://localhost:3000
+- **Flask API**: http://localhost:8000 (prototype)
 - **API Health**: http://localhost:8000/api/v1/health
+
+### Future .NET Web API Setup
+```bash
+# Navigate to existing .NET solution
+cd "c:\Cologic Skien\Cologic.Erp"
+dotnet run --project ..\Cologic.PublicApi\Cologic.PublicApi.csproj
+```
+
+#### Target Access Points
+- **React Frontend**: http://localhost:3000 (same)
+- **.NET Web API**: https://localhost:5001/api (enterprise)
+- **Swagger Documentation**: https://localhost:5001/swagger
 
 ## Migration Progress
 

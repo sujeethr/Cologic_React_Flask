@@ -452,3 +452,281 @@ def get_brands():
             'message': f'Error retrieving brands: {str(e)}',
             'errors': {'general': [str(e)]}
         }), 500
+
+# ============================================
+# DROPDOWN ENDPOINTS MATCHING .NET PATTERNS
+# ============================================
+
+@orders_bp.route('/dropdown/brands', methods=['GET'])
+@jwt_required()
+def get_dropdown_brands():
+    """Get brands for dropdown - matches .NET MutualController.GetBrands()"""
+    try:
+        # Get filter parameters (optional for brands)
+        brand_id = request.args.get('brandId', type=int)
+        city_id = request.args.get('cityId', type=int)
+        
+        # Get brands from database
+        query = db.session.query(
+            Brand.brand_id.label('Key'),
+            Brand.brand_name.label('Value')
+        ).filter(
+            Brand.brand_name.isnot(None),
+            Brand.brand_name != ''
+        )
+        
+        # Apply filters if provided (for consistency with .NET)
+        if brand_id:
+            query = query.filter(Brand.brand_id == brand_id)
+            
+        brands = query.order_by(Brand.brand_name).all()
+        
+        # Convert to dictionary format matching .NET Select2 format
+        dropdown_data = [{'Key': str(b.Key), 'Value': b.Value} for b in brands]
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': dropdown_data,
+            'message': 'Brands retrieved successfully'
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error retrieving brands dropdown: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/dropdown/stores', methods=['GET'])
+@jwt_required()
+def get_dropdown_stores():
+    """Get stores for dropdown - matches .NET MutualController.GetStores(brandId, cityId)"""
+    try:
+        # Get filter parameters (matching .NET signature)
+        brand_id = request.args.get('brandId', type=int)
+        city_id = request.args.get('cityId', type=int)
+        
+        # Build query
+        query = db.session.query(
+            Store.store_id.label('Key'),
+            Store.store_name.label('Value')
+        ).filter(
+            Store.store_name.isnot(None),
+            Store.store_name != ''
+        )
+        
+        # Apply filters if provided (matching .NET business logic)
+        if brand_id:
+            # Assuming stores have brand relationship - adjust as needed based on schema
+            query = query.filter(Store.brand_id == brand_id)
+        
+        if city_id:
+            # Assuming stores have city relationship - adjust as needed based on schema
+            query = query.filter(Store.city_id == city_id)
+            
+        stores = query.order_by(Store.store_name).all()
+        
+        # Convert to Select2 format
+        dropdown_data = [{'Key': str(s.Key), 'Value': s.Value} for s in stores]
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': dropdown_data,
+            'message': 'Stores retrieved successfully'
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error retrieving stores dropdown: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/dropdown/warehouses', methods=['GET'])
+@jwt_required()
+def get_dropdown_warehouses():
+    """Get warehouses for dropdown - matches .NET MutualController.GetWarehouses(brandId, cityId)"""
+    try:
+        # Get filter parameters (matching .NET signature)
+        brand_id = request.args.get('brandId', type=int)
+        city_id = request.args.get('cityId', type=int)
+        
+        # For now, return cities as warehouses (adjust based on actual schema)
+        # This matches the business logic pattern from .NET system
+        query = db.session.query(
+            SecondaryOrder.order_city.label('Value')
+        ).distinct().filter(
+            SecondaryOrder.order_city.isnot(None),
+            SecondaryOrder.order_city != ''
+        )
+        
+        # Apply brand filter if provided
+        if brand_id:
+            query = query.filter(SecondaryOrder.order_brand == brand_id)
+        
+        cities = query.all()
+        
+        # Convert to Select2 format with generated keys
+        dropdown_data = []
+        for i, city in enumerate(cities, 1):
+            if city.Value and city.Value.strip():
+                dropdown_data.append({
+                    'Key': str(i),
+                    'Value': city.Value.strip()
+                })
+        
+        # Sort by value
+        dropdown_data.sort(key=lambda x: x['Value'])
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': dropdown_data,
+            'message': 'Warehouses retrieved successfully'
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error retrieving warehouses dropdown: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/dropdown/cities', methods=['GET'])
+@jwt_required()
+def get_dropdown_cities():
+    """Get cities for dropdown - filtered by brand if provided"""
+    try:
+        # Get filter parameters
+        brand_id = request.args.get('brandId', type=int)
+        
+        # Build query for cities
+        query = db.session.query(
+            SecondaryOrder.order_city.label('Value')
+        ).distinct().filter(
+            SecondaryOrder.order_city.isnot(None),
+            SecondaryOrder.order_city != ''
+        )
+        
+        # Apply brand filter if provided
+        if brand_id:
+            query = query.filter(SecondaryOrder.order_brand == brand_id)
+        
+        cities = query.all()
+        
+        # Convert to Select2 format with generated keys
+        dropdown_data = []
+        for i, city in enumerate(cities, 1):
+            if city.Value and city.Value.strip():
+                dropdown_data.append({
+                    'Key': str(i),
+                    'Value': city.Value.strip()
+                })
+        
+        # Sort by value
+        dropdown_data.sort(key=lambda x: x['Value'])
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': dropdown_data,
+            'message': 'Cities retrieved successfully'
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error retrieving cities dropdown: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/dropdown/products/search', methods=['GET'])
+@jwt_required()
+def product_sku_search():
+    """Product search matching .NET ProductSKUController.ProductSKUSearch"""
+    try:
+        # Get parameters matching .NET signature
+        lookup_name = request.args.get('lookupName', 'ProductSKU')
+        search_text = request.args.get('searchText', '')
+        brand_id = request.args.get('brandId', type=int)
+        city_id = request.args.get('cityId', type=int)
+        inventory_check = request.args.get('inventoryCheck', False, type=bool)
+        data_size = request.args.get('dataSize', 20, type=int)
+        
+        # Build product search query from inventory
+        query = db.session.query(
+            Inventory.product_name.label('ProductSKUMapIID'),
+            Inventory.product_name.label('ProductSKU')
+        ).distinct()
+        
+        # Apply search filter
+        if search_text:
+            query = query.filter(
+                Inventory.product_name.ilike(f'%{search_text}%')
+            )
+        
+        # Apply brand filter (assuming brand relationship exists)
+        if brand_id:
+            query = query.filter(Inventory.brand_id == brand_id)
+        
+        # Apply city filter if needed (adjust based on schema)
+        if city_id:
+            # Add city filtering logic based on actual schema
+            pass
+        
+        # Apply inventory check if requested
+        if inventory_check:
+            query = query.filter(Inventory.quantity > 0)
+        
+        # Limit results
+        query = query.limit(data_size)
+        
+        products = query.all()
+        
+        # Convert to .NET format
+        product_data = []
+        for i, product in enumerate(products, 1):
+            product_data.append({
+                'Key': str(i),
+                'Value': product.ProductSKU,
+                'ProductSKUMapIID': i,
+                'ProductSKU': product.ProductSKU
+            })
+        
+        return jsonify({
+            'isSuccess': True,
+            'LookUpName': lookup_name,
+            'Data': product_data,
+            'message': 'Products retrieved successfully'
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error retrieving products: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/dropdown/products/<int:sku_id>/batches', methods=['GET'])
+@jwt_required()
+def get_product_batches(sku_id):
+    """Get product batches - matches .NET ProductSKUController.GetProductBatches"""
+    try:
+        # For now, return sample batch data (adjust based on actual schema)
+        # In real implementation, query actual batch table
+        batches = [
+            {'Key': '1', 'Value': 'BATCH001'},
+            {'Key': '2', 'Value': 'BATCH002'},
+            {'Key': '3', 'Value': 'BATCH003'}
+        ]
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': batches,
+            'message': 'Product batches retrieved successfully'
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error retrieving product batches: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
