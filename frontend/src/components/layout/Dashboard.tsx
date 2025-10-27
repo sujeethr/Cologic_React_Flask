@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Box,
+  Card,
   Drawer,
   AppBar,
   Toolbar,
@@ -16,6 +17,7 @@ import {
   Button,
   useTheme,
   useMediaQuery,
+  Tooltip,
 } from '@mui/material';
 import {
   Menu as MenuIcon,
@@ -37,8 +39,11 @@ import {
 } from '@mui/icons-material';
 import { User } from '../../types/auth';
 import SecondaryOrders from '../orders/SecondaryOrders';
+import PrimaryOrders from '../orders/PrimaryOrders';
+import WarehouseOrders from '../orders/WarehouseOrders';
 
 const drawerWidth = 280;
+const collapsedDrawerWidth = 72;
 
 interface DashboardProps {
   user: User;
@@ -56,6 +61,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [activeView, setActiveView] = useState('secondary-orders');
   const [menuState, setMenuState] = useState<MenuState>({
     orderCapture: true,
@@ -66,6 +72,14 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
 
   const handleDrawerToggle = () => {
     setMobileOpen(!mobileOpen);
+  };
+
+  const handleSidebarEnter = () => {
+    setSidebarExpanded(true);
+  };
+
+  const handleSidebarLeave = () => {
+    setSidebarExpanded(false);
   };
 
   const handleMenuToggle = (menu: keyof MenuState) => {
@@ -82,29 +96,51 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
     }
   };
 
+  const currentDrawerWidth = sidebarExpanded ? drawerWidth : collapsedDrawerWidth;
+
   const renderContent = () => {
     switch (activeView) {
       case 'secondary-orders':
         return <SecondaryOrders />;
       case 'primary-orders':
-        return (
-          <Box sx={{ p: 3 }}>
-            <Typography variant="h4">Primary Orders</Typography>
-            <Typography>Coming soon...</Typography>
-          </Box>
-        );
+        return <PrimaryOrders />;
       case 'warehouse-orders':
-        return (
-          <Box sx={{ p: 3 }}>
-            <Typography variant="h4">Warehouse Orders</Typography>
-            <Typography>Coming soon...</Typography>
-          </Box>
-        );
+        return <WarehouseOrders />;
       default:
         return (
           <Box sx={{ p: 3 }}>
-            <Typography variant="h4">Dashboard</Typography>
-            <Typography>Select an option from the menu</Typography>
+            <Typography variant="h4" component="h1" sx={{ fontWeight: 600, mb: 2 }}>Dashboard</Typography>
+            <Typography variant="body1" sx={{ color: 'text.secondary', mb: 4 }}>
+              Welcome to Cologic ERP. Use the navigation menu to access different modules.
+            </Typography>
+            
+            {/* Quick stats or widgets can go here */}
+            <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 3 }}>
+              <Card sx={{ p: 3 }}>
+                <Typography variant="h6" sx={{ mb: 1 }}>Order Capture</Typography>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  Manage primary, secondary, and warehouse orders
+                </Typography>
+              </Card>
+              <Card sx={{ p: 3 }}>
+                <Typography variant="h6" sx={{ mb: 1 }}>Trip Planning</Typography>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  Manage trip planning and route optimization
+                </Typography>
+              </Card>
+              <Card sx={{ p: 3 }}>
+                <Typography variant="h6" sx={{ mb: 1 }}>Inventory Operations</Typography>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  Manage stock and inventory levels
+                </Typography>
+              </Card>
+              <Card sx={{ p: 3 }}>
+                <Typography variant="h6" sx={{ mb: 1 }}>Admin Operations</Typography>
+                <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                  Configure brands, networks, and users
+                </Typography>
+              </Card>
+            </Box>
           </Box>
         );
     }
@@ -113,26 +149,34 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
   const drawer = (
     <div>
       <Toolbar sx={{ backgroundColor: 'rgba(255,255,255,0.1)', minHeight: '64px !important' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', width: '100%' }}>
-          <DashboardIcon sx={{ mr: 2, color: 'white' }} />
-          <Typography variant="h6" noWrap component="div" sx={{ fontWeight: 600, color: 'white' }}>
-            Cologic ERP
-          </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', width: '100%', justifyContent: sidebarExpanded ? 'flex-start' : 'center' }}>
+          <DashboardIcon sx={{ mr: sidebarExpanded ? 2 : 0, color: 'white' }} />
+          {sidebarExpanded && (
+            <Typography variant="h6" noWrap component="div" sx={{ fontWeight: 600, color: 'white' }}>
+              Cologic ERP
+            </Typography>
+          )}
         </Box>
       </Toolbar>
       <Divider />
       <List>
         {/* Order Capture Section */}
         <ListItem disablePadding>
-          <ListItemButton onClick={() => handleMenuToggle('orderCapture')}>
-            <ListItemIcon>
-              <ShoppingCart />
-            </ListItemIcon>
-            <ListItemText primary="Order Capture" />
-            {menuState.orderCapture ? <ExpandLess /> : <ExpandMore />}
-          </ListItemButton>
+          <Tooltip title={!sidebarExpanded ? "Order Capture" : ""} placement="right">
+            <ListItemButton onClick={() => sidebarExpanded && handleMenuToggle('orderCapture')}>
+              <ListItemIcon sx={{ minWidth: sidebarExpanded ? 56 : 'auto', justifyContent: 'center' }}>
+                <ShoppingCart />
+              </ListItemIcon>
+              {sidebarExpanded && (
+                <>
+                  <ListItemText primary="Order Capture" />
+                  {menuState.orderCapture ? <ExpandLess /> : <ExpandMore />}
+                </>
+              )}
+            </ListItemButton>
+          </Tooltip>
         </ListItem>
-        <Collapse in={menuState.orderCapture} timeout="auto" unmountOnExit>
+        <Collapse in={menuState.orderCapture && sidebarExpanded} timeout="auto" unmountOnExit>
           <List component="div" disablePadding>
             <ListItemButton 
               sx={{ pl: 4 }} 
@@ -169,15 +213,21 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
 
         {/* Trip Planning Section */}
         <ListItem disablePadding>
-          <ListItemButton onClick={() => handleMenuToggle('tripPlanning')}>
-            <ListItemIcon>
-              <Route />
-            </ListItemIcon>
-            <ListItemText primary="Trip Planning" />
-            {menuState.tripPlanning ? <ExpandLess /> : <ExpandMore />}
-          </ListItemButton>
+          <Tooltip title={!sidebarExpanded ? "Trip Planning" : ""} placement="right">
+            <ListItemButton onClick={() => sidebarExpanded && handleMenuToggle('tripPlanning')}>
+              <ListItemIcon sx={{ minWidth: sidebarExpanded ? 56 : 'auto', justifyContent: 'center' }}>
+                <Route />
+              </ListItemIcon>
+              {sidebarExpanded && (
+                <>
+                  <ListItemText primary="Trip Planning" />
+                  {menuState.tripPlanning ? <ExpandLess /> : <ExpandMore />}
+                </>
+              )}
+            </ListItemButton>
+          </Tooltip>
         </ListItem>
-        <Collapse in={menuState.tripPlanning} timeout="auto" unmountOnExit>
+        <Collapse in={menuState.tripPlanning && sidebarExpanded} timeout="auto" unmountOnExit>
           <List component="div" disablePadding>
             <ListItemButton sx={{ pl: 4 }}>
               <ListItemIcon>
@@ -190,15 +240,21 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
 
         {/* Inventory Operations Section */}
         <ListItem disablePadding>
-          <ListItemButton onClick={() => handleMenuToggle('inventoryOperations')}>
-            <ListItemIcon>
-              <Inventory2 />
-            </ListItemIcon>
-            <ListItemText primary="Inventory Operations" />
-            {menuState.inventoryOperations ? <ExpandLess /> : <ExpandMore />}
-          </ListItemButton>
+          <Tooltip title={!sidebarExpanded ? "Inventory Operations" : ""} placement="right">
+            <ListItemButton onClick={() => sidebarExpanded && handleMenuToggle('inventoryOperations')}>
+              <ListItemIcon sx={{ minWidth: sidebarExpanded ? 56 : 'auto', justifyContent: 'center' }}>
+                <Inventory2 />
+              </ListItemIcon>
+              {sidebarExpanded && (
+                <>
+                  <ListItemText primary="Inventory Operations" />
+                  {menuState.inventoryOperations ? <ExpandLess /> : <ExpandMore />}
+                </>
+              )}
+            </ListItemButton>
+          </Tooltip>
         </ListItem>
-        <Collapse in={menuState.inventoryOperations} timeout="auto" unmountOnExit>
+        <Collapse in={menuState.inventoryOperations && sidebarExpanded} timeout="auto" unmountOnExit>
           <List component="div" disablePadding>
             <ListItemButton sx={{ pl: 4 }}>
               <ListItemIcon>
@@ -211,15 +267,21 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
 
         {/* Admin Operations Section */}
         <ListItem disablePadding>
-          <ListItemButton onClick={() => handleMenuToggle('adminOperations')}>
-            <ListItemIcon>
-              <AdminPanelSettings />
-            </ListItemIcon>
-            <ListItemText primary="Admin Operations" />
-            {menuState.adminOperations ? <ExpandLess /> : <ExpandMore />}
-          </ListItemButton>
+          <Tooltip title={!sidebarExpanded ? "Admin Operations" : ""} placement="right">
+            <ListItemButton onClick={() => sidebarExpanded && handleMenuToggle('adminOperations')}>
+              <ListItemIcon sx={{ minWidth: sidebarExpanded ? 56 : 'auto', justifyContent: 'center' }}>
+                <AdminPanelSettings />
+              </ListItemIcon>
+              {sidebarExpanded && (
+                <>
+                  <ListItemText primary="Admin Operations" />
+                  {menuState.adminOperations ? <ExpandLess /> : <ExpandMore />}
+                </>
+              )}
+            </ListItemButton>
+          </Tooltip>
         </ListItem>
-        <Collapse in={menuState.adminOperations} timeout="auto" unmountOnExit>
+        <Collapse in={menuState.adminOperations && sidebarExpanded} timeout="auto" unmountOnExit>
           <List component="div" disablePadding>
             <ListItemButton sx={{ pl: 4 }}>
               <ListItemIcon>
@@ -250,8 +312,12 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
       <AppBar
         position="fixed"
         sx={{
-          width: { md: `calc(100% - ${drawerWidth}px)` },
-          ml: { md: `${drawerWidth}px` },
+          width: { md: `calc(100% - ${currentDrawerWidth}px)` },
+          ml: { md: `${currentDrawerWidth}px` },
+          transition: theme.transitions.create(['width', 'margin'], {
+            easing: theme.transitions.easing.sharp,
+            duration: theme.transitions.duration.standard,
+          }),
         }}
       >
         <Toolbar sx={{ minHeight: '64px !important' }}>
@@ -295,8 +361,10 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
       </AppBar>
       <Box
         component="nav"
-        sx={{ width: { md: drawerWidth }, flexShrink: { md: 0 } }}
+        sx={{ width: { md: currentDrawerWidth }, flexShrink: { md: 0 } }}
         aria-label="mailbox folders"
+        onMouseEnter={handleSidebarEnter}
+        onMouseLeave={handleSidebarLeave}
       >
         <Drawer
           variant="temporary"
@@ -307,7 +375,18 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
           }}
           sx={{
             display: { xs: 'block', md: 'none' },
-            '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth },
+            '& .MuiDrawer-paper': { 
+              boxSizing: 'border-box', 
+              width: drawerWidth,
+              backgroundImage: `linear-gradient(rgba(0,0,0,0.6), rgba(0,0,0,0.6)), url('/assets/sidebar-bg.png')`,
+              backgroundSize: 'cover',
+              backgroundRepeat: 'no-repeat',
+              backgroundPosition: 'center',
+              color: 'white',
+              '& .MuiListItemIcon-root': {
+                color: 'white',
+              },
+            },
           }}
         >
           {drawer}
@@ -316,7 +395,34 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
           variant="permanent"
           sx={{
             display: { xs: 'none', md: 'block' },
-            '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth },
+            '& .MuiDrawer-paper': { 
+              boxSizing: 'border-box', 
+              width: currentDrawerWidth,
+              transition: theme.transitions.create('width', {
+                easing: theme.transitions.easing.sharp,
+                duration: theme.transitions.duration.standard,
+              }),
+              overflowX: 'hidden',
+              backgroundImage: `linear-gradient(rgba(0,0,0,0.6), rgba(0,0,0,0.6)), url('/assets/sidebar-bg.png')`,
+              backgroundSize: 'cover',
+              backgroundRepeat: 'no-repeat',
+              backgroundPosition: 'center',
+              color: 'white',
+              '& .MuiListItemIcon-root': {
+                color: 'white',
+              },
+              '& .MuiListItemButton-root': {
+                '&:hover': {
+                  backgroundColor: 'rgba(255,255,255,0.1)',
+                },
+                '&.Mui-selected': {
+                  backgroundColor: 'rgba(255,255,255,0.2)',
+                  '&:hover': {
+                    backgroundColor: 'rgba(255,255,255,0.25)',
+                  },
+                },
+              },
+            },
           }}
           open
         >
@@ -328,7 +434,11 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         sx={{
           flexGrow: 1,
           p: 3,
-          width: { md: `calc(100% - ${drawerWidth}px)` },
+          width: { md: `calc(100% - ${currentDrawerWidth}px)` },
+          transition: theme.transitions.create(['width', 'margin'], {
+            easing: theme.transitions.easing.sharp,
+            duration: theme.transitions.duration.standard,
+          }),
         }}
       >
         <Toolbar />
