@@ -707,29 +707,78 @@ def product_sku_search():
         })
         
     except Exception as e:
-        return jsonify({
-            'isSuccess': False,
-            'message': f'Error retrieving products: {str(e)}',
-            'errors': {'general': [str(e)]}
-        }), 500
+        error_message = str(e)
+        
+        # Check for database connection issues
+        if 'connection to server' in error_message.lower() or 'timeout' in error_message.lower():
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Database connection timeout. Please check your network connection or contact support.',
+                'errors': {'database': ['Connection timeout to PostgreSQL server']},
+                'errorType': 'DATABASE_CONNECTION'
+            }), 503  # Service Unavailable
+        
+        # Check for authentication issues
+        elif 'authentication' in error_message.lower():
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Database authentication failed. Please contact support.',
+                'errors': {'database': ['Authentication failed']},
+                'errorType': 'DATABASE_AUTH'
+            }), 503
+        
+        # Generic database error
+        else:
+            return jsonify({
+                'isSuccess': False,
+                'message': f'Error retrieving products: {error_message}',
+                'errors': {'general': [error_message]},
+                'errorType': 'GENERAL'
+            }), 500
 
 @orders_bp.route('/dropdown/products/<int:sku_id>/batches', methods=['GET'])
 @jwt_required()
 def get_product_batches(sku_id):
-    """Get available batches for a specific product"""
+    """Get available batches for a specific product from inventory"""
     try:
-        # For now, return sample batch data (adjust based on actual schema)
-        # In real implementation, query actual batch table
-        batches = [
-            {'Key': '1', 'Value': 'BATCH001'},
-            {'Key': '2', 'Value': 'BATCH002'},
-            {'Key': '3', 'Value': 'BATCH003'}
-        ]
+        # Query actual inventory table for batches with available quantity
+        batches_query = db.session.query(
+            Inventory.batch_code,
+            Inventory.mfg_date,
+            Inventory.exp_date,
+            Inventory.quantity_available,
+            Inventory.warehouse_id
+        ).filter(
+            Inventory.product_id == sku_id,
+            Inventory.quantity_available > 0,
+            Inventory.batch_code.isnot(None),
+            Inventory.batch_code != ''
+        ).distinct(Inventory.batch_code).order_by(Inventory.batch_code).all()
+        
+        # Convert to dropdown format with rich batch information
+        batch_data = []
+        for i, batch in enumerate(batches_query, 1):
+            if batch.batch_code and batch.batch_code.strip():
+                batch_info = {
+                    'Key': str(i),
+                    'Value': batch.batch_code.strip(),
+                    'BatchCode': batch.batch_code.strip(),
+                    'MfgDate': batch.mfg_date.strftime('%Y-%m-%d') if batch.mfg_date else None,
+                    'ExpDate': batch.exp_date.strftime('%Y-%m-%d') if batch.exp_date else None,
+                    'QuantityAvailable': batch.quantity_available or 0,
+                    'WarehouseId': batch.warehouse_id
+                }
+                batch_data.append(batch_info)
+        
+        # If no batches found, return empty array with informative message
+        message = f'Found {len(batch_data)} available batches for product {sku_id}'
+        if len(batch_data) == 0:
+            message = f'No available batches found for product {sku_id}'
         
         return jsonify({
             'isSuccess': True,
-            'data': batches,
-            'message': 'Product batches retrieved successfully'
+            'data': batch_data,
+            'message': message
         })
         
     except Exception as e:

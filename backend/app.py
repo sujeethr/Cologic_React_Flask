@@ -28,6 +28,16 @@ app.config['SQLALCHEMY_DATABASE_URI'] = (
 )
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
+# Database connection settings for better error handling
+app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
+    'pool_timeout': 10,  # Timeout for getting connection from pool
+    'pool_recycle': 300,  # Recycle connections every 5 minutes
+    'connect_args': {
+        'connect_timeout': 10,  # Connection timeout in seconds
+        'application_name': 'Cologic_Flask_API'
+    }
+}
+
 # Initialize extensions
 cors = CORS(app, 
     origins=['http://localhost:3000', 'http://127.0.0.1:3000'],

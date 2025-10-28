@@ -28,13 +28,15 @@ import { ordersApiService } from '../../services/ordersApi';
 
 // Interface definitions for dropdown data
 interface DropdownOption {
-  Key: string;
-  Value: string;
+  Key: string;      // Unique identifier (string format for dropdown compatibility)
+  Value: string;    // Display text for the dropdown option
 }
 
 interface ProductOption extends DropdownOption {
-  ProductSKUMapIID?: number;
-  ProductSKU?: string;
+  ProductSKUMapIID: number;   // Required: Actual product ID (numeric) used for API calls
+  ProductSKU?: string;        // Optional: Product name (same as Value, kept for compatibility)
+  SKUCode?: string;           // Optional: Product SKU code for display
+  SKUName?: string;           // Optional: Alternative display name
 }
 
 interface SecondaryOrderFormData {
@@ -208,8 +210,17 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
       } else {
         setError('Failed to load products');
       }
-    } catch (err) {
-      setError('Error loading products');
+    } catch (err: any) {
+      // Enhanced error handling for different error types
+      if (err.message && err.message.includes('timeout')) {
+        setError('⚠️ Database connection timeout. Please check your internet connection and try again.');
+      } else if (err.message && err.message.includes('503')) {
+        setError('🔌 Database server is currently unavailable. Please try again later or contact support.');
+      } else if (err.message && err.message.includes('authentication')) {
+        setError('🔐 Database authentication failed. Please contact support.');
+      } else {
+        setError(`❌ Error loading products: ${err.message || 'Unknown error'}`);
+      }
       console.error('Products loading error:', err);
     } finally {
       setLoading(prev => ({ ...prev, products: false }));
@@ -220,7 +231,12 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
   const loadProductBatches = async (productId: string) => {
     setLoading(prev => ({ ...prev, batches: true }));
     try {
-      const response = await ordersApiService.getProductBatches(parseInt(productId));
+      const numericProductId = parseInt(productId);
+      if (isNaN(numericProductId)) {
+        throw new Error('Invalid product ID');
+      }
+      
+      const response = await ordersApiService.getProductBatches(numericProductId);
       if (response.isSuccess) {
         setDropdownData(prev => ({ ...prev, batches: response.data }));
       } else {
@@ -315,9 +331,13 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
       batches: [],
     }));
 
-    // Load batches for the selected product
-    if (product && product.Key) {
-      loadProductBatches(product.Key);
+    // Load batches for the selected product using ProductSKUMapIID (the actual product ID)
+    if (product) {
+      // Use ProductSKUMapIID as primary, fallback to Key for compatibility
+      const productId = product.ProductSKUMapIID || parseInt(product.Key);
+      if (productId) {
+        loadProductBatches(productId.toString());
+      }
     }
   };
 
@@ -540,6 +560,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                 <Autocomplete
                   options={dropdownData.brands}
                   getOptionLabel={(option) => option.Value}
+                  isOptionEqualToValue={(option, value) => option.Key === value.Key}
                   value={formData.brand}
                   onChange={(_, newValue) => handleBrandChange(newValue)}
                   loading={loading.brands}
@@ -565,6 +586,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                 <Autocomplete
                   options={dropdownData.cities}
                   getOptionLabel={(option) => option.Value}
+                  isOptionEqualToValue={(option, value) => option.Key === value.Key}
                   value={formData.city}
                   onChange={(_, newValue) => handleCityChange(newValue)}
                   loading={loading.cities}
@@ -591,6 +613,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                 <Autocomplete
                   options={dropdownData.warehouses}
                   getOptionLabel={(option) => option.Value}
+                  isOptionEqualToValue={(option, value) => option.Key === value.Key}
                   value={formData.warehouse}
                   onChange={(_, newValue) => handleWarehouseChange(newValue)}
                   loading={loading.warehouses}
@@ -617,6 +640,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                 <Autocomplete
                   options={dropdownData.stores}
                   getOptionLabel={(option) => option.Value}
+                  isOptionEqualToValue={(option, value) => option.Key === value.Key}
                   value={formData.store}
                   onChange={(_, newValue) => handleStoreChange(newValue)}
                   loading={loading.stores}
@@ -652,6 +676,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                 <Autocomplete
                   options={dropdownData.products}
                   getOptionLabel={(option) => option.Value}
+                  isOptionEqualToValue={(option, value) => option.Key === value.Key}
                   value={formData.product}
                   onChange={(_, newValue) => handleProductChange(newValue)}
                   onInputChange={(_, newInputValue) => handleProductSearch(newInputValue)}
@@ -680,6 +705,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                 <Autocomplete
                   options={dropdownData.batches}
                   getOptionLabel={(option) => option.Value}
+                  isOptionEqualToValue={(option, value) => option.Key === value.Key}
                   value={formData.batchCode}
                   onChange={(_, newValue) => handleBatchCodeChange(newValue)}
                   loading={loading.batches}
