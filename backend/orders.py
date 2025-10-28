@@ -36,7 +36,8 @@ def get_secondary_orders():
         query = db.session.query(
             SecondaryOrder,
             Brand.brand_name,
-            Store.store_name
+            Store.store_name,
+            Brand.active.label('brand_active')
         ).outerjoin(
             Brand, SecondaryOrder.order_brand == Brand.brand_id
         ).outerjoin(
@@ -123,8 +124,8 @@ def get_secondary_orders():
         
         # Convert to dict with proper brand and store names
         orders_data = []
-        for order, brand_name, store_name in paginated_results.items:
-            order_dict = order.to_dict(brand_name=brand_name, store_name=store_name)
+        for order, brand_name, store_name, brand_active in paginated_results.items:
+            order_dict = order.to_dict(brand_name=brand_name, store_name=store_name, brand_active=brand_active)
             orders_data.append(order_dict)
 
         print(f"📦 Returning {len(orders_data)} orders out of {paginated_results.total} total")
@@ -424,12 +425,13 @@ def get_cities():
 @orders_bp.route('/brands', methods=['GET'])
 @jwt_required()
 def get_brands():
-    """Get unique brands from orders and inventory"""
+    """Get unique active brands from orders and inventory"""
     try:
-        # Get brands from the brands table
+        # Get active brands from the brands table
         brand_records = db.session.query(Brand.brand_name).distinct().filter(
             Brand.brand_name.isnot(None),
-            Brand.brand_name != ''
+            Brand.brand_name != '',
+            Brand.active == True
         ).all()
         
         # Convert to list
@@ -480,13 +482,14 @@ def get_dropdown_brands():
         brand_id = request.args.get('brandId', type=int)
         city_id = request.args.get('cityId', type=int)
         
-        # Get brands from database
+        # Get active brands from database
         query = db.session.query(
             Brand.brand_id.label('Key'),
             Brand.brand_name.label('Value')
         ).filter(
             Brand.brand_name.isnot(None),
-            Brand.brand_name != ''
+            Brand.brand_name != '',
+            Brand.active == True
         )
         
         # Apply filters if provided (for consistency with .NET)
@@ -666,13 +669,15 @@ def product_sku_search():
         inventory_check = request.args.get('inventoryCheck', False, type=bool)
         data_size = request.args.get('dataSize', 20, type=int)
         
-        # Build product search query using proper joins
+        # Build product search query using proper joins with active brands
         query = db.session.query(
             Product.product_id.label('ProductSKUMapIID'),
             Product.product_name.label('ProductSKU'),
             Product.sku_id.label('SKUCode'),
             Product.sku_name.label('SKUName')
-        )
+        ).join(Brand, Product.brand_id == Brand.brand_id).filter(
+            Brand.active == True
+        ).distinct()
         
         # Join with inventory if inventory check is needed
         if inventory_check:

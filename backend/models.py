@@ -102,6 +102,7 @@ class Brand(db.Model):
     billing_rate = db.Column('billing_rate', db.Numeric(10, 0))
     legal_entity = db.Column('legal_entity', db.Text)
     fssai_no = db.Column('fssai_no', db.Text)
+    active = db.Column('active', db.Boolean, default=True)
     
     def to_dict(self):
         return {
@@ -110,7 +111,8 @@ class Brand(db.Model):
             'brand_id': self.brand_id,
             'brand_name': self.brand_name,
             'address': self.address,
-            'gstno': self.gstno
+            'gstno': self.gstno,
+            'active': self.active
         }
 
 class Store(db.Model):
@@ -221,12 +223,13 @@ class SecondaryOrder(db.Model):
     origin_warehouse_id = db.Column('origin_warehouse_id', db.Integer)
 
     
-    def to_dict(self, brand_name=None, store_name=None):
+    def to_dict(self, brand_name=None, store_name=None, brand_active=None):
         return {
             'id': self.order_no,
             'order_no': self.order_no,
             'order_number': self.order_number or f'ORD-{self.order_no}',
             'brand_name': brand_name or 'Unknown Brand',
+            'brand_active': brand_active,
             'store_name': store_name or 'Unknown Store',
             'city': self.order_city or '',
             'locality': self.order_locality or '',
