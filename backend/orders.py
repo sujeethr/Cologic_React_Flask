@@ -447,10 +447,24 @@ def get_brands():
         })
         
     except Exception as e:
+        error_message = str(e)
+        
+        # Fail-fast for database connection issues
+        if 'connection to server' in error_message.lower() or 'timeout' in error_message.lower():
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Database connection failed. Cannot retrieve brands.',
+                'errors': {'database': ['Connection timeout to PostgreSQL server']},
+                'errorType': 'DATABASE_CONNECTION',
+                'userAction': 'Please check your internet connection and contact support if the issue persists.'
+            }), 503
+        
+        # Generic database error
         return jsonify({
             'isSuccess': False,
-            'message': f'Error retrieving brands: {str(e)}',
-            'errors': {'general': [str(e)]}
+            'message': f'Database error prevented brand retrieval: {error_message}',
+            'errors': {'database': [error_message]},
+            'errorType': 'DATABASE_ERROR'
         }), 500
 
 # ============================================
@@ -709,31 +723,34 @@ def product_sku_search():
     except Exception as e:
         error_message = str(e)
         
-        # Check for database connection issues
+        # Check for database connection issues - FAIL FAST
         if 'connection to server' in error_message.lower() or 'timeout' in error_message.lower():
             return jsonify({
                 'isSuccess': False,
-                'message': 'Database connection timeout. Please check your network connection or contact support.',
-                'errors': {'database': ['Connection timeout to PostgreSQL server']},
-                'errorType': 'DATABASE_CONNECTION'
+                'message': 'Database connection failed. Cannot retrieve products without database access.',
+                'errors': {'database': ['Connection timeout to PostgreSQL server', 'Check network connectivity and database server status']},
+                'errorType': 'DATABASE_CONNECTION',
+                'userAction': 'Please check your internet connection and contact support if the issue persists.'
             }), 503  # Service Unavailable
         
-        # Check for authentication issues
+        # Check for authentication issues - FAIL FAST
         elif 'authentication' in error_message.lower():
             return jsonify({
                 'isSuccess': False,
-                'message': 'Database authentication failed. Please contact support.',
-                'errors': {'database': ['Authentication failed']},
-                'errorType': 'DATABASE_AUTH'
+                'message': 'Database authentication failed. Cannot access product data.',
+                'errors': {'database': ['Authentication credentials rejected by database server']},
+                'errorType': 'DATABASE_AUTH',
+                'userAction': 'Please contact support to verify database credentials.'
             }), 503
         
-        # Generic database error
+        # Generic database error - FAIL FAST
         else:
             return jsonify({
                 'isSuccess': False,
-                'message': f'Error retrieving products: {error_message}',
-                'errors': {'general': [error_message]},
-                'errorType': 'GENERAL'
+                'message': f'Database error prevented product retrieval: {error_message}',
+                'errors': {'database': [error_message]},
+                'errorType': 'DATABASE_ERROR',
+                'userAction': 'Please try again later or contact support if the issue persists.'
             }), 500
 
 @orders_bp.route('/dropdown/products/<int:sku_id>/batches', methods=['GET'])
@@ -782,8 +799,22 @@ def get_product_batches(sku_id):
         })
         
     except Exception as e:
+        error_message = str(e)
+        
+        # Fail-fast for database connection issues
+        if 'connection to server' in error_message.lower() or 'timeout' in error_message.lower():
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Database connection failed. Cannot retrieve batch information.',
+                'errors': {'database': ['Connection timeout to PostgreSQL server']},
+                'errorType': 'DATABASE_CONNECTION',
+                'userAction': 'Please check your internet connection and contact support if the issue persists.'
+            }), 503
+        
+        # Generic database error
         return jsonify({
             'isSuccess': False,
-            'message': f'Error retrieving product batches: {str(e)}',
-            'errors': {'general': [str(e)]}
+            'message': f'Database error prevented batch retrieval: {error_message}',
+            'errors': {'database': [error_message]},
+            'errorType': 'DATABASE_ERROR'
         }), 500

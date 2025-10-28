@@ -211,16 +211,40 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
         setError('Failed to load products');
       }
     } catch (err: any) {
-      // Enhanced error handling for different error types
-      if (err.message && err.message.includes('timeout')) {
-        setError('⚠️ Database connection timeout. Please check your internet connection and try again.');
-      } else if (err.message && err.message.includes('503')) {
-        setError('🔌 Database server is currently unavailable. Please try again later or contact support.');
-      } else if (err.message && err.message.includes('authentication')) {
-        setError('🔐 Database authentication failed. Please contact support.');
+      // Parse backend error response for fail-fast handling
+      let errorMessage = '❌ Failed to load products';
+      let errorDetails = '';
+      
+      if (err.response && err.response.data) {
+        const errorData = err.response.data;
+        
+        switch (errorData.errorType) {
+          case 'DATABASE_CONNECTION':
+            errorMessage = '🔌 Database Connection Failed';
+            errorDetails = 'Cannot connect to the database server. Please check your network connection.';
+            break;
+          case 'DATABASE_AUTH':
+            errorMessage = '🔐 Database Authentication Failed';
+            errorDetails = 'Database credentials are invalid. Please contact support.';
+            break;
+          case 'DATABASE_ERROR':
+            errorMessage = '� Database Error';
+            errorDetails = errorData.message || 'An unexpected database error occurred.';
+            break;
+          default:
+            errorMessage = '❌ Error Loading Products';
+            errorDetails = errorData.message || err.message || 'Unknown error occurred.';
+        }
+        
+        // Show user action guidance if provided
+        if (errorData.userAction) {
+          errorDetails += `\n\n${errorData.userAction}`;
+        }
       } else {
-        setError(`❌ Error loading products: ${err.message || 'Unknown error'}`);
+        errorDetails = err.message || 'Network or server error occurred.';
       }
+      
+      setError(`${errorMessage}\n${errorDetails}`);
       console.error('Products loading error:', err);
     } finally {
       setLoading(prev => ({ ...prev, products: false }));
@@ -504,7 +528,9 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
         
         {error && (
           <Alert severity="error" sx={{ mb: 2 }}>
-            {error}
+            <Box sx={{ whiteSpace: 'pre-line' }}>
+              {error}
+            </Box>
           </Alert>
         )}
         
