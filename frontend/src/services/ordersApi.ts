@@ -135,10 +135,10 @@ class OrdersApiService {
   }
 
   // ============================================
-  // DROPDOWN APIS MATCHING .NET PATTERNS
+  // DROPDOWN APIS
   // ============================================
 
-  // Get brands for dropdown - matches .NET MutualController.GetBrands()
+  // Get brands for dropdown selection
   async getDropdownBrands(brandId?: number, cityId?: number) {
     const queryParams = new URLSearchParams();
     if (brandId) queryParams.append('brandId', brandId.toString());
@@ -155,7 +155,7 @@ class OrdersApiService {
     return this.handleResponse(response);
   }
 
-  // Get stores for dropdown - matches .NET MutualController.GetStores(brandId, cityId)
+  // Get stores for dropdown selection, filtered by brand and/or city
   async getDropdownStores(brandId?: string, cityId?: string) {
     const queryParams = new URLSearchParams();
     if (brandId) queryParams.append('brandId', brandId);
@@ -172,7 +172,7 @@ class OrdersApiService {
     return this.handleResponse(response);
   }
 
-  // Get warehouses for dropdown - matches .NET MutualController.GetWarehouses(brandId, cityId)
+  // Get warehouses for dropdown selection, filtered by brand and/or city
   async getDropdownWarehouses(brandId?: string, cityId?: string) {
     const queryParams = new URLSearchParams();
     if (brandId) queryParams.append('brandId', brandId);
@@ -205,7 +205,7 @@ class OrdersApiService {
     return this.handleResponse(response);
   }
 
-  // Product search matching .NET ProductSKUController.ProductSKUSearch
+  // Advanced product search with filtering and inventory checking
   async searchProductsSKU(params: {
     lookupName?: string;
     searchText?: string;
@@ -233,7 +233,7 @@ class OrdersApiService {
     return this.handleResponse(response);
   }
 
-  // Get product batches - matches .NET ProductSKUController.GetProductBatches
+  // Get available batches for a specific product
   async getProductBatches(skuId: number) {
     const response = await fetch(
       `${API_BASE_URL}/orders/dropdown/products/${skuId}/batches`,

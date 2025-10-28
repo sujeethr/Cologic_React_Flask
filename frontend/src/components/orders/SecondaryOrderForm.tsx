@@ -356,22 +356,23 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
         return;
       }
 
-      // Prepare order data
+      // Prepare order data - matching backend schema
       const orderData = {
         order_brand: parseInt(formData.brand.Key),
+        brand_name: formData.brand.Value,
         order_city: formData.city.Value,
         order_locality: formData.warehouse?.Value || '',
         store_id: parseInt(formData.store.Key),
+        store_name: formData.store.Value,
         product_name: formData.product.Value,
         batch_code: formData.batchCode?.Value || '',
         order_qty: formData.quantity,
         unit_price: formData.unitPrice,
         invoice_amount: formData.totalAmount,
-        remarks: formData.remarks,
+        comments: formData.remarks,
         order_number: formData.orderNumber,
-        booking_date: formData.orderDate.toISOString(),
-        delivery_date: formData.deliveryDate.toISOString(),
-        priority: formData.priority,
+        order_date: formData.orderDate.toISOString().split('T')[0], // YYYY-MM-DD format
+        delivery_reqd_date: formData.deliveryDate.toISOString().split('T')[0],
         order_status: 'Pending',
       };
 

@@ -102,6 +102,16 @@ class Brand(db.Model):
     billing_rate = db.Column('billing_rate', db.Numeric(10, 0))
     legal_entity = db.Column('legal_entity', db.Text)
     fssai_no = db.Column('fssai_no', db.Text)
+    
+    def to_dict(self):
+        return {
+            'Key': str(self.brand_id),
+            'Value': self.brand_name or '',
+            'brand_id': self.brand_id,
+            'brand_name': self.brand_name,
+            'address': self.address,
+            'gstno': self.gstno
+        }
 
 class Store(db.Model):
     """Maps to existing inventory.stores table in PostgreSQL"""
@@ -112,47 +122,74 @@ class Store(db.Model):
     store_name = db.Column('store_name', db.Text)
     store_locality = db.Column('store_locality', db.Text)
     address = db.Column('address', db.Text)
-    city_id = db.Column('city_id', db.Integer)
-    brand_master = db.Column('brand_master', db.Text)
+    city_id = db.Column('city_id', db.Integer)  # FK to cities table
+    brand_master = db.Column('brand_master', db.Text)  # Text field, not brand_id!
     locality_1 = db.Column('locality_1', db.Text)
     salesman_name = db.Column('salesman_name', db.Text)
     status = db.Column('status', db.Text)
     warehouse_master = db.Column('warehouse_master', db.Text)
     latitude = db.Column('latitude', db.Numeric(12, 8))
     longitude = db.Column('longitude', db.Numeric(12, 8))
-
-class Inventory(db.Model):
-    """Maps to existing inventories table in PostgreSQL"""
-    __tablename__ = 'inventories'
-    
-    # Primary key
-    id = db.Column('id', db.BigInteger, primary_key=True)
-    
-    # Core inventory fields
-    product_name = db.Column('product_name', db.String(255))
-    brand_name = db.Column('brand_name', db.String(255))
-    store_name = db.Column('store_name', db.String(255))
-    city = db.Column('city', db.String(255))
-    locality = db.Column('locality', db.String(255))
-    quantity = db.Column('quantity', db.Integer)
-    price = db.Column('price', db.Numeric(10, 2))
-    
-    # Timestamps
-    created_at = db.Column('created_at', db.DateTime, default=lambda: datetime.now(UTC))
-    updated_at = db.Column('updated_at', db.DateTime, default=lambda: datetime.now(UTC), onupdate=lambda: datetime.now(UTC))
     
     def to_dict(self):
         return {
-            'id': self.id,
-            'product_name': self.product_name,
-            'brand_name': self.brand_name,
+            'Key': str(self.store_id),
+            'Value': self.store_name or '',
+            'store_id': self.store_id,
             'store_name': self.store_name,
-            'city': self.city,
-            'locality': self.locality,
-            'quantity': self.quantity,
-            'price': float(self.price) if self.price else 0,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'store_locality': self.store_locality,
+            'city_id': self.city_id,
+            'brand_master': self.brand_master,
+            'address': self.address
+        }
+
+class Product(db.Model):
+    """Maps to existing inventory.products table in PostgreSQL"""
+    __tablename__ = 'products'
+    __table_args__ = {'schema': 'inventory'}
+    
+    product_id = db.Column('product_id', db.Integer, primary_key=True)
+    brand_id = db.Column('brand_id', db.Integer)  # FK to brands table
+    product_name = db.Column('product_name', db.Text)
+    gst_percentage = db.Column('gst_percentage', db.Text)
+    brand_master_link = db.Column('brand_master_link', db.Text)
+    product_category = db.Column('product_category', db.Text)
+    mrp = db.Column('mrp', db.Text)
+    sku_id = db.Column('sku_id', db.Text)
+    sku_name = db.Column('sku_name', db.Text)
+    hsn_code = db.Column('hsn_code', db.Text)
+
+class Inventory(db.Model):
+    """Maps to existing inventory.inventories table in PostgreSQL"""
+    __tablename__ = 'inventories'
+    __table_args__ = {'schema': 'inventory'}
+    
+    # Primary key
+    inventory_id = db.Column('inventory_id', db.BigInteger, primary_key=True)
+    
+    # Actual database columns
+    warehouse_id = db.Column('warehouse_id', db.Integer)
+    brand_id = db.Column('brand_id', db.Integer)  # FK to brands table
+    product_id = db.Column('product_id', db.Integer)  # FK to products table
+    quantity_available = db.Column('quantity_available', db.Integer)
+    quantity_booked_inward = db.Column('quantity_booked_inward', db.Integer)
+    quantity_booked_outward = db.Column('quantity_booked_outward', db.Integer)
+    batch_code = db.Column('batch_code', db.String(45))
+    mfg_date = db.Column('mfg_date', db.Date)
+    exp_date = db.Column('exp_date', db.Date)
+    
+    def to_dict(self):
+        return {
+            'inventory_id': self.inventory_id,
+            'warehouse_id': self.warehouse_id,
+            'brand_id': self.brand_id,
+            'product_id': self.product_id,
+            'quantity_available': self.quantity_available or 0,
+            'quantity_booked_inward': self.quantity_booked_inward or 0,
+            'quantity_booked_outward': self.quantity_booked_outward or 0,
+            'batch_code': self.batch_code,
+            'mfg_date': self.mfg_date.strftime('%Y-%m-%d') if self.mfg_date else None,
+            'exp_date': self.exp_date.strftime('%Y-%m-%d') if self.exp_date else None
         }
 
 class SecondaryOrder(db.Model):

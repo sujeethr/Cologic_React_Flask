@@ -49,7 +49,7 @@ def handle_preflight():
         return response
 
 # Import models and initialize db
-from models import db, CologicUser, UserSession, SecondaryOrder, Inventory, Brand, Store
+from models import db, CologicUser, UserSession, SecondaryOrder, Inventory, Brand, Store, Product
 db.init_app(app)
 
 # Import and register blueprints
@@ -57,6 +57,15 @@ from auth import auth_bp
 from orders import orders_bp
 app.register_blueprint(auth_bp, url_prefix='/api/v1/auth')
 app.register_blueprint(orders_bp, url_prefix='/api/v1/orders')
+
+# Swagger documentation setup
+swagger_enabled = False
+try:
+    from flask_restx import Api, Resource
+    swagger_enabled = True
+    print("✅ Flask-RESTX available - Swagger will be initialized after routes")
+except ImportError:
+    print("ℹ️  Swagger not available - install flask-restx for API docs")
 
 # JWT error handlers
 @jwt.expired_token_loader
@@ -98,6 +107,7 @@ def root():
     return jsonify({
         'message': 'Cologic ERP API - Flask Version',
         'version': '1.0.0',
+        'swagger_docs': '/api/v1/docs/',
         'endpoints': {
             'health': '/api/v1/health',
             'login': '/api/v1/auth/login',
@@ -106,7 +116,53 @@ def root():
             'secondary_orders': '/api/v1/orders/secondary-orders',
             'inventory': '/api/v1/orders/inventory',
             'cities': '/api/v1/orders/cities',
-            'brands': '/api/v1/orders/brands'
+            'brands': '/api/v1/orders/brands',
+            'dropdown_brands': '/api/v1/orders/dropdown/brands',
+            'dropdown_stores': '/api/v1/orders/dropdown/stores',
+            'dropdown_warehouses': '/api/v1/orders/dropdown/warehouses',
+            'dropdown_cities': '/api/v1/orders/dropdown/cities',
+            'product_search': '/api/v1/orders/dropdown/products/search',
+            'product_batches': '/api/v1/orders/dropdown/products/{sku_id}/batches'
+        }
+    })
+
+# API Documentation endpoint
+@app.route('/api/v1/endpoints', methods=['GET'])
+def api_documentation():
+    """Simple API documentation endpoint"""
+    return jsonify({
+        'api_version': '1.0.0',
+        'title': 'Cologic ERP API',
+        'description': 'Secondary Orders Management API',
+        'base_url': 'http://localhost:8000',
+        'swagger_ui': '/api/v1/docs/',
+        'authentication': 'Bearer JWT Token required for protected endpoints',
+        'endpoints': {
+            'Authentication': {
+                'POST /api/v1/auth/login': 'User login - returns JWT tokens',
+                'POST /api/v1/auth/refresh': 'Refresh JWT token',
+                'GET /api/v1/auth/profile': 'Get user profile (protected)'
+            },
+            'Secondary Orders': {
+                'GET /api/v1/orders/secondary-orders': 'List secondary orders with filtering',
+                'POST /api/v1/orders/secondary-orders': 'Create new secondary order',
+                'GET /api/v1/orders/secondary-orders/{id}': 'Get specific order',
+                'PUT /api/v1/orders/secondary-orders/{id}': 'Update order',
+                'DELETE /api/v1/orders/secondary-orders/{id}': 'Delete order'
+            },
+            'Dropdown APIs (.NET Compatible)': {
+                'GET /api/v1/orders/dropdown/brands': 'Get brands for dropdown',
+                'GET /api/v1/orders/dropdown/stores': 'Get stores filtered by brand/city',
+                'GET /api/v1/orders/dropdown/warehouses': 'Get warehouses filtered by brand/city',
+                'GET /api/v1/orders/dropdown/cities': 'Get cities filtered by brand',
+                'GET /api/v1/orders/dropdown/products/search': 'Search products with filters',
+                'GET /api/v1/orders/dropdown/products/{sku_id}/batches': 'Get product batches'
+            },
+            'Inventory & Lookups': {
+                'GET /api/v1/orders/inventory': 'Get inventory items',
+                'GET /api/v1/orders/cities': 'Get unique cities',
+                'GET /api/v1/orders/brands': 'Get unique brands'
+            }
         }
     })
 
@@ -119,6 +175,17 @@ if __name__ == '__main__':
             print("✅ Database connection established")
         except Exception as e:
             print(f"⚠️  Database setup warning: {e}")
+    
+    # Initialize Swagger after all routes are defined
+    if swagger_enabled:
+        try:
+            from swagger_config import create_swagger_docs
+            swagger_bp, api, swagger_components = create_swagger_docs()
+            app.register_blueprint(swagger_bp)
+            print("✅ Comprehensive Swagger documentation enabled at: http://localhost:8000/api/v1/docs/")
+            print("📋 Available namespaces: auth, orders, dropdown, inventory, system")
+        except Exception as e:
+            print(f"⚠️  Swagger setup failed: {e}")
     
     print("🚀 Starting Cologic ERP Flask Server...")
     print("📡 API Base URL: http://localhost:8000")

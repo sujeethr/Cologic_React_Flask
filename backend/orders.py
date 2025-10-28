@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from models import db, SecondaryOrder, Inventory, CologicUser, Brand, Store
+from models import db, SecondaryOrder, Inventory, CologicUser, Brand, Store, Product
 from datetime import datetime, UTC, timedelta
 import uuid
 
@@ -454,13 +454,13 @@ def get_brands():
         }), 500
 
 # ============================================
-# DROPDOWN ENDPOINTS MATCHING .NET PATTERNS
+# DROPDOWN ENDPOINTS
 # ============================================
 
 @orders_bp.route('/dropdown/brands', methods=['GET'])
 @jwt_required()
 def get_dropdown_brands():
-    """Get brands for dropdown - matches .NET MutualController.GetBrands()"""
+    """Get brands for dropdown selection"""
     try:
         # Get filter parameters (optional for brands)
         brand_id = request.args.get('brandId', type=int)
@@ -481,7 +481,7 @@ def get_dropdown_brands():
             
         brands = query.order_by(Brand.brand_name).all()
         
-        # Convert to dictionary format matching .NET Select2 format
+        # Convert to dropdown format
         dropdown_data = [{'Key': str(b.Key), 'Value': b.Value} for b in brands]
         
         return jsonify({
@@ -500,13 +500,13 @@ def get_dropdown_brands():
 @orders_bp.route('/dropdown/stores', methods=['GET'])
 @jwt_required()
 def get_dropdown_stores():
-    """Get stores for dropdown - matches .NET MutualController.GetStores(brandId, cityId)"""
+    """Get stores for dropdown selection, filtered by brand and/or city"""
     try:
-        # Get filter parameters (matching .NET signature)
+        # Get filter parameters
         brand_id = request.args.get('brandId', type=int)
         city_id = request.args.get('cityId', type=int)
         
-        # Build query
+        # Build query - stores table doesn't have brand_id, it has brand_master (text)
         query = db.session.query(
             Store.store_id.label('Key'),
             Store.store_name.label('Value')
@@ -515,18 +515,20 @@ def get_dropdown_stores():
             Store.store_name != ''
         )
         
-        # Apply filters if provided (matching .NET business logic)
-        if brand_id:
-            # Assuming stores have brand relationship - adjust as needed based on schema
-            query = query.filter(Store.brand_id == brand_id)
-        
+        # Apply city filter if provided
         if city_id:
-            # Assuming stores have city relationship - adjust as needed based on schema
             query = query.filter(Store.city_id == city_id)
+            
+        # Apply brand filtering using brand_master text field
+        if brand_id:
+            # Get brand name first, then filter by brand_master text field
+            brand = db.session.query(Brand.brand_name).filter(Brand.brand_id == brand_id).first()
+            if brand and brand.brand_name:
+                query = query.filter(Store.brand_master.ilike(f'%{brand.brand_name}%'))
             
         stores = query.order_by(Store.store_name).all()
         
-        # Convert to Select2 format
+        # Convert to dropdown format
         dropdown_data = [{'Key': str(s.Key), 'Value': s.Value} for s in stores]
         
         return jsonify({
@@ -545,14 +547,13 @@ def get_dropdown_stores():
 @orders_bp.route('/dropdown/warehouses', methods=['GET'])
 @jwt_required()
 def get_dropdown_warehouses():
-    """Get warehouses for dropdown - matches .NET MutualController.GetWarehouses(brandId, cityId)"""
+    """Get warehouses for dropdown selection, filtered by brand and/or city"""
     try:
-        # Get filter parameters (matching .NET signature)
+        # Get filter parameters
         brand_id = request.args.get('brandId', type=int)
         city_id = request.args.get('cityId', type=int)
         
-        # For now, return cities as warehouses (adjust based on actual schema)
-        # This matches the business logic pattern from .NET system
+        # Return unique cities as warehouse options (adjust when actual warehouse schema is available)
         query = db.session.query(
             SecondaryOrder.order_city.label('Value')
         ).distinct().filter(
@@ -566,7 +567,7 @@ def get_dropdown_warehouses():
         
         cities = query.all()
         
-        # Convert to Select2 format with generated keys
+        # Convert to dropdown format with generated keys
         dropdown_data = []
         for i, city in enumerate(cities, 1):
             if city.Value and city.Value.strip():
@@ -613,7 +614,7 @@ def get_dropdown_cities():
         
         cities = query.all()
         
-        # Convert to Select2 format with generated keys
+        # Convert to dropdown format with generated keys
         dropdown_data = []
         for i, city in enumerate(cities, 1):
             if city.Value and city.Value.strip():
@@ -641,9 +642,9 @@ def get_dropdown_cities():
 @orders_bp.route('/dropdown/products/search', methods=['GET'])
 @jwt_required()
 def product_sku_search():
-    """Product search matching .NET ProductSKUController.ProductSKUSearch"""
+    """Advanced product search with filtering and inventory checking"""
     try:
-        # Get parameters matching .NET signature
+        # Get search and filter parameters
         lookup_name = request.args.get('lookupName', 'ProductSKU')
         search_text = request.args.get('searchText', '')
         brand_id = request.args.get('brandId', type=int)
@@ -651,44 +652,51 @@ def product_sku_search():
         inventory_check = request.args.get('inventoryCheck', False, type=bool)
         data_size = request.args.get('dataSize', 20, type=int)
         
-        # Build product search query from inventory
+        # Build product search query using proper joins
         query = db.session.query(
-            Inventory.product_name.label('ProductSKUMapIID'),
-            Inventory.product_name.label('ProductSKU')
-        ).distinct()
+            Product.product_id.label('ProductSKUMapIID'),
+            Product.product_name.label('ProductSKU'),
+            Product.sku_id.label('SKUCode'),
+            Product.sku_name.label('SKUName')
+        )
+        
+        # Join with inventory if inventory check is needed
+        if inventory_check:
+            query = query.join(Inventory, Product.product_id == Inventory.product_id)
+            query = query.filter(Inventory.quantity_available > 0)
         
         # Apply search filter
         if search_text:
             query = query.filter(
-                Inventory.product_name.ilike(f'%{search_text}%')
+                db.or_(
+                    Product.product_name.ilike(f'%{search_text}%'),
+                    Product.sku_id.ilike(f'%{search_text}%'),
+                    Product.sku_name.ilike(f'%{search_text}%')
+                )
             )
         
-        # Apply brand filter (assuming brand relationship exists)
+        # Apply brand filter
         if brand_id:
-            query = query.filter(Inventory.brand_id == brand_id)
+            query = query.filter(Product.brand_id == brand_id)
         
-        # Apply city filter if needed (adjust based on schema)
-        if city_id:
-            # Add city filtering logic based on actual schema
-            pass
-        
-        # Apply inventory check if requested
-        if inventory_check:
-            query = query.filter(Inventory.quantity > 0)
+        # Apply city filter - would need warehouse/store mapping for proper city filtering
+        # For now, skip city filtering on products directly
         
         # Limit results
         query = query.limit(data_size)
         
         products = query.all()
         
-        # Convert to .NET format
+        # Convert to dropdown format
         product_data = []
-        for i, product in enumerate(products, 1):
+        for product in products:
             product_data.append({
-                'Key': str(i),
-                'Value': product.ProductSKU,
-                'ProductSKUMapIID': i,
-                'ProductSKU': product.ProductSKU
+                'Key': str(product.ProductSKUMapIID),
+                'Value': product.ProductSKU or product.SKUName,
+                'ProductSKUMapIID': product.ProductSKUMapIID,
+                'ProductSKU': product.ProductSKU,
+                'SKUCode': product.SKUCode,
+                'SKUName': product.SKUName
             })
         
         return jsonify({
@@ -708,7 +716,7 @@ def product_sku_search():
 @orders_bp.route('/dropdown/products/<int:sku_id>/batches', methods=['GET'])
 @jwt_required()
 def get_product_batches(sku_id):
-    """Get product batches - matches .NET ProductSKUController.GetProductBatches"""
+    """Get available batches for a specific product"""
     try:
         # For now, return sample batch data (adjust based on actual schema)
         # In real implementation, query actual batch table
