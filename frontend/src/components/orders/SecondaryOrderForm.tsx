@@ -590,6 +590,11 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                   value={formData.brand}
                   onChange={(_, newValue) => handleBrandChange(newValue)}
                   loading={loading.brands}
+                  renderOption={(props, option) => (
+                    <Box component="li" {...props} key={option.Key}>
+                      {option.Value}
+                    </Box>
+                  )}
                   renderInput={(params) => (
                     <TextField
                       {...params}
@@ -617,6 +622,11 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                   onChange={(_, newValue) => handleCityChange(newValue)}
                   loading={loading.cities}
                   disabled={!formData.brand}
+                  renderOption={(props, option) => (
+                    <Box component="li" {...props} key={option.Key}>
+                      {option.Value}
+                    </Box>
+                  )}
                   renderInput={(params) => (
                     <TextField
                       {...params}
@@ -644,6 +654,11 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                   onChange={(_, newValue) => handleWarehouseChange(newValue)}
                   loading={loading.warehouses}
                   disabled={!formData.city}
+                  renderOption={(props, option) => (
+                    <Box component="li" {...props} key={option.Key}>
+                      {option.Value}
+                    </Box>
+                  )}
                   renderInput={(params) => (
                     <TextField
                       {...params}
@@ -671,6 +686,11 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                   onChange={(_, newValue) => handleStoreChange(newValue)}
                   loading={loading.stores}
                   disabled={!formData.city}
+                  renderOption={(props, option) => (
+                    <Box component="li" {...props} key={option.Key}>
+                      {option.Value}
+                    </Box>
+                  )}
                   renderInput={(params) => (
                     <TextField
                       {...params}
@@ -709,6 +729,18 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                   loading={loading.products}
                   disabled={!formData.brand || !formData.city}
                   filterOptions={(x) => x} // Don't filter client-side, use server search
+                  renderOption={(props, option) => (
+                    <Box component="li" {...props} key={option.Key}>
+                      <Box>
+                        <Typography variant="body2">{option.Value}</Typography>
+                        {option.SKUCode && (
+                          <Typography variant="caption" color="text.secondary">
+                            SKU: {option.SKUCode}
+                          </Typography>
+                        )}
+                      </Box>
+                    </Box>
+                  )}
                   renderInput={(params) => (
                     <TextField
                       {...params}
@@ -736,6 +768,11 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                   onChange={(_, newValue) => handleBatchCodeChange(newValue)}
                   loading={loading.batches}
                   disabled={!formData.product}
+                  renderOption={(props, option) => (
+                    <Box component="li" {...props} key={option.Key}>
+                      {option.Value}
+                    </Box>
+                  )}
                   renderInput={(params) => (
                     <TextField
                       {...params}
