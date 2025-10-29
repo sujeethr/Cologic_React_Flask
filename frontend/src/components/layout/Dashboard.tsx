@@ -36,11 +36,13 @@ import {
   People,
   AccountTree,
   Logout,
+  Description,
 } from '@mui/icons-material';
 import { User } from '../../types/auth';
 import SecondaryOrders from '../orders/SecondaryOrders';
 import PrimaryOrders from '../orders/PrimaryOrders';
 import WarehouseOrders from '../orders/WarehouseOrders';
+import ContractsDashboard from '../contracts/ContractsDashboard';
 
 const drawerWidth = 280;
 const collapsedDrawerWidth = 72;
@@ -54,6 +56,7 @@ type MenuState = {
   orderCapture: boolean;
   tripPlanning: boolean;
   inventoryOperations: boolean;
+  contractManagement: boolean;
   adminOperations: boolean;
 };
 
@@ -67,6 +70,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
     orderCapture: true,
     tripPlanning: false,
     inventoryOperations: false,
+    contractManagement: false,
     adminOperations: false,
   });
 
@@ -106,6 +110,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <PrimaryOrders />;
       case 'warehouse-orders':
         return <WarehouseOrders />;
+      case 'contracts':
+        return <ContractsDashboard />;
       default:
         return (
           <Box sx={{ p: 3 }}>
@@ -264,6 +270,20 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
             </ListItemButton>
           </List>
         </Collapse>
+
+        {/* Contract Management Section */}
+        <ListItem disablePadding>
+          <Tooltip title={!sidebarExpanded ? "Contract Management" : ""} placement="right">
+            <ListItemButton onClick={() => handleMenuItemClick('contracts')}>
+              <ListItemIcon sx={{ minWidth: sidebarExpanded ? 56 : 'auto', justifyContent: 'center' }}>
+                <Description />
+              </ListItemIcon>
+              {sidebarExpanded && (
+                <ListItemText primary="Contract Management" />
+              )}
+            </ListItemButton>
+          </Tooltip>
+        </ListItem>
 
         {/* Admin Operations Section */}
         <ListItem disablePadding>

@@ -65,8 +65,10 @@ db.init_app(app)
 # Import and register blueprints
 from auth import auth_bp
 from orders import orders_bp
+from contracts import contracts_bp
 app.register_blueprint(auth_bp, url_prefix='/api/v1/auth')
 app.register_blueprint(orders_bp, url_prefix='/api/v1/orders')
+app.register_blueprint(contracts_bp, url_prefix='/api/v1/contracts')
 
 # Swagger documentation setup
 swagger_enabled = False

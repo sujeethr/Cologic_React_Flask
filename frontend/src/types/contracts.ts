@@ -1,0 +1,32 @@
+export interface CityPrice {
+  id: number;
+  city_name: string;
+  service_name: string;
+  category: string;
+  rate: number;
+  from_date: string | null;
+  to_date: string | null;
+}
+
+export interface BrandPrice {
+  id: number;
+  brand_name: string;
+  service_name: string;
+  category: string;
+  discount_perc: number;
+  from_date: string | null;
+  to_date: string | null;
+  approval_status: string;
+}
+
+export interface Contract {
+  id: number;
+  brand_name: string;
+  service_name: string;
+  category: string;
+  discount_perc: number;
+  from_date: string | null;
+  to_date: string | null;
+  approval_status: string;
+  contract_reference: string | null;
+}
