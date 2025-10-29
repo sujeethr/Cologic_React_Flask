@@ -55,10 +55,6 @@ const ContractsView: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h6" gutterBottom>
-        Active Contracts ({contracts.length} entries)
-      </Typography>
-      
       <TableContainer component={Paper}>
         <Table>
           <TableHead>

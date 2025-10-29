@@ -55,10 +55,6 @@ const BrandPriceList: React.FC = () => {
 
   return (
     <Box>
-      <Typography variant="h6" gutterBottom>
-        Brand Price List ({brandPrices.length} entries)
-      </Typography>
-      
       <TableContainer component={Paper}>
         <Table>
           <TableHead>

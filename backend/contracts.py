@@ -143,3 +143,33 @@ def get_contracts():
         })
     except Exception as e:
         return jsonify({'success': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/dropdown/service-categories', methods=['GET'])
+@jwt_required()
+def get_service_categories():
+    """Get service categories for dropdown selection"""
+    try:
+        query = text("""
+            SELECT 
+                service_cat_id as "Key",
+                service_cat_name as "Value"
+            FROM inventory.servicecategories
+            WHERE is_active = true
+            ORDER BY service_cat_name
+        """)
+        
+        result = db.session.execute(query)
+        categories = []
+        for row in result:
+            categories.append({
+                'Key': str(row.Key),
+                'Value': row.Value
+            })
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': categories,
+            'count': len(categories)
+        })
+    except Exception as e:
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
