@@ -4,11 +4,12 @@ import {
   TableCell, TableContainer, TableHead, TableRow, Paper, IconButton, Chip,
   Tooltip, TablePagination, CircularProgress, Alert, Stack, Autocomplete,
 } from '@mui/material';
+import CityPriceModal from './CityPriceModal';
 import {
   Edit as EditIcon, Save as SaveIcon, Cancel as CancelIcon,
   Refresh as RefreshIcon, FilterList as FilterIcon,
   ArrowUpward as ArrowUpIcon, ArrowDownward as ArrowDownIcon,
-  UnfoldMore as UnfoldMoreIcon,
+  UnfoldMore as UnfoldMoreIcon, ContentCopy as ContentCopyIcon,
 } from '@mui/icons-material';
 import { CityPrice } from '../../types/contracts';
 import apiService from '../../services/api';
@@ -124,6 +125,13 @@ const CityPriceList: React.FC<CityPriceListProps> = ({ cityFilter, categoryFilte
   const [sortBy, setSortBy] = useState<string>('city_name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   
+  // Modal states
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<'edit' | 'duplicate'>('edit');
+  const [selectedPrice, setSelectedPrice] = useState<CityPrice | null>(null);
+  const [submitLoading, setSubmitLoading] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  
   // Compact column widths for tighter layout
   const [columnWidths, setColumnWidths] = useState<{[key: string]: number}>({
     city_name: 120,
@@ -201,6 +209,53 @@ const CityPriceList: React.FC<CityPriceListProps> = ({ cityFilter, categoryFilte
   const handleChangeRowsPerPage = (event: React.ChangeEvent<HTMLInputElement>) => {
     setRowsPerPage(parseInt(event.target.value, 10));
     setPage(0);
+  };
+
+  const handleEdit = (price: CityPrice) => {
+    setSelectedPrice(price);
+    setModalMode('edit');
+    setModalOpen(true);
+  };
+
+  const handleDuplicate = (price: CityPrice) => {
+    setSelectedPrice(price);
+    setModalMode('duplicate');
+    setModalOpen(true);
+  };
+
+  const handleModalClose = () => {
+    setModalOpen(false);
+    setSelectedPrice(null);
+    setSuccessMessage(null);
+  };
+
+  const handleModalSubmit = async (formData: any) => {
+    setSubmitLoading(true);
+    try {
+      if (modalMode === 'edit') {
+        // Update existing price
+        await apiService.put(`/contracts/city-prices/${selectedPrice?.id}`, formData);
+        setSuccessMessage('City price updated successfully!');
+      } else {
+        // Create new price (duplicate)
+        await apiService.post('/contracts/city-prices', formData);
+        setSuccessMessage('City price duplicated successfully!');
+      }
+      
+      // Reload data
+      loadCityPrices();
+      
+      // Close modal after short delay to show success message
+      setTimeout(() => {
+        handleModalClose();
+      }, 2000);
+      
+    } catch (error: any) {
+      console.error('Error saving city price:', error);
+      setSuccessMessage(`Error: ${error.message || 'Failed to save city price'}`);
+    } finally {
+      setSubmitLoading(false);
+    }
   };
 
   const formatCurrency = (amount: number) => `₹${amount.toLocaleString()}`;
@@ -402,11 +457,28 @@ const CityPriceList: React.FC<CityPriceListProps> = ({ cityFilter, categoryFilte
                       <TableCell sx={{ fontSize: '0.75rem', py: 0.5 }}>{formatDate(price.from_date)}</TableCell>
                       <TableCell sx={{ fontSize: '0.75rem', py: 0.5 }}>{formatDate(price.to_date)}</TableCell>
                       <TableCell sx={{ py: 0.5 }}>
-                        <Tooltip title="Edit">
-                          <IconButton size="small" color="primary" sx={{ p: 0.5 }}>
-                            <EditIcon sx={{ fontSize: 16 }} />
-                          </IconButton>
-                        </Tooltip>
+                        <Box display="flex" gap={0.5}>
+                          <Tooltip title="Edit Price">
+                            <IconButton 
+                              size="small" 
+                              color="primary" 
+                              sx={{ p: 0.5 }}
+                              onClick={() => handleEdit(price)}
+                            >
+                              <EditIcon sx={{ fontSize: 16 }} />
+                            </IconButton>
+                          </Tooltip>
+                          <Tooltip title="Duplicate to Other City">
+                            <IconButton 
+                              size="small" 
+                              color="secondary"
+                              sx={{ p: 0.5 }}
+                              onClick={() => handleDuplicate(price)}
+                            >
+                              <ContentCopyIcon sx={{ fontSize: 16 }} />
+                            </IconButton>
+                          </Tooltip>
+                        </Box>
                       </TableCell>
                     </TableRow>
                   ))
@@ -446,6 +518,17 @@ const CityPriceList: React.FC<CityPriceListProps> = ({ cityFilter, categoryFilte
           />
         </Box>
       </Card>
+
+      {/* Edit/Duplicate Modal */}
+      <CityPriceModal
+        open={modalOpen}
+        mode={modalMode}
+        priceData={selectedPrice}
+        onClose={handleModalClose}
+        onSubmit={handleModalSubmit}
+        submitLoading={submitLoading}
+        successMessage={successMessage || undefined}
+      />
     </Box>
   );
 };

@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from models import db, SecondaryOrder, Inventory, CologicUser, Brand, Store, Product
+from sqlalchemy import text
 from datetime import datetime, UTC, timedelta
 import uuid
 
@@ -476,30 +477,26 @@ def get_brands():
 @orders_bp.route('/dropdown/brands', methods=['GET'])
 @jwt_required()
 def get_dropdown_brands():
-    """Get brands for dropdown selection"""
-    try:
-        # Get filter parameters (optional for brands)
-        brand_id = request.args.get('brandId', type=int)
-        city_id = request.args.get('cityId', type=int)
+    """Get all active brands from master brands table"""
+    try:        
+        # Query all active brands from the master brands table
+        query = text("""
+            SELECT brand_id, brand_name 
+            FROM inventory.brands 
+            WHERE active = true AND brand_name IS NOT NULL AND brand_name != ''
+            ORDER BY brand_name ASC
+        """)
         
-        # Get active brands from database
-        query = db.session.query(
-            Brand.brand_id.label('Key'),
-            Brand.brand_name.label('Value')
-        ).filter(
-            Brand.brand_name.isnot(None),
-            Brand.brand_name != '',
-            Brand.active == True
-        )
-        
-        # Apply filters if provided (for consistency with .NET)
-        if brand_id:
-            query = query.filter(Brand.brand_id == brand_id)
-            
-        brands = query.order_by(Brand.brand_name).all()
+        result = db.session.execute(query)
+        brands = result.fetchall()
         
         # Convert to dropdown format
-        dropdown_data = [{'Key': str(b.Key), 'Value': b.Value} for b in brands]
+        dropdown_data = []
+        for brand in brands:
+            dropdown_data.append({
+                'Key': str(brand.brand_id),
+                'Value': brand.brand_name
+            })
         
         return jsonify({
             'isSuccess': True,
@@ -612,36 +609,26 @@ def get_dropdown_warehouses():
 @orders_bp.route('/dropdown/cities', methods=['GET'])
 @jwt_required()
 def get_dropdown_cities():
-    """Get cities for dropdown - filtered by brand if provided"""
+    """Get all active cities from master cities table"""
     try:
-        # Get filter parameters
-        brand_id = request.args.get('brandId', type=int)
+        # Query all active cities from the master cities table
+        query = text("""
+            SELECT city_id, city_name 
+            FROM inventory.cities 
+            WHERE is_active = true 
+            ORDER BY city_name ASC
+        """)
         
-        # Build query for cities
-        query = db.session.query(
-            SecondaryOrder.order_city.label('Value')
-        ).distinct().filter(
-            SecondaryOrder.order_city.isnot(None),
-            SecondaryOrder.order_city != ''
-        )
+        result = db.session.execute(query)
+        cities = result.fetchall()
         
-        # Apply brand filter if provided
-        if brand_id:
-            query = query.filter(SecondaryOrder.order_brand == brand_id)
-        
-        cities = query.all()
-        
-        # Convert to dropdown format with generated keys
+        # Convert to dropdown format
         dropdown_data = []
-        for i, city in enumerate(cities, 1):
-            if city.Value and city.Value.strip():
-                dropdown_data.append({
-                    'Key': str(i),
-                    'Value': city.Value.strip()
-                })
-        
-        # Sort by value
-        dropdown_data.sort(key=lambda x: x['Value'])
+        for city in cities:
+            dropdown_data.append({
+                'Key': str(city.city_id),
+                'Value': city.city_name
+            })
         
         return jsonify({
             'isSuccess': True,

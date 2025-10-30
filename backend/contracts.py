@@ -13,7 +13,9 @@ def get_city_prices():
     query = text("""
         SELECT 
             cp.city_price_list_id as id,
+            cp.city_id,
             c.city_name,
+            cp.service_item_id,
             si.service_item_name as service_name,
             sc.service_cat_name as category,
             cp.rate,
@@ -33,7 +35,9 @@ def get_city_prices():
         for row in result:
             city_prices.append({
                 'id': row.id,
+                'city_id': row.city_id,
                 'city_name': row.city_name,
+                'service_item_id': row.service_item_id,
                 'service_name': row.service_name,
                 'category': row.category,
                 'rate': float(row.rate) if row.rate else 0.0,
@@ -172,4 +176,92 @@ def get_service_categories():
             'count': len(categories)
         })
     except Exception as e:
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/city-prices', methods=['POST'])
+@jwt_required()
+def create_city_price():
+    """Create new city price (for duplicate functionality)"""
+    try:
+        data = request.get_json()
+        
+        # Validate required fields
+        required_fields = ['city_id', 'service_item_id', 'rate', 'from_date']
+        for field in required_fields:
+            if field not in data or not data[field]:
+                return jsonify({
+                    'isSuccess': False, 
+                    'message': f'Missing required field: {field}'
+                }), 400
+        
+        # Insert new city price record (ID will be auto-generated)
+        insert_query = text("""
+            INSERT INTO inventory.citypricelist 
+            (city_id, city_name, service_item_id, service_item_name, rate, from_date, to_date, is_active)
+            VALUES (:city_id, :city_name, :service_item_id, :service_item_name, :rate, :from_date, :to_date, true)
+            RETURNING city_price_list_id
+        """)
+        
+        params = {
+            'city_id': data['city_id'],
+            'city_name': data.get('city_name', ''),
+            'service_item_id': data['service_item_id'],
+            'service_item_name': data.get('service_item_name', ''),
+            'rate': data['rate'],
+            'from_date': data['from_date'],
+            'to_date': data.get('to_date') if data.get('to_date') else None
+        }
+        
+        result = db.session.execute(insert_query, params)
+        
+        new_id = result.fetchone()[0]
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'City price created successfully',
+            'data': {'id': new_id}
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        print(f"Error creating city price: {str(e)}")
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/city-prices/<int:price_id>', methods=['PUT'])
+@jwt_required()
+def update_city_price(price_id):
+    """Update existing city price"""
+    try:
+        data = request.get_json()
+        
+        # Update city price record
+        update_query = text("""
+            UPDATE inventory.citypricelist 
+            SET rate = :rate,
+                from_date = :from_date,
+                to_date = :to_date,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE city_price_list_id = :price_id
+        """)
+        
+        result = db.session.execute(update_query, {
+            'price_id': price_id,
+            'rate': data['rate'],
+            'from_date': data.get('from_date'),
+            'to_date': data.get('to_date')
+        })
+        
+        if result.rowcount == 0:
+            return jsonify({'isSuccess': False, 'message': 'City price not found'}), 404
+            
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'City price updated successfully'
+        })
+        
+    except Exception as e:
+        db.session.rollback()
         return jsonify({'isSuccess': False, 'message': str(e)}), 500

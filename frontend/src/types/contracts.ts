@@ -1,6 +1,8 @@
 export interface CityPrice {
   id: number;
+  city_id?: number;
   city_name: string;
+  service_item_id?: number;
   service_name: string;
   category: string;
   rate: number;
