@@ -12,20 +12,38 @@ export interface CityPrice {
 
 export interface BrandPrice {
   id: number;
+  discount_id: number;
+  contract_id: number;
   brand_id: number;
   brand_name: string;
   service_item_id: number;
   service_name: string;
   category: string;
+  qty_agmt_reqd: boolean;
+  has_access: boolean;
+  
+  // Pricing fields
   discount_perc: number;
   city_rate: number;
-  effective_price: number;
-  city_name: string;
-  city_id: number;
+  effective_price: number | null;
+  
+  // Contract fields (for agreement-required items)
+  committed_qty?: number | null;
+  committed_rate?: number | null;
+  contract_from?: string | null;
+  contract_to?: string | null;
+  contract_reference?: string | null;
+  contract_active: boolean;
+  
+  // Discount fields
   from_date: string | null;
   to_date: string | null;
   approval_status: string;
-  contract_reference?: string | null;
+  discount_reference?: string | null;
+  
+  // Location fields
+  city_name: string;
+  city_id: number;
 }
 
 export interface Contract {

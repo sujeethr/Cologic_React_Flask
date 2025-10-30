@@ -54,7 +54,7 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
         category: priceData.category,
         city_rate: priceData.city_rate,
         discount_perc: priceData.discount_perc,
-        effective_price: priceData.effective_price,
+        effective_price: priceData.effective_price || 0,
         from_date: priceData.from_date || new Date().toISOString().split('T')[0],
         to_date: priceData.to_date || '',
         contract_reference: priceData.contract_reference || ''

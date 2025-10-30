@@ -94,22 +94,46 @@ def get_brand_prices():
     
     query = text(f"""
         SELECT 
-            COALESCE(bp.brand_price_list_id, 0) as id,
+            COALESCE(bp.brand_price_list_id, 0) as discount_id,
+            COALESCE(bc.contract_id, 0) as contract_id,
             b.brand_id,
             b.brand_name,
             cp.service_item_id,
             si.service_item_name as service_name,
+            si.qty_agmt_reqd,
             sc.service_cat_name as category,
+            
+            -- Pricing Information
             COALESCE(bp.discount_perc, 0) as discount_perc,
-            bp.from_date,
-            bp.to_date,
-            COALESCE(bp.approval_status, 'Standard Rate') as approval_status,
-            bp.contract_reference,
+            bp.from_date as discount_from,
+            bp.to_date as discount_to,
+            COALESCE(bp.approval_status, 'Standard Rate') as discount_status,
+            bp.contract_reference as discount_reference,
             cp.rate as city_rate,
+            
+            -- Contract Information (for qty_agmt_reqd items)
+            bc.committed_qty,
+            bc.committed_rate,
+            bc.from_date as contract_from,
+            bc.to_date as contract_to,
+            bc.is_active as contract_active,
+            bc.contract_reference,
+            bc.approval_status as contract_approval_status,
+            
+            -- Access Status
+            CASE 
+                WHEN si.qty_agmt_reqd = false THEN true
+                WHEN si.qty_agmt_reqd = true AND bc.contract_id IS NOT NULL 
+                     AND bc.is_active = true 
+                     AND bc.from_date <= CURRENT_DATE 
+                     AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE) THEN true
+                ELSE false 
+            END as has_access,
+            
             c.city_name,
             cp.city_id
         FROM inventory.citypricelist cp
-        JOIN inventory.cities c ON cp.city_id = c.city_id
+        JOIN inventory.cities c ON cp.city_id = c.city_id  
         JOIN inventory.serviceitems si ON cp.service_item_id = si.service_item_id
         LEFT JOIN inventory.servicecategories sc ON si.service_cat_id = sc.service_cat_id
         CROSS JOIN inventory.brands b
@@ -118,38 +142,69 @@ def get_brand_prices():
             AND bp.brand_id = b.brand_id
             AND bp.is_active = true
         )
+        LEFT JOIN inventory.brand_contracts bc ON (
+            bc.service_item_id = cp.service_item_id
+            AND bc.brand_id = b.brand_id
+            AND bc.is_active = true
+            AND bc.from_date <= CURRENT_DATE
+            AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE)
+        )
         WHERE cp.is_active = true
         AND (cp.to_date IS NULL OR cp.to_date >= CURRENT_DATE)
         {city_where_clause}
         AND {brand_where_clause}
-        ORDER BY b.brand_name, c.city_name, si.service_item_name
+        ORDER BY b.brand_name, c.city_name, si.qty_agmt_reqd DESC, si.service_item_name
     """)
     
     try:
         result = db.session.execute(query, query_params)
         brand_prices = []
         for row in result:
-            # Calculate effective price
+            # Calculate effective price based on access and contract rates
             city_rate = float(row.city_rate) if row.city_rate else 0.0
             discount_perc = float(row.discount_perc) if row.discount_perc else 0.0
-            effective_price = city_rate * (1 - discount_perc / 100) if city_rate > 0 else 0.0
+            
+            # Use contract rate if available, otherwise city rate with discount
+            if row.qty_agmt_reqd and row.committed_rate and row.has_access:
+                base_rate = float(row.committed_rate)
+                effective_price = base_rate * (1 - discount_perc / 100) if base_rate > 0 else 0.0
+            else:
+                effective_price = city_rate * (1 - discount_perc / 100) if city_rate > 0 else 0.0
             
             brand_prices.append({
-                'id': row.id,
+                'id': row.discount_id if row.discount_id > 0 else row.contract_id,
+                'discount_id': row.discount_id,
+                'contract_id': row.contract_id,
                 'brand_id': row.brand_id,
                 'brand_name': row.brand_name,
                 'service_item_id': row.service_item_id,
                 'service_name': row.service_name,
                 'category': row.category,
+                'qty_agmt_reqd': bool(row.qty_agmt_reqd),
+                'has_access': bool(row.has_access),
+                
+                # Pricing fields
                 'discount_perc': discount_perc,
                 'city_rate': city_rate,
-                'effective_price': round(effective_price, 2),
+                'effective_price': round(effective_price, 2) if row.has_access else None,
+                
+                # Contract fields (for agreement-required items)
+                'committed_qty': row.committed_qty,
+                'committed_rate': float(row.committed_rate) if row.committed_rate else None,
+                'contract_from': row.contract_from.isoformat() if row.contract_from else None,
+                'contract_to': row.contract_to.isoformat() if row.contract_to else None,
+                'contract_reference': row.contract_reference,
+                'contract_active': bool(row.contract_active) if row.contract_active is not None else False,
+                
+                # Discount fields
+                'from_date': row.discount_from.isoformat() if row.discount_from else None,
+                'to_date': row.discount_to.isoformat() if row.discount_to else None,
+                'approval_status': row.discount_status,
+                'discount_reference': row.discount_reference,
+                
+                # Location fields
                 'city_name': row.city_name,
-                'city_id': row.city_id,
-                'from_date': row.from_date.isoformat() if row.from_date else None,
-                'to_date': row.to_date.isoformat() if row.to_date else None,
-                'approval_status': row.approval_status,
-                'contract_reference': row.contract_reference
+                'city_id': row.city_id
             })
         
         return jsonify({
@@ -425,3 +480,113 @@ def update_brand_price(price_id):
     except Exception as e:
         db.session.rollback()
         return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/brand-contracts', methods=['POST'])
+@jwt_required()
+def create_brand_contract():
+    """Create/Activate a new brand contract for agreement-required services"""
+    data = request.get_json()
+    
+    required_fields = ['brand_id', 'service_item_id', 'committed_qty']
+    for field in required_fields:
+        if not data.get(field):
+            return jsonify({'success': False, 'message': f'Missing required field: {field}'}), 400
+    
+    try:
+        # Validate that service item requires agreement
+        service_check = text("""
+            SELECT qty_agmt_reqd FROM inventory.serviceitems 
+            WHERE service_item_id = :service_item_id
+        """)
+        service_result = db.session.execute(service_check, {'service_item_id': data['service_item_id']})
+        service_row = service_result.fetchone()
+        
+        if not service_row or not service_row.qty_agmt_reqd:
+            return jsonify({
+                'success': False, 
+                'message': 'This service does not require a contract agreement'
+            }), 400
+        
+        # Check for existing active contract
+        existing_check = text("""
+            SELECT contract_id FROM inventory.brand_contracts 
+            WHERE brand_id = :brand_id 
+            AND service_item_id = :service_item_id 
+            AND is_active = true
+        """)
+        existing_result = db.session.execute(existing_check, {
+            'brand_id': data['brand_id'],
+            'service_item_id': data['service_item_id']
+        })
+        
+        if existing_result.fetchone():
+            return jsonify({
+                'success': False,
+                'message': 'An active contract already exists for this brand and service'
+            }), 400
+        
+        # Create new contract
+        insert_query = text("""
+            INSERT INTO inventory.brand_contracts 
+            (brand_id, service_item_id, committed_qty, committed_rate, 
+             from_date, to_date, contract_reference, created_by)
+            VALUES 
+            (:brand_id, :service_item_id, :committed_qty, :committed_rate,
+             :from_date, :to_date, :contract_reference, :created_by)
+            RETURNING contract_id
+        """)
+        
+        contract_params = {
+            'brand_id': data['brand_id'],
+            'service_item_id': data['service_item_id'],
+            'committed_qty': data['committed_qty'],
+            'committed_rate': data.get('committed_rate'),
+            'from_date': data.get('from_date', datetime.now().date()),
+            'to_date': data.get('to_date'),
+            'contract_reference': data.get('contract_reference'),
+            'created_by': data.get('created_by', 1)  # TODO: Get from JWT
+        }
+        
+        result = db.session.execute(insert_query, contract_params)
+        contract_id = result.fetchone()[0]
+        db.session.commit()
+        
+        return jsonify({
+            'success': True,
+            'message': 'Contract activated successfully',
+            'contract_id': contract_id
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/brand-contracts/<int:contract_id>/deactivate', methods=['PUT'])
+@jwt_required()
+def deactivate_brand_contract(contract_id):
+    """Deactivate an existing brand contract"""
+    try:
+        # Update contract to inactive
+        update_query = text("""
+            UPDATE inventory.brand_contracts 
+            SET is_active = false, updated_at = CURRENT_TIMESTAMP
+            WHERE contract_id = :contract_id AND is_active = true
+            RETURNING brand_id, service_item_id
+        """)
+        
+        result = db.session.execute(update_query, {'contract_id': contract_id})
+        updated_row = result.fetchone()
+        
+        if not updated_row:
+            return jsonify({'success': False, 'message': 'Active contract not found'}), 404
+        
+        db.session.commit()
+        
+        return jsonify({
+            'success': True,
+            'message': 'Contract deactivated successfully'
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'success': False, 'message': str(e)}), 500

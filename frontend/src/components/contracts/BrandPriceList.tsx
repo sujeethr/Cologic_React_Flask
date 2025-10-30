@@ -15,9 +15,13 @@ import {
   Alert,
   Button,
   IconButton,
-  Tooltip
+  Tooltip,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions
 } from '@mui/material';
-import { Edit as EditIcon, ContentCopy as ContentCopyIcon } from '@mui/icons-material';
+import { Edit as EditIcon, PlayArrow as ActivateIcon, Stop as InactivateIcon } from '@mui/icons-material';
 import { BrandPrice } from '../../types/contracts';
 import BrandPriceModal from './BrandPriceModal';
 import apiService from '../../services/api';
@@ -52,6 +56,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
   // Modal states
   const [modalOpen, setModalOpen] = useState(false);
   const [modalMode, setModalMode] = useState<'edit' | 'duplicate'>('edit');
+  const [activateModalOpen, setActivateModalOpen] = useState(false);
   const [selectedPrice, setSelectedPrice] = useState<BrandPrice | null>(null);
   const [submitLoading, setSubmitLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -98,6 +103,36 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
     setSelectedPrice(price);
     setModalMode('duplicate');
     setModalOpen(true);
+  };
+
+  const handleActivate = (price: BrandPrice) => {
+    setSelectedPrice(price);
+    setActivateModalOpen(true);
+  };
+
+  const handleInactivate = async (price: BrandPrice) => {
+    if (!price.contract_id || price.contract_id === 0) {
+      setError('No active contract found to inactivate');
+      return;
+    }
+
+    if (!window.confirm('Are you sure you want to inactivate this contract? This will remove access to this service.')) {
+      return;
+    }
+
+    setSubmitLoading(true);
+    try {
+      await apiService.put(`/contracts/brand-contracts/${price.contract_id}/deactivate`);
+      setSuccessMessage('Contract inactivated successfully!');
+      loadBrandPrices();
+      setTimeout(() => setSuccessMessage(null), 3000);
+    } catch (error: any) {
+      console.error('Error inactivating contract:', error);
+      setError(`Error: ${error.message || 'Failed to inactivate contract'}`);
+      setTimeout(() => setError(null), 5000);
+    } finally {
+      setSubmitLoading(false);
+    }
   };
 
   const handleModalClose = () => {
@@ -177,6 +212,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                 <TableCell>Brand</TableCell>
                 <TableCell>Category</TableCell>
                 <TableCell>Service Item</TableCell>
+                <TableCell align="center">Access</TableCell>
                 <TableCell align="center">Discount %</TableCell>
                 <TableCell align="right">City Rate</TableCell>
                 <TableCell align="right">Effective Price</TableCell>
@@ -188,7 +224,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={10} align="center" sx={{ py: 4 }}>
+                  <TableCell colSpan={11} align="center" sx={{ py: 4 }}>
                     <CircularProgress size={32} />
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                       Loading brand prices...
@@ -197,7 +233,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                 </TableRow>
               ) : brandPrices.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={10} align="center" sx={{ py: 4 }}>
+                  <TableCell colSpan={11} align="center" sx={{ py: 4 }}>
                     <Typography variant="body2" color="text.secondary">
                       No brand prices found
                     </Typography>
@@ -219,36 +255,82 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                     <TableCell sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{price.city_name}</TableCell>
                     <TableCell sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{price.brand_name}</TableCell>
                     <TableCell sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{price.category}</TableCell>
-                    <TableCell sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{price.service_name}</TableCell>
+                    <TableCell sx={{ 
+                      py: 0.5, px: 1, fontSize: '0.8rem',
+                      color: price.qty_agmt_reqd ? 'primary.main' : 'text.primary',
+                      fontWeight: price.qty_agmt_reqd ? 600 : 400
+                    }}>
+                      {price.service_name}
+                      {price.qty_agmt_reqd && ' *'}
+                    </TableCell>
+                    <TableCell align="center" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>
+                      {price.has_access ? (
+                        <Box sx={{ color: 'success.main', fontWeight: 600 }}>✓</Box>
+                      ) : (
+                        <Box sx={{ color: 'error.main', fontWeight: 600 }}>✗</Box>
+                      )}
+                    </TableCell>
                     <TableCell align="center" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>
                       {price.discount_perc ? `${price.discount_perc}%` : '-'}
                     </TableCell>
                     <TableCell align="right" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{formatCurrency(price.city_rate)}</TableCell>
-                    <TableCell align="right" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{formatCurrency(price.effective_price)}</TableCell>
+                    <TableCell align="right" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>
+                      {price.effective_price !== null ? formatCurrency(price.effective_price) : '-'}
+                    </TableCell>
                     <TableCell align="center" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{formatDate(price.from_date)}</TableCell>
                     <TableCell align="center" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{formatDate(price.to_date)}</TableCell>
                     <TableCell align="center" sx={{ py: 0.5, px: 1 }}>
-                      <Box display="flex" gap={0.5}>
-                        <Tooltip title="Edit Price">
-                          <IconButton 
-                            size="small" 
-                            color="primary" 
-                            sx={{ p: 0.5 }}
-                            onClick={() => handleEdit(price)}
-                          >
-                            <EditIcon sx={{ fontSize: 16 }} />
-                          </IconButton>
-                        </Tooltip>
-                        <Tooltip title="Duplicate to Other Brand">
-                          <IconButton 
-                            size="small" 
-                            color="secondary"
-                            sx={{ p: 0.5 }}
-                            onClick={() => handleDuplicate(price)}
-                          >
-                            <ContentCopyIcon sx={{ fontSize: 16 }} />
-                          </IconButton>
-                        </Tooltip>
+                      <Box display="flex" gap={0.5} justifyContent="center">
+                        {price.qty_agmt_reqd ? (
+                          // Contract-required items
+                          price.has_access ? (
+                            <>
+                              <Tooltip title="Edit Discount">
+                                <IconButton 
+                                  size="small" 
+                                  color="primary" 
+                                  sx={{ p: 0.5 }}
+                                  onClick={() => handleEdit(price)}
+                                >
+                                  <EditIcon sx={{ fontSize: 16 }} />
+                                </IconButton>
+                              </Tooltip>
+                              <Tooltip title="Inactivate Contract">
+                                <IconButton 
+                                  size="small" 
+                                  color="error"
+                                  sx={{ p: 0.5 }}
+                                  onClick={() => handleInactivate(price)}
+                                >
+                                  <InactivateIcon sx={{ fontSize: 16 }} />
+                                </IconButton>
+                              </Tooltip>
+                            </>
+                          ) : (
+                            <Tooltip title="Activate Contract">
+                              <IconButton 
+                                size="small" 
+                                color="success"
+                                sx={{ p: 0.5 }}
+                                onClick={() => handleActivate(price)}
+                              >
+                                <ActivateIcon sx={{ fontSize: 16 }} />
+                              </IconButton>
+                            </Tooltip>
+                          )
+                        ) : (
+                          // Open access items - only edit discount
+                          <Tooltip title="Edit Discount">
+                            <IconButton 
+                              size="small" 
+                              color="primary" 
+                              sx={{ p: 0.5 }}
+                              onClick={() => handleEdit(price)}
+                            >
+                              <EditIcon sx={{ fontSize: 16 }} />
+                            </IconButton>
+                          </Tooltip>
+                        )}
                       </Box>
                     </TableCell>
                   </TableRow>
@@ -300,6 +382,23 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
         submitLoading={submitLoading}
         successMessage={successMessage || undefined}
       />
+
+      {/* Temporary Activate Contract Dialog - TODO: Create dedicated component */}
+      <Dialog open={activateModalOpen} onClose={() => setActivateModalOpen(false)} maxWidth="sm" fullWidth>
+        <DialogTitle>Activate Contract</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2" sx={{ mb: 2 }}>
+            Activate contract for <strong>{selectedPrice?.service_name}</strong> with <strong>{selectedPrice?.brand_name}</strong>
+          </Typography>
+          <Alert severity="info">
+            Contract activation modal is under development. For now, please use the backend API directly.
+          </Alert>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setActivateModalOpen(false)}>Cancel</Button>
+          <Button variant="contained" disabled>Activate (Coming Soon)</Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 };
