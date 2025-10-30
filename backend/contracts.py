@@ -56,38 +56,100 @@ def get_city_prices():
 @contracts_bp.route('/brand-prices', methods=['GET'])
 @jwt_required()
 def get_brand_prices():
-    """Get all active brand price lists"""
-    query = text("""
+    """Get comprehensive brand price catalog with city-specific effective rates
+    
+    APPROACH: Shows ALL service items available in city pricelists for selected brands.
+    - Starts with city pricelist (complete service catalog)
+    - Cross joins with selected brands  
+    - Left joins with brand-specific discounts where they exist
+    - Returns complete catalog: standard rates + negotiated discounts
+    """
+    # Get query parameters for filtering
+    brand_filters = request.args.getlist('brand_id')  # Support multiple brand IDs
+    city_filter = request.args.get('city_id') 
+    category_filter = request.args.get('category')
+    
+    # Build dynamic WHERE conditions
+    where_conditions = []
+    query_params = {}
+    
+    if brand_filters:
+        # Handle multiple brand IDs
+        brand_placeholders = ','.join([f':brand_filter_{i}' for i in range(len(brand_filters))])
+        where_conditions.append(f'b.brand_id IN ({brand_placeholders})')
+        for i, brand_id in enumerate(brand_filters):
+            query_params[f'brand_filter_{i}'] = brand_id
+        
+    if category_filter:
+        where_conditions.append('sc.service_cat_name = :category_filter')
+        query_params['category_filter'] = category_filter
+    
+    # Build final WHERE clauses
+    brand_where_clause = ' AND '.join(where_conditions) if where_conditions else '1=1'
+    
+    city_where_clause = ''
+    if city_filter:
+        city_where_clause = ' AND cp.city_id = :city_filter'
+        query_params['city_filter'] = city_filter
+    
+    query = text(f"""
         SELECT 
-            bp.brand_price_list_id as id,
+            COALESCE(bp.brand_price_list_id, 0) as id,
+            b.brand_id,
             b.brand_name,
+            cp.service_item_id,
             si.service_item_name as service_name,
             sc.service_cat_name as category,
-            bp.discount_perc,
+            COALESCE(bp.discount_perc, 0) as discount_perc,
             bp.from_date,
             bp.to_date,
-            bp.approval_status
-        FROM inventory.brandpricelist bp
-        JOIN inventory.brands b ON bp.brand_id = b.brand_id
-        JOIN inventory.serviceitems si ON bp.service_item_id = si.service_item_id
+            COALESCE(bp.approval_status, 'Standard Rate') as approval_status,
+            bp.contract_reference,
+            cp.rate as city_rate,
+            c.city_name,
+            cp.city_id
+        FROM inventory.citypricelist cp
+        JOIN inventory.cities c ON cp.city_id = c.city_id
+        JOIN inventory.serviceitems si ON cp.service_item_id = si.service_item_id
         LEFT JOIN inventory.servicecategories sc ON si.service_cat_id = sc.service_cat_id
-        WHERE bp.is_active = true
-        ORDER BY b.brand_name, si.service_item_name
+        CROSS JOIN inventory.brands b
+        LEFT JOIN inventory.brandpricelist bp ON (
+            bp.service_item_id = cp.service_item_id 
+            AND bp.brand_id = b.brand_id
+            AND bp.is_active = true
+        )
+        WHERE cp.is_active = true
+        AND (cp.to_date IS NULL OR cp.to_date >= CURRENT_DATE)
+        {city_where_clause}
+        AND {brand_where_clause}
+        ORDER BY b.brand_name, c.city_name, si.service_item_name
     """)
     
     try:
-        result = db.session.execute(query)
+        result = db.session.execute(query, query_params)
         brand_prices = []
         for row in result:
+            # Calculate effective price
+            city_rate = float(row.city_rate) if row.city_rate else 0.0
+            discount_perc = float(row.discount_perc) if row.discount_perc else 0.0
+            effective_price = city_rate * (1 - discount_perc / 100) if city_rate > 0 else 0.0
+            
             brand_prices.append({
                 'id': row.id,
+                'brand_id': row.brand_id,
                 'brand_name': row.brand_name,
+                'service_item_id': row.service_item_id,
                 'service_name': row.service_name,
                 'category': row.category,
-                'discount_perc': float(row.discount_perc) if row.discount_perc else 0.0,
+                'discount_perc': discount_perc,
+                'city_rate': city_rate,
+                'effective_price': round(effective_price, 2),
+                'city_name': row.city_name,
+                'city_id': row.city_id,
                 'from_date': row.from_date.isoformat() if row.from_date else None,
                 'to_date': row.to_date.isoformat() if row.to_date else None,
-                'approval_status': row.approval_status
+                'approval_status': row.approval_status,
+                'contract_reference': row.contract_reference
             })
         
         return jsonify({
@@ -261,6 +323,104 @@ def update_city_price(price_id):
             'isSuccess': True,
             'message': 'City price updated successfully'
         })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/brand-prices', methods=['POST'])
+@jwt_required()
+def create_brand_price():
+    """Create new brand-specific discount"""
+    try:
+        data = request.get_json()
+        
+        # Validate required fields
+        required_fields = ['brand_id', 'service_item_id', 'discount_perc', 'from_date']
+        for field in required_fields:
+            if field not in data or data[field] is None:
+                return jsonify({
+                    'isSuccess': False, 
+                    'message': f'Missing required field: {field}'
+                }), 400
+        
+        # Validate discount percentage (0-100%)
+        discount_perc = float(data['discount_perc'])
+        if discount_perc < 0 or discount_perc > 100:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Discount percentage must be between 0 and 100'
+            }), 400
+        
+        # Insert new brand discount record
+        insert_query = text("""
+            INSERT INTO inventory.brandpricelist 
+            (brand_id, service_item_id, discount_perc, from_date, to_date, 
+             is_active, approval_status, contract_reference)
+            VALUES (:brand_id, :service_item_id, :discount_perc, :from_date, 
+                    :to_date, true, 'active', :contract_reference)
+            RETURNING brand_price_list_id
+        """)
+        
+        result = db.session.execute(insert_query, {
+            'brand_id': data['brand_id'],
+            'service_item_id': data['service_item_id'],
+            'discount_perc': discount_perc,
+            'from_date': data['from_date'],
+            'to_date': data.get('to_date'),
+            'contract_reference': data.get('contract_reference', '')
+        })
+        
+        new_id = result.fetchone()[0]
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Brand discount created successfully',
+            'data': {'id': new_id}
+        }), 201
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/brand-prices/<int:price_id>', methods=['PUT'])
+@jwt_required()
+def update_brand_price(price_id):
+    """Update existing brand discount"""
+    try:
+        data = request.get_json()
+        
+        # Validate discount percentage if provided
+        if 'discount_perc' in data:
+            discount_perc = float(data['discount_perc'])
+            if discount_perc < 0 or discount_perc > 100:
+                return jsonify({
+                    'isSuccess': False,
+                    'message': 'Discount percentage must be between 0 and 100'
+                }), 400
+        
+        # Update brand discount record
+        update_query = text("""
+            UPDATE inventory.brandpricelist 
+            SET discount_perc = COALESCE(:discount_perc, discount_perc),
+                to_date = :to_date,
+                contract_reference = COALESCE(:contract_reference, contract_reference)
+            WHERE brand_price_list_id = :price_id
+        """)
+        
+        result = db.session.execute(update_query, {
+            'price_id': price_id,
+            'discount_perc': data.get('discount_perc'),
+            'to_date': data.get('to_date'),
+            'contract_reference': data.get('contract_reference')
+        })
+        
+        if result.rowcount == 0:
+            return jsonify({'isSuccess': False, 'message': 'Brand discount not found'}), 404
+            
+        db.session.commit()
+        return jsonify({'isSuccess': True, 'message': 'Brand discount updated successfully'})
         
     except Exception as e:
         db.session.rollback()

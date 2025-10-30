@@ -1,26 +1,85 @@
 import React, { useState, useEffect } from 'react';
 import {
-  Box, Paper, Typography, Table, TableBody, TableCell, TableContainer,
-  TableHead, TableRow, CircularProgress, Alert, Chip
+  Box,
+  Card,
+  Paper,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TablePagination,
+  CircularProgress,
+  Typography,
+  Alert,
+  Button,
+  IconButton,
+  Tooltip
 } from '@mui/material';
+import { Edit as EditIcon, ContentCopy as ContentCopyIcon } from '@mui/icons-material';
 import { BrandPrice } from '../../types/contracts';
+import BrandPriceModal from './BrandPriceModal';
 import apiService from '../../services/api';
 
-const BrandPriceList: React.FC = () => {
+interface DropdownOption {
+  Key: string;
+  Value: string;
+}
+
+interface BrandPriceListProps {
+  brandFilter: DropdownOption[];
+  cityFilter: DropdownOption | null;
+  categoryFilter: DropdownOption | null;
+}
+
+const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter, categoryFilter }) => {
   const [brandPrices, setBrandPrices] = useState<BrandPrice[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(25);
+  
+  const handleChangePage = (event: unknown, newPage: number) => {
+    setPage(newPage);
+  };
+
+  const handleChangeRowsPerPage = (event: React.ChangeEvent<HTMLInputElement>) => {
+    setRowsPerPage(parseInt(event.target.value, 10));
+    setPage(0);
+  };
+  
+  // Modal states
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalMode, setModalMode] = useState<'edit' | 'duplicate'>('edit');
+  const [selectedPrice, setSelectedPrice] = useState<BrandPrice | null>(null);
+  const [submitLoading, setSubmitLoading] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchBrandPrices();
-  }, []);
+    loadBrandPrices();
+  }, [brandFilter, cityFilter, categoryFilter]);
 
-  const fetchBrandPrices = async () => {
+  const loadBrandPrices = async () => {
+    setLoading(true);
+    setError(null);
+    
+    if (!brandFilter || brandFilter.length === 0) {
+      setBrandPrices([]);
+      setError('Please select at least one brand to view price list');
+      setLoading(false);
+      return;
+    }
+    
     try {
-      setLoading(true);
-      const response: any = await apiService.get('/contracts/brand-prices');
+      const params = new URLSearchParams();
+      brandFilter.forEach(brand => params.append('brand_id', brand.Key));
+      if (categoryFilter) params.append('category', categoryFilter.Value);
+      if (cityFilter) params.append('city_id', cityFilter.Key);
+      
+      const url = `/contracts/brand-prices${params.toString() ? '?' + params.toString() : ''}`;
+      const response: any = await apiService.get(url);
       setBrandPrices(response.data || []);
-      setError(null);
     } catch (err) {
       setError('Failed to fetch brand prices');
       console.error('Error fetching brand prices:', err);
@@ -29,64 +88,218 @@ const BrandPriceList: React.FC = () => {
     }
   };
 
-  const formatDate = (dateString: string | null) => 
-    dateString ? new Date(dateString).toLocaleDateString() : '-';
+  const handleEdit = (price: BrandPrice) => {
+    setSelectedPrice(price);
+    setModalMode('edit');
+    setModalOpen(true);
+  };
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'active': return 'success';
-      case 'pending': return 'warning';
-      case 'expired': return 'error';
-      default: return 'default';
+  const handleDuplicate = (price: BrandPrice) => {
+    setSelectedPrice(price);
+    setModalMode('duplicate');
+    setModalOpen(true);
+  };
+
+  const handleModalClose = () => {
+    setModalOpen(false);
+    setSelectedPrice(null);
+    setSuccessMessage(null);
+  };
+
+  const handleModalSubmit = async (formData: any) => {
+    setSubmitLoading(true);
+    try {
+      if (modalMode === 'edit' && selectedPrice?.id && selectedPrice.id > 0) {
+        await apiService.put(`/contracts/brand-prices/${selectedPrice.id}`, formData);
+        setSuccessMessage('Brand discount updated successfully!');
+      } else {
+        await apiService.post('/contracts/brand-prices', formData);
+        setSuccessMessage('Brand discount created successfully!');
+      }
+      
+      loadBrandPrices();
+      setTimeout(() => handleModalClose(), 2000);
+    } catch (error: any) {
+      console.error('Error saving brand discount:', error);
+      setSuccessMessage(`Error: ${error.message || 'Failed to save brand discount'}`);
+    } finally {
+      setSubmitLoading(false);
     }
   };
 
+  const formatCurrency = (amount: number) => `₹${amount.toLocaleString()}`;
+  const formatDate = (dateString: string | null) => 
+    dateString ? new Date(dateString).toLocaleDateString('en-US', {
+      year: '2-digit', month: '2-digit', day: '2-digit'
+    }) : '-';
+
   if (loading) {
     return (
-      <Box display="flex" justifyContent="center" p={4}>
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight="400px">
         <CircularProgress />
+        <Typography variant="h6" sx={{ ml: 2 }}>Loading Brand Prices...</Typography>
       </Box>
     );
   }
 
-  if (error) {
-    return <Alert severity="error">{error}</Alert>;
-  }
-
   return (
     <Box>
-      <TableContainer component={Paper}>
-        <Table>
-          <TableHead>
-            <TableRow>
-              <TableCell>Brand</TableCell>
-              <TableCell>Service Item</TableCell>
-              <TableCell align="right">Discount %</TableCell>
-              <TableCell>From Date</TableCell>
-              <TableCell>To Date</TableCell>
-              <TableCell>Status</TableCell>
-            </TableRow>
-          </TableHead>
-          <TableBody>
-            {brandPrices.map((brandPrice) => (
-              <TableRow key={brandPrice.id} hover>
-                <TableCell>{brandPrice.brand_name}</TableCell>
-                <TableCell>{brandPrice.service_name}</TableCell>
-                <TableCell align="right">{brandPrice.discount_perc}%</TableCell>
-                <TableCell>{formatDate(brandPrice.from_date)}</TableCell>
-                <TableCell>{formatDate(brandPrice.to_date)}</TableCell>
-                <TableCell>
-                  <Chip 
-                    label={brandPrice.approval_status} 
-                    color={getStatusColor(brandPrice.approval_status) as any}
-                    size="small"
-                  />
-                </TableCell>
+      {error && (
+        <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>
+      )}
+      
+      {!brandFilter || brandFilter.length === 0 ? (
+        <Box display="flex" justifyContent="center" alignItems="center" minHeight="300px">
+          <Typography variant="h6" color="text.secondary">
+            Please select brands from the filter above to view price list
+          </Typography>
+        </Box>
+      ) : (
+        <Card sx={{ border: '1px solid', borderColor: 'grey.200' }}>
+        <TableContainer component={Paper} sx={{ boxShadow: 'none' }}>
+          <Table size="small" sx={{ '& .MuiTableCell-root': { py: 0.5, px: 1 } }}>
+            <TableHead>
+              <TableRow sx={{ 
+                bgcolor: 'grey.50',
+                height: 36,
+                '& .MuiTableCell-head': { 
+                  fontWeight: 600, 
+                  fontSize: '0.75rem',
+                  color: 'text.primary',
+                  borderBottom: '1px solid',
+                  borderColor: 'primary.main',
+                  whiteSpace: 'nowrap',
+                  py: 0.5,
+                  px: 1
+                }
+              }}>
+                <TableCell>City</TableCell>
+                <TableCell>Brand</TableCell>
+                <TableCell>Category</TableCell>
+                <TableCell>Service Item</TableCell>
+                <TableCell align="center">Discount %</TableCell>
+                <TableCell align="right">City Rate</TableCell>
+                <TableCell align="right">Effective Price</TableCell>
+                <TableCell align="center">Valid From</TableCell>
+                <TableCell align="center">Valid To</TableCell>
+                <TableCell align="center">Actions</TableCell>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </TableContainer>
+            </TableHead>
+            <TableBody>
+              {loading ? (
+                <TableRow>
+                  <TableCell colSpan={10} align="center" sx={{ py: 4 }}>
+                    <CircularProgress size={32} />
+                    <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+                      Loading brand prices...
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              ) : brandPrices.length === 0 ? (
+                <TableRow>
+                  <TableCell colSpan={10} align="center" sx={{ py: 4 }}>
+                    <Typography variant="body2" color="text.secondary">
+                      No brand prices found
+                    </Typography>
+                  </TableCell>
+                </TableRow>
+              ) : (
+                brandPrices
+                  .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
+                  .map((price, index) => (
+                  <TableRow 
+                    key={`${price.city_id}-${price.brand_id}-${price.category}-${price.service_item_id}-${index}`}
+                    hover
+                    sx={{ 
+                      '&:nth-of-type(odd)': { bgcolor: 'grey.25' },
+                      '&:hover': { bgcolor: 'primary.50' },
+                      height: 32
+                    }}
+                  >
+                    <TableCell sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{price.city_name}</TableCell>
+                    <TableCell sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{price.brand_name}</TableCell>
+                    <TableCell sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{price.category}</TableCell>
+                    <TableCell sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{price.service_name}</TableCell>
+                    <TableCell align="center" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>
+                      {price.discount_perc ? `${price.discount_perc}%` : '-'}
+                    </TableCell>
+                    <TableCell align="right" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{formatCurrency(price.city_rate)}</TableCell>
+                    <TableCell align="right" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{formatCurrency(price.effective_price)}</TableCell>
+                    <TableCell align="center" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{formatDate(price.from_date)}</TableCell>
+                    <TableCell align="center" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{formatDate(price.to_date)}</TableCell>
+                    <TableCell align="center" sx={{ py: 0.5, px: 1 }}>
+                      <Box display="flex" gap={0.5}>
+                        <Tooltip title="Edit Price">
+                          <IconButton 
+                            size="small" 
+                            color="primary" 
+                            sx={{ p: 0.5 }}
+                            onClick={() => handleEdit(price)}
+                          >
+                            <EditIcon sx={{ fontSize: 16 }} />
+                          </IconButton>
+                        </Tooltip>
+                        <Tooltip title="Duplicate to Other Brand">
+                          <IconButton 
+                            size="small" 
+                            color="secondary"
+                            sx={{ p: 0.5 }}
+                            onClick={() => handleDuplicate(price)}
+                          >
+                            <ContentCopyIcon sx={{ fontSize: 16 }} />
+                          </IconButton>
+                        </Tooltip>
+                      </Box>
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+        
+        {/* Compact Pagination */}
+        <Box sx={{ 
+          borderTop: '1px solid', 
+          borderColor: 'grey.200', 
+          bgcolor: 'grey.25',
+          px: 1,
+          py: 0.5
+        }}>
+          <TablePagination
+            rowsPerPageOptions={[25, 50, 100]}
+            component="div"
+            count={brandPrices.length}
+            rowsPerPage={rowsPerPage}
+            page={page}
+            onPageChange={handleChangePage}
+            onRowsPerPageChange={handleChangeRowsPerPage}
+            labelDisplayedRows={({ from, to, count }) => 
+              `${from}-${to} of ${count !== -1 ? count : `more than ${to}`}`
+            }
+            sx={{
+              '& .MuiTablePagination-toolbar': {
+                minHeight: 40,
+                px: 1
+              },
+              '& .MuiTablePagination-selectLabel, & .MuiTablePagination-displayedRows': {
+                fontSize: '0.8rem',
+              }
+            }}
+          />
+        </Box>
+        </Card>
+      )}
+
+      <BrandPriceModal
+        open={modalOpen}
+        onClose={handleModalClose}
+        onSubmit={handleModalSubmit}
+        priceData={selectedPrice}
+        mode={modalMode}
+        submitLoading={submitLoading}
+        successMessage={successMessage || undefined}
+      />
     </Box>
   );
 };

@@ -1,5 +1,19 @@
 import React, { useState, useEffect } from 'react';
-import { Box, Tabs, Tab, Autocomplete, TextField, Button } from '@mui/material';
+import {
+  Box,
+  Typography,
+  Tab,
+  Tabs,
+  Autocomplete,
+  TextField,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  Stack,
+  Chip,
+  Button,
+} from "@mui/material";
 import { Refresh as RefreshIcon } from '@mui/icons-material';
 import CityPriceList from './CityPriceList';
 import BrandPriceList from './BrandPriceList';
@@ -7,38 +21,53 @@ import ContractsView from './ContractsView';
 import { ordersApiService } from '../../services/ordersApi';
 import apiService from '../../services/api';
 
+interface DropdownOption {
+  Key: string;
+  Value: string;
+}
+
 const ContractsDashboard: React.FC = () => {
   const [activeTab, setActiveTab] = useState(0);
   
-  // Filter states for City Price List
-  const [cityFilter, setCityFilter] = useState<{Key: string, Value: string} | null>(null);
-  const [categoryFilter, setCategoryFilter] = useState<{Key: string, Value: string} | null>(null);
-  const [cities, setCities] = useState<{Key: string, Value: string}[]>([]);
-  const [categories, setCategories] = useState<{Key: string, Value: string}[]>([]);
+  // Filter states - shared across tabs
+  const [cityFilter, setCityFilter] = useState<DropdownOption | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState<DropdownOption | null>(null);
+  const [brandFilter, setBrandFilter] = useState<DropdownOption[]>([]);
+  
+  // Dropdown data
+  const [cities, setCities] = useState<DropdownOption[]>([]);
+  const [categories, setCategories] = useState<DropdownOption[]>([]);
+  const [brands, setBrands] = useState<DropdownOption[]>([]);
 
   const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
     setActiveTab(newValue);
   };
 
-  // Load dropdown data for City Price List filters
+  // Load dropdown data based on active tab
   useEffect(() => {
-    if (activeTab === 0) {
-      loadDropdownData();
-    }
+    loadDropdownData();
   }, [activeTab]);
 
   const loadDropdownData = async () => {
     try {
-      // Load cities
+      // Load cities for all tabs
       const citiesResponse = await ordersApiService.getDropdownCities();
       if (citiesResponse.isSuccess) {
         setCities(citiesResponse.data || []);
       }
 
-      // Load service categories
+      // Load service categories for all tabs
       const categoriesResponse: any = await apiService.get('/contracts/dropdown/service-categories');
       if (categoriesResponse.isSuccess) {
         setCategories(categoriesResponse.data || []);
+      }
+
+      // Load brands for Brand Price List tab
+      if (activeTab === 1) {
+        const brandsResponse: any = await apiService.get('/orders/dropdown/brands');
+        if (brandsResponse.isSuccess) {
+          setBrands(brandsResponse.data || []);
+        }
       }
     } catch (err) {
       console.error('Error loading dropdown data:', err);
@@ -48,6 +77,7 @@ const ContractsDashboard: React.FC = () => {
   const handleReset = () => {
     setCityFilter(null);
     setCategoryFilter(null);
+    setBrandFilter([]);
   };
 
   return (
@@ -60,39 +90,73 @@ const ContractsDashboard: React.FC = () => {
           <Tab label="Contracts" />
         </Tabs>
         
-        {/* Show filters only for City Price List */}
-        {activeTab === 0 && (
-          <Box display="flex" gap={1.5} alignItems="center">
+        {/* Filters based on active tab */}
+        <Box display="flex" gap={1.5} alignItems="center">
+          {/* Brand filter - only show for Brand Price List */}
+          {activeTab === 1 && (
             <Autocomplete
+              multiple
               size="small"
-              options={cities}
+              options={brands}
               getOptionLabel={(option) => option.Value}
-              value={cityFilter}
-              onChange={(_, newValue) => setCityFilter(newValue)}
-              sx={{ minWidth: 160 }}
+              value={brandFilter}
+              onChange={(_, newValue) => setBrandFilter(newValue || [])}
+              sx={{ minWidth: 200 }}
               renderInput={(params) => (
-                <TextField {...params} label="City" variant="outlined" />
+                <TextField 
+                  {...params} 
+                  label="Brand (Required)" 
+                  variant="outlined"
+                  placeholder="Select brands..."
+                />
               )}
+              limitTags={2}
+              renderTags={(value, getTagProps) =>
+                value.map((option, index) => (
+                  <Chip
+                    variant="outlined"
+                    label={option.Value}
+                    size="small"
+                    {...getTagProps({ index })}
+                    key={option.Key}
+                  />
+                ))
+              }
             />
-            
-            <Autocomplete
-              size="small"
-              options={categories}
-              getOptionLabel={(option) => option.Value}
-              value={categoryFilter}
-              onChange={(_, newValue) => setCategoryFilter(newValue)}
-              sx={{ minWidth: 160 }}
-              renderInput={(params) => (
-                <TextField {...params} label="Category" variant="outlined" />
-              )}
-            />
-            
-            <Button
-              variant="outlined"
-              startIcon={<RefreshIcon />}
-              onClick={handleReset}
-              size="small"
-              sx={{ 
+          )}
+
+          {/* City filter - show for all tabs */}
+          <Autocomplete
+            size="small"
+            options={cities}
+            getOptionLabel={(option) => option.Value}
+            value={cityFilter}
+            onChange={(_, newValue) => setCityFilter(newValue)}
+            sx={{ minWidth: 160 }}
+            renderInput={(params) => (
+              <TextField {...params} label="City" variant="outlined" />
+            )}
+          />
+
+          {/* Category filter - show for all tabs */}
+          <Autocomplete
+            size="small"
+            options={categories}
+            getOptionLabel={(option) => option.Value}
+            value={categoryFilter}
+            onChange={(_, newValue) => setCategoryFilter(newValue)}
+            sx={{ minWidth: 160 }}
+            renderInput={(params) => (
+              <TextField {...params} label="Category" variant="outlined" />
+            )}
+          />
+          
+          <Button
+            variant="outlined"
+            startIcon={<RefreshIcon />}
+            onClick={handleReset}
+            size="small"
+            sx={{ 
                 textTransform: 'none',
                 minWidth: 'auto'
               }}
@@ -100,16 +164,22 @@ const ContractsDashboard: React.FC = () => {
               Reset
             </Button>
           </Box>
-        )}
       </Box>
 
+      {/* Tab Content */}
       {activeTab === 0 && (
         <CityPriceList 
           cityFilter={cityFilter}
           categoryFilter={categoryFilter}
         />
       )}
-      {activeTab === 1 && <BrandPriceList />}
+      {activeTab === 1 && (
+        <BrandPriceList 
+          brandFilter={brandFilter}
+          cityFilter={cityFilter}
+          categoryFilter={categoryFilter}
+        />
+      )}
       {activeTab === 2 && <ContractsView />}
     </Box>
   );

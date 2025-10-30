@@ -1,0 +1,333 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Dialog, DialogTitle, DialogContent, DialogActions, Button,
+  TextField, Autocomplete, Alert, Box, Typography,
+  CircularProgress
+} from '@mui/material';
+import { BrandPrice } from '../../types/contracts';
+import apiService from '../../services/api';
+
+interface BrandPriceModalProps {
+  open: boolean;
+  mode: 'edit' | 'duplicate';
+  priceData: BrandPrice | null;
+  onClose: () => void;
+  onSubmit: (data: any) => void;
+  submitLoading?: boolean;
+  successMessage?: string;
+}
+
+interface DropdownOption {
+  Key: string;
+  Value: string;
+}
+
+const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
+  open, mode, priceData, onClose, onSubmit, submitLoading = false, successMessage
+}) => {
+  const [formData, setFormData] = useState({
+    brand_id: 0,
+    brand_name: '',
+    service_item_id: 0,
+    service_item_name: '',
+    category: '',
+    city_rate: 0,
+    discount_perc: 0,
+    effective_price: 0,
+    from_date: '',
+    to_date: '',
+    contract_reference: ''
+  });
+
+  const [brands, setBrands] = useState<DropdownOption[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  // Reset form when modal opens/closes or data changes
+  useEffect(() => {
+    if (open && priceData) {
+      setFormData({
+        brand_id: priceData.brand_id,
+        brand_name: priceData.brand_name,
+        service_item_id: priceData.service_item_id,
+        service_item_name: priceData.service_name,
+        category: priceData.category,
+        city_rate: priceData.city_rate,
+        discount_perc: priceData.discount_perc,
+        effective_price: priceData.effective_price,
+        from_date: priceData.from_date || new Date().toISOString().split('T')[0],
+        to_date: priceData.to_date || '',
+        contract_reference: priceData.contract_reference || ''
+      });
+    } else if (open) {
+      // Reset for new entry
+      setFormData({
+        brand_id: 0,
+        brand_name: '',
+        service_item_id: 0,
+        service_item_name: '',
+        category: '',
+        city_rate: 0,
+        discount_perc: 0,
+        effective_price: 0,
+        from_date: new Date().toISOString().split('T')[0],
+        to_date: '',
+        contract_reference: ''
+      });
+    }
+    setError(null);
+  }, [open, priceData, mode]);
+
+  // Load dropdown data
+  useEffect(() => {
+    if (open) {
+      loadDropdownData();
+    }
+  }, [open]);
+
+  const loadDropdownData = async () => {
+    setLoading(true);
+    try {
+      const brandsRes: any = await apiService.get('/orders/dropdown/brands');
+      setBrands(brandsRes.data || []);
+    } catch (err) {
+      console.error('Error loading dropdown data:', err);
+      setError('Failed to load form data');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Handle discount percentage change
+  const handleDiscountChange = (discount: number) => {
+    const effective = formData.city_rate * (1 - discount / 100);
+    setFormData(prev => ({
+      ...prev,
+      discount_perc: discount,
+      effective_price: Math.round(effective * 100) / 100
+    }));
+  };
+
+  // Handle effective price change
+  const handleEffectivePriceChange = (price: number) => {
+    if (formData.city_rate > 0) {
+      const discount = ((formData.city_rate - price) / formData.city_rate) * 100;
+      setFormData(prev => ({
+        ...prev,
+        effective_price: price,
+        discount_perc: Math.max(0, Math.min(100, Math.round(discount * 100) / 100))
+      }));
+    }
+  };
+
+  const handleSubmit = () => {
+    if (!formData.brand_id || !formData.service_item_id || !formData.from_date) {
+      setError('Please fill in all required fields');
+      return;
+    }
+
+    if (formData.discount_perc < 0 || formData.discount_perc > 100) {
+      setError('Discount percentage must be between 0 and 100');
+      return;
+    }
+
+    onSubmit({
+      brand_id: formData.brand_id,
+      service_item_id: formData.service_item_id,
+      discount_perc: formData.discount_perc,
+      from_date: formData.from_date,
+      to_date: formData.to_date || null,
+      contract_reference: formData.contract_reference
+    });
+  };
+
+  const handleClose = () => {
+    setError(null);
+    onClose();
+  };
+
+  return (
+    <Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth>
+      <DialogTitle>
+        {mode === 'edit' ? 'Edit Brand Discount' : 'Duplicate Brand Discount'}
+      </DialogTitle>
+      
+      <DialogContent>
+        {loading && (
+          <Box sx={{ display: 'flex', justifyContent: 'center', p: 2 }}>
+            <CircularProgress />
+          </Box>
+        )}
+
+        {successMessage && (
+          <Alert severity="success" sx={{ mb: 2 }}>
+            {successMessage}
+          </Alert>
+        )}
+
+        {error && (
+          <Alert severity="error" sx={{ mb: 2 }}>
+            {error}
+          </Alert>
+        )}
+
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
+          {/* First Row - Brand and Service Item */}
+          <Box sx={{ display: 'flex', gap: 2 }}>
+            <Box sx={{ flex: 1 }}>
+              {mode === 'edit' ? (
+                <TextField
+                  fullWidth
+                  label="Brand"
+                  value={formData.brand_name}
+                  disabled
+                  variant="outlined"
+                />
+              ) : (
+                <Autocomplete
+                  value={brands.find(brand => brand.Key === String(formData.brand_id)) || null}
+                  onChange={(event, newValue) => {
+                    setFormData(prev => ({
+                      ...prev,
+                      brand_id: newValue ? parseInt(newValue.Key) : 0,
+                      brand_name: newValue?.Value || ''
+                    }));
+                  }}
+                  options={brands}
+                  getOptionLabel={(option) => option.Value}
+                  renderInput={(params) => (
+                    <TextField
+                      {...params}
+                      label="Brand *"
+                      variant="outlined"
+                    />
+                  )}
+                />
+              )}
+            </Box>
+
+            <Box sx={{ flex: 1 }}>
+              <TextField
+                fullWidth
+                label="Service Item"
+                value={formData.service_item_name}
+                disabled
+                variant="outlined"
+              />
+            </Box>
+          </Box>
+
+          {/* Second Row - Category and City Rate */}
+          <Box sx={{ display: 'flex', gap: 2 }}>
+            <TextField
+              label="Category"
+              value={formData.category}
+              disabled
+              variant="outlined"
+              sx={{ flex: 1 }}
+            />
+            
+            <TextField
+              label="City Rate (Base Price)"
+              value={`₹${formData.city_rate.toLocaleString()}`}
+              disabled
+              variant="outlined"
+              sx={{ flex: 1 }}
+            />
+          </Box>
+
+          {/* Third Row - Discount and Effective Price (Dual Input) */}
+          <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
+            <TextField
+              label="Discount % *"
+              type="number"
+              value={formData.discount_perc}
+              onChange={(e) => handleDiscountChange(parseFloat(e.target.value) || 0)}
+              variant="outlined"
+              sx={{ flex: 1 }}
+              inputProps={{ step: 0.1, min: 0, max: 100 }}
+            />
+            
+            <Typography variant="h6" sx={{ mx: 1 }}>⟷</Typography>
+            
+            <TextField
+              label="Effective Price *"
+              type="number"
+              value={formData.effective_price}
+              onChange={(e) => handleEffectivePriceChange(parseFloat(e.target.value) || 0)}
+              variant="outlined"
+              sx={{ flex: 1 }}
+              inputProps={{ step: 0.01, min: 0 }}
+            />
+          </Box>
+
+          {/* Fourth Row - Dates and Contract Reference */}
+          <Box sx={{ display: 'flex', gap: 2 }}>
+            <TextField
+              label="From Date *"
+              type="date"
+              value={formData.from_date}
+              onChange={(e) => setFormData(prev => ({
+                ...prev,
+                from_date: e.target.value
+              }))}
+              variant="outlined"
+              InputLabelProps={{ shrink: true }}
+              sx={{ flex: 1 }}
+            />
+
+            <TextField
+              label="To Date"
+              type="date"
+              value={formData.to_date}
+              onChange={(e) => setFormData(prev => ({
+                ...prev,
+                to_date: e.target.value
+              }))}
+              variant="outlined"
+              InputLabelProps={{ shrink: true }}
+              sx={{ flex: 1 }}
+            />
+          </Box>
+
+          <TextField
+            fullWidth
+            label="Contract Reference"
+            value={formData.contract_reference}
+            onChange={(e) => setFormData(prev => ({
+              ...prev,
+              contract_reference: e.target.value
+            }))}
+            variant="outlined"
+          />
+
+          {/* Calculation Display */}
+          <Box sx={{ 
+            bgcolor: 'grey.100', 
+            p: 2, 
+            borderRadius: 1,
+            border: '1px dashed',
+            borderColor: 'grey.400'
+          }}>
+            <Typography variant="body2" color="text.secondary">
+              <strong>Calculation:</strong> ₹{formData.city_rate.toLocaleString()} × (1 - {formData.discount_perc}% / 100) = <strong>₹{formData.effective_price.toLocaleString()}</strong>
+            </Typography>
+          </Box>
+        </Box>
+      </DialogContent>
+
+      <DialogActions>
+        <Button onClick={handleClose}>Cancel</Button>
+        <Button 
+          onClick={handleSubmit} 
+          variant="contained" 
+          disabled={submitLoading || loading}
+        >
+          {submitLoading ? <CircularProgress size={20} /> : (mode === 'edit' ? 'Update' : 'Create')}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+};
+
+export default BrandPriceModal;
