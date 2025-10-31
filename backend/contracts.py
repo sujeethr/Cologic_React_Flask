@@ -810,8 +810,52 @@ def activate_contract():
         
         contract_id = contract_result.fetchone()[0]
         
-        # Insert discount record if discount percentage is provided
-        if data.get('discount_perc') and float(data['discount_perc']) > 0:
+        # Handle discount logic: either new discount or coordinate existing discount dates
+        if data.get('coordinate_discount_date'):
+            # Coordinate existing discount dates when contract starts before future discount
+            print(f"🔄 Coordinating discount dates for brand_id={data['brand_id']}, service_item_id={data['service_item_id']}")
+            print(f"📅 New discount start date: {data.get('new_discount_start_date')}")
+            
+            # Update existing future record's from_date to match contract start date
+            coordinate_query = text("""
+                UPDATE inventory.brandpricelist 
+                SET from_date = :new_from_date
+                WHERE brand_id = :brand_id 
+                  AND service_item_id = :service_item_id 
+                  AND from_date > CURRENT_DATE
+                ORDER BY from_date ASC
+                LIMIT 1
+            """)
+            
+            db.session.execute(coordinate_query, {
+                'brand_id': data['brand_id'],
+                'service_item_id': data['service_item_id'],
+                'new_from_date': data.get('new_discount_start_date', from_date)
+            })
+            
+            # Also update the current record's to_date to be one day before the new start date
+            if data.get('new_discount_start_date'):
+                new_start_date = datetime.strptime(data['new_discount_start_date'], '%Y-%m-%d').date()
+                previous_day = new_start_date - timedelta(days=1)
+                
+                update_current_query = text("""
+                    UPDATE inventory.brandpricelist 
+                    SET to_date = :new_to_date
+                    WHERE brand_id = :brand_id 
+                      AND service_item_id = :service_item_id 
+                      AND from_date <= CURRENT_DATE
+                      AND (to_date IS NULL OR to_date >= CURRENT_DATE)
+                """)
+                
+                db.session.execute(update_current_query, {
+                    'brand_id': data['brand_id'],
+                    'service_item_id': data['service_item_id'],
+                    'new_to_date': previous_day
+                })
+                
+            print("✅ Discount dates coordinated successfully")
+        elif data.get('discount_perc') and float(data['discount_perc']) > 0:
+            # Create new discount record if discount percentage is provided
             discount_id = _create_brand_discount(
                 brand_id=data['brand_id'],
                 service_item_id=data['service_item_id'], 

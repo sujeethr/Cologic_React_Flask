@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Dialog, DialogTitle, DialogContent, DialogActions, Button,
   TextField, Typography, Alert, Box, Divider
 } from '@mui/material';
 import { BrandPrice } from '../../types/contracts';
+import apiService from '../../services/api';
 
 interface ActivateContractModalProps {
   open: boolean;
@@ -24,6 +25,9 @@ interface ContractFormData {
   committed_qty: number;
   discount_perc?: number;
   contract_reference?: string;
+  // Date coordination fields
+  coordinate_discount_date?: boolean;
+  new_discount_start_date?: string;
 }
 
 const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
@@ -42,6 +46,25 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
   });
 
   const [errors, setErrors] = useState<{[key: string]: string}>({});
+  
+  // Use existing discount data from serviceData (no separate API call needed)
+  const existingDiscounts = React.useMemo(() => {
+    if (!serviceData) return { current: null, future: null };
+    
+    const current = serviceData.discount_perc > 0 ? {
+      discount_perc: serviceData.discount_perc,
+      from_date: serviceData.from_date,
+      to_date: serviceData.to_date
+    } : null;
+    
+    const future = serviceData.future_discount_perc > 0 ? {
+      discount_perc: serviceData.future_discount_perc,
+      from_date: serviceData.future_from_date,
+      to_date: serviceData.future_to_date
+    } : null;
+    
+    return { current, future };
+  }, [serviceData]);
 
   // Reset form when modal opens
   React.useEffect(() => {
@@ -60,6 +83,8 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
       setErrors({});
     }
   }, [open, serviceData]);
+
+
 
   const handleFieldChange = (field: keyof ContractFormData, value: any) => {
     setFormData(prev => ({ ...prev, [field]: value }));
@@ -101,10 +126,34 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
 
   const handleSubmit = () => {
     if (validateForm()) {
-      const submissionData = {
+      let submissionData = {
         ...formData,
         committed_rate: calculateEffectiveRate() // Use effective rate (after discount) as committed rate
       };
+
+      // Smart date coordination: If contract starts before future discount, coordinate the dates
+      if (existingDiscounts.future && formData.from_date) {
+        const contractStartDate = new Date(formData.from_date);
+        const futureDiscountDate = new Date(existingDiscounts.future.from_date || '');
+        
+        if (contractStartDate < futureDiscountDate) {
+          console.log('📅 Date coordination needed:', {
+            contractStart: formData.from_date,
+            currentFutureStart: existingDiscounts.future.from_date,
+            action: 'Moving brandpricelist transition earlier'
+          });
+          
+          // Add coordination data for backend to adjust brandpricelist dates
+          submissionData = {
+            ...submissionData,
+            // Signal backend to coordinate brandpricelist transition date
+            coordinate_discount_date: true,
+            new_discount_start_date: formData.from_date, // Move future discount to contract start
+            discount_perc: existingDiscounts.future.discount_perc // Use existing discount %
+          };
+        }
+      }
+      
       onSubmit(submissionData);
     }
   };
@@ -126,8 +175,31 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
   };
 
   const calculateEffectiveRate = () => {
-    const discount = formData.discount_perc || 0;
-    return formData.committed_rate * (1 - discount / 100);
+    // Use existing discount if available, otherwise use form discount
+    let discount = 0;
+    
+    if (existingDiscounts.future) {
+      // Future discount exists - always use it since contract will inherit this structure
+      discount = existingDiscounts.future.discount_perc;
+    } else if (existingDiscounts.current) {
+      // Only current discount exists
+      discount = existingDiscounts.current.discount_perc;
+    } else {
+      // No existing discounts - use form discount
+      discount = formData.discount_perc || 0;
+    }
+    
+    const effectiveRate = formData.committed_rate * (1 - discount / 100);
+    
+    console.log('💰 Rate calculation:', {
+      cityRate: formData.committed_rate,
+      discount,
+      calculation: `${formData.committed_rate} * (1 - ${discount}/100)`,
+      effectiveRate,
+      existingDiscounts
+    });
+    
+    return effectiveRate;
   };
 
   return (
@@ -217,30 +289,81 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
 
           <Divider />
 
-          {/* Optional Discount */}
+          {/* Discount Information */}
           <Box>
             <Typography variant="subtitle2" gutterBottom sx={{ fontWeight: 600 }}>
-              Optional Additional Discount
+              Discount Information
             </Typography>
-            <Box sx={{ display: 'flex', gap: 2, mt: 1 }}>
-              <TextField
-                label="Discount Percentage (%)"
-                type="number"
-                value={formData.discount_perc}
-                onChange={(e) => handleFieldChange('discount_perc', parseFloat(e.target.value) || 0)}
-                error={!!errors.discount_perc}
-                helperText={errors.discount_perc || 'Additional discount on committed rate (optional)'}
-                fullWidth
-                inputProps={{ min: 0, max: 100, step: 0.1 }}
-              />
-              <TextField
-                label="Effective Rate (₹)"
-                value={`₹${calculateEffectiveRate().toLocaleString()}`}
-                fullWidth
-                disabled
-                helperText="Final rate after discount"
-              />
-            </Box>
+            
+            {(() => {
+              console.log('🎨 Rendering discount UI:', { 
+                existingDiscounts, 
+                hasExisting: !!(existingDiscounts.current || existingDiscounts.future),
+                serviceData: serviceData ? {
+                  discount_perc: serviceData.discount_perc,
+                  future_discount_perc: serviceData.future_discount_perc
+                } : null
+              });
+              return (existingDiscounts.current || existingDiscounts.future);
+            })() ? (
+              // Show existing discounts as read-only
+              <Box>
+                <Alert severity="info" sx={{ mb: 2 }}>
+                  Existing discounts found for {serviceData?.brand_name} - {serviceData?.service_name}. 
+                  Contract will inherit this discount structure.
+                </Alert>
+                
+                {existingDiscounts.current && (
+                  <Box sx={{ mb: 2, p: 2, bgcolor: 'grey.50', borderRadius: 1 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>Current Discount:</Typography>
+                    <Typography variant="body2">
+                      {existingDiscounts.current.discount_perc}% discount
+                      {existingDiscounts.current.from_date && ` (from ${existingDiscounts.current.from_date})`}
+                      {existingDiscounts.current.to_date && ` (until ${existingDiscounts.current.to_date})`}
+                    </Typography>
+                  </Box>
+                )}
+                
+                {existingDiscounts.future && (
+                  <Box sx={{ mb: 2, p: 2, bgcolor: 'primary.50', borderRadius: 1 }}>
+                    <Typography variant="body2" sx={{ fontWeight: 600, mb: 1 }}>Scheduled Discount:</Typography>
+                    <Typography variant="body2">
+                      {existingDiscounts.future.discount_perc}% discount from {existingDiscounts.future.from_date}
+                      {existingDiscounts.future.to_date && ` until ${existingDiscounts.future.to_date}`}
+                    </Typography>
+                  </Box>
+                )}
+                
+                <TextField
+                  label="Effective Rate (₹)"
+                  value={`₹${calculateEffectiveRate().toLocaleString()}`}
+                  fullWidth
+                  disabled
+                  helperText="Rate includes existing discount structure"
+                />
+              </Box>
+            ) : (
+              // Allow new discount creation when no existing discounts
+              <Box sx={{ display: 'flex', gap: 2, mt: 1 }}>
+                <TextField
+                  label="Discount Percentage (%)"
+                  type="number"
+                  value={formData.discount_perc}
+                  onChange={(e) => handleFieldChange('discount_perc', parseFloat(e.target.value) || 0)}
+                  error={!!errors.discount_perc}
+                  helperText={errors.discount_perc || 'Additional discount on committed rate (optional)'}
+                  fullWidth
+                  inputProps={{ min: 0, max: 100, step: 0.1 }}
+                />
+                <TextField
+                  label="Effective Rate (₹)"
+                  value={`₹${calculateEffectiveRate().toLocaleString()}`}
+                  fullWidth
+                  disabled
+                  helperText="Final rate after discount"
+                />
+              </Box>
+            )}
           </Box>
           
           <TextField
