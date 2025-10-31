@@ -17,6 +17,7 @@ interface ActivateContractModalProps {
 interface ContractFormData {
   brand_id: number;
   service_item_id: number;
+  city_id: number;
   from_date: string;
   to_date: string;
   committed_rate: number;
@@ -31,6 +32,7 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
   const [formData, setFormData] = useState<ContractFormData>({
     brand_id: 0,
     service_item_id: 0,
+    city_id: 0,
     from_date: '',
     to_date: '',
     committed_rate: 0,
@@ -44,9 +46,11 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
   // Reset form when modal opens
   React.useEffect(() => {
     if (open && serviceData) {
+      console.log('DEBUG - Modal opening with serviceData:', JSON.stringify(serviceData, null, 2));
       setFormData({
         brand_id: serviceData.brand_id,
         service_item_id: serviceData.service_item_id,
+        city_id: serviceData.city_id || 0, // Fallback to 0 if undefined
         from_date: '',
         to_date: '',
         committed_rate: serviceData.city_rate,
@@ -102,6 +106,7 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
 
   const handleSubmit = () => {
     if (validateForm()) {
+      console.log('DEBUG - Submitting formData:', formData);
       onSubmit(formData);
     }
   };
@@ -110,6 +115,7 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
     setFormData({
       brand_id: 0,
       service_item_id: 0,
+      city_id: 0,
       from_date: '',
       to_date: '',
       committed_rate: 0,

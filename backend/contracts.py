@@ -46,12 +46,12 @@ def get_city_prices():
             })
         
         return jsonify({
-            'success': True,
+            'isSuccess': True,
             'data': city_prices,
             'count': len(city_prices)
         })
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)}), 500
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
 
 @contracts_bp.route('/brand-prices', methods=['GET'])
 @jwt_required()
@@ -120,7 +120,7 @@ def get_brand_prices():
             bc.approval_status as contract_approval_status,
             bc.city_id as contract_city_id,
             
-            -- Access Status (simplified - only check end date)
+            -- Access Status (contract exists and hasn't expired)
             CASE 
                 WHEN si.qty_agmt_reqd = false THEN true
                 WHEN si.qty_agmt_reqd = true AND bc.contract_id IS NOT NULL 
@@ -128,13 +128,12 @@ def get_brand_prices():
                 ELSE false 
             END as has_access,
             
-            -- Contract active status (currently active vs future/past)
+            -- Contract active status (same logic as has_access for consistency)
             CASE 
                 WHEN bc.contract_id IS NOT NULL 
-                     AND bc.from_date <= CURRENT_DATE 
                      AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE) THEN true
                 ELSE false 
-            END as contract_currently_active,
+            END as contract_active,
             
             c.city_name,
             cp.city_id
@@ -158,11 +157,7 @@ def get_brand_prices():
               AND bc.city_id = cp.city_id
               AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE)
             ORDER BY 
-              -- Prioritize current contracts, then future ones
-              CASE 
-                WHEN bc.from_date <= CURRENT_DATE AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE) THEN 1
-                ELSE 2
-              END,
+              -- Order by most recent contract first (all valid contracts treated equally)
               bc.from_date DESC
             LIMIT 1
         ) bc ON true
@@ -225,12 +220,12 @@ def get_brand_prices():
             })
         
         return jsonify({
-            'success': True,
+            'isSuccess': True,
             'data': brand_prices,
             'count': len(brand_prices)
         })
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)}), 500
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
 
 @contracts_bp.route('/contracts', methods=['GET'])
 @jwt_required()
@@ -275,12 +270,12 @@ def get_contracts():
             })
         
         return jsonify({
-            'success': True,
+            'isSuccess': True,
             'data': contracts,
             'count': len(contracts)
         })
     except Exception as e:
-        return jsonify({'success': False, 'message': str(e)}), 500
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
 
 @contracts_bp.route('/dropdown/service-categories', methods=['GET'])
 @jwt_required()
@@ -469,7 +464,7 @@ def create_brand_price():
         
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'message': str(e)}), 500
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
 
 @contracts_bp.route('/brand-prices/<int:price_id>', methods=['PUT'])
 @jwt_required()
@@ -522,7 +517,7 @@ def create_brand_contract():
     required_fields = ['brand_id', 'service_item_id', 'committed_qty']
     for field in required_fields:
         if not data.get(field):
-            return jsonify({'success': False, 'message': f'Missing required field: {field}'}), 400
+            return jsonify({'isSuccess': False, 'message': f'Missing required field: {field}'}), 400
     
     try:
         # Validate that service item requires agreement
@@ -535,7 +530,7 @@ def create_brand_contract():
         
         if not service_row or not service_row.qty_agmt_reqd:
             return jsonify({
-                'success': False, 
+                'isSuccess': False, 
                 'message': 'This service does not require a contract agreement'
             }), 400
         
@@ -552,14 +547,14 @@ def create_brand_contract():
         
         if existing_result.fetchone():
             return jsonify({
-                'success': False,
+                'isSuccess': False,
                 'message': 'A contract already exists for this brand and service'
             }), 400
         
         # Validate required date fields for contract activation
         if not data.get('from_date') or not data.get('to_date'):
             return jsonify({
-                'success': False,
+                'isSuccess': False,
                 'message': 'Contract activation requires both from_date and to_date'
             }), 400
         
@@ -672,6 +667,7 @@ def deactivate_brand_contract(contract_id):
 def activate_contract():
     """Activate a new contract with dual table inserts"""
     data = request.get_json()
+    print(f"DEBUG - Received data: {data}")
     
     # Validate required fields
     required_fields = ['brand_id', 'service_item_id', 'from_date', 'to_date', 
@@ -679,7 +675,7 @@ def activate_contract():
     
     for field in required_fields:
         if field not in data or data[field] is None:
-            return jsonify({'success': False, 'message': f'Missing required field: {field}'}), 400
+            return jsonify({'isSuccess': False, 'message': f'Missing required field: {field}'}), 400
     
     # Validate dates
     try:
@@ -687,49 +683,61 @@ def activate_contract():
         to_date = datetime.strptime(data['to_date'], '%Y-%m-%d').date()
         
         if from_date >= to_date:
-            return jsonify({'success': False, 'message': 'Contract end date must be after start date'}), 400
+            return jsonify({'isSuccess': False, 'message': 'Contract end date must be after start date'}), 400
             
     except ValueError as e:
-        return jsonify({'success': False, 'message': f'Invalid date format: {str(e)}'}), 400
+        return jsonify({'isSuccess': False, 'message': f'Invalid date format: {str(e)}'}), 400
     
     try:
-        # Check for existing valid contract (only check end date)
+        # Check for existing valid contract (only check end date)  
         existing_check = text("""
             SELECT contract_id FROM inventory.brand_contracts 
-            WHERE brand_id = :brand_id AND service_item_id = :service_item_id 
+            WHERE brand_id = :brand_id AND service_item_id = :service_item_id
               AND (to_date IS NULL OR to_date >= CURRENT_DATE)
         """)
         
-        result = db.session.execute(existing_check, {
+        check_params = {
             'brand_id': data['brand_id'],
             'service_item_id': data['service_item_id']
-        })
+        }
+        if 'city_id' in data and data['city_id'] is not None:
+            existing_check = text("""
+                SELECT contract_id FROM inventory.brand_contracts 
+                WHERE brand_id = :brand_id AND service_item_id = :service_item_id AND city_id = :city_id
+                  AND (to_date IS NULL OR to_date >= CURRENT_DATE)
+            """)
+            check_params['city_id'] = data['city_id']
+        
+        result = db.session.execute(existing_check, check_params)
         
         if result.fetchone():
             return jsonify({
-                'success': False, 
-                'message': 'A contract already exists for this brand and service'
+                'isSuccess': False, 
+                'message': 'A contract already exists for this brand and service in this city'
             }), 400
         
         # Insert new contract record
         contract_query = text("""
             INSERT INTO inventory.brand_contracts 
-            (brand_id, service_item_id, from_date, to_date, committed_rate, 
+            (brand_id, service_item_id, city_id, from_date, to_date, committed_rate, 
              committed_qty, contract_reference, created_at)
-            VALUES (:brand_id, :service_item_id, :from_date, :to_date, :committed_rate, 
+            VALUES (:brand_id, :service_item_id, :city_id, :from_date, :to_date, :committed_rate, 
                     :committed_qty, :contract_reference, NOW())
             RETURNING contract_id
         """)
         
-        contract_result = db.session.execute(contract_query, {
+        params = {
             'brand_id': data['brand_id'],
             'service_item_id': data['service_item_id'],
+            'city_id': data.get('city_id'),
             'from_date': from_date,
             'to_date': to_date,
             'committed_rate': data['committed_rate'],
             'committed_qty': data['committed_qty'],
             'contract_reference': data.get('contract_reference', '')
-        })
+        }
+        print(f"DEBUG - Query params: {params}")
+        contract_result = db.session.execute(contract_query, params)
         
         contract_id = contract_result.fetchone()[0]
         
@@ -786,4 +794,8 @@ def activate_contract():
         
     except Exception as e:
         db.session.rollback()
+        print(f"DEBUG - Exception occurred: {str(e)}")
+        print(f"DEBUG - Exception type: {type(e)}")
+        import traceback
+        print(f"DEBUG - Traceback: {traceback.format_exc()}")
         return jsonify({'isSuccess': False, 'message': str(e)}), 500
