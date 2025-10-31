@@ -46,11 +46,10 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
   // Reset form when modal opens
   React.useEffect(() => {
     if (open && serviceData) {
-      console.log('DEBUG - Modal opening with serviceData:', JSON.stringify(serviceData, null, 2));
       setFormData({
         brand_id: serviceData.brand_id,
         service_item_id: serviceData.service_item_id,
-        city_id: serviceData.city_id || 0, // Fallback to 0 if undefined
+        city_id: serviceData.city_id || 0,
         from_date: '',
         to_date: '',
         committed_rate: serviceData.city_rate,
@@ -106,7 +105,6 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
         ...formData,
         committed_rate: calculateEffectiveRate() // Use effective rate (after discount) as committed rate
       };
-      console.log('DEBUG - Submitting formData:', submissionData);
       onSubmit(submissionData);
     }
   };
