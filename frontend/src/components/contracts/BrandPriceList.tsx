@@ -16,10 +16,10 @@ import {
   Button,
   IconButton,
   Tooltip,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions
+  Select,
+  MenuItem,
+  FormControl,
+  InputLabel
 } from '@mui/material';
 import { Edit as EditIcon, ToggleOn, ToggleOff } from '@mui/icons-material';
 import { BrandPrice } from '../../types/contracts';
@@ -61,6 +61,8 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
   const [selectedPrice, setSelectedPrice] = useState<BrandPrice | null>(null);
   const [submitLoading, setSubmitLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  // Toggle to show only open items (qty_agmt_reqd === false)
+  const [filterType, setFilterType] = useState<'all' | 'open' | 'contract'>('all');
 
   useEffect(() => {
     loadBrandPrices();
@@ -186,8 +188,21 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
       year: '2-digit', month: '2-digit', day: '2-digit'
     }) : '-';
 
-  // Check if we have any agreement-required items to show date columns
-  const hasAgreementRequiredItems = brandPrices.some(price => price.qty_agmt_reqd);
+  // Filtered list depending on toggle. When showing open items, filter out agreement-required ones.
+  const filteredPrices = filterType === 'open' 
+    ? brandPrices.filter(p => !p.qty_agmt_reqd) 
+    : filterType === 'contract' 
+    ? brandPrices.filter(p => p.qty_agmt_reqd) 
+    : brandPrices;
+
+  // Check if we have any agreement-required items to show date columns (based on filtered list)
+  const hasAgreementRequiredItems = filteredPrices.some(price => price.qty_agmt_reqd);
+
+  // When showing 'open' items, we explicitly hide the date columns
+  const showDateCols = filterType !== 'open' && hasAgreementRequiredItems;
+
+  // Compute table colspan dynamically (base 10 columns without date cols, +2 when date cols present)
+  const colSpan = showDateCols ? 12 : 10;
 
   if (loading) {
     return (
@@ -212,6 +227,20 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
         </Box>
       ) : (
         <Card sx={{ border: '1px solid', borderColor: 'grey.200' }}>
+        <Box display="flex" justifyContent="flex-end" alignItems="center" sx={{ p: 1 }}>
+          <FormControl size="small" sx={{ minWidth: 160 }}>
+            <InputLabel>Filter Items</InputLabel>
+            <Select
+              value={filterType}
+              onChange={(e) => setFilterType(e.target.value as 'all' | 'open' | 'contract')}
+              label="Filter Items"
+            >
+              <MenuItem value="all">All Items</MenuItem>
+              <MenuItem value="open">Open Items</MenuItem>
+              <MenuItem value="contract">Contract Items</MenuItem>
+            </Select>
+          </FormControl>
+        </Box>
         <TableContainer component={Paper} sx={{ boxShadow: 'none' }}>
           <Table size="small" sx={{ '& .MuiTableCell-root': { py: 0.5, px: 1 } }}>
             <TableHead>
@@ -238,31 +267,31 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                 <TableCell align="right">City Rate</TableCell>
                 <TableCell align="right">Effective Price</TableCell>
                 <TableCell align="right">Scheduled Rate</TableCell>
-                {hasAgreementRequiredItems && <TableCell align="center">Valid From</TableCell>}
-                {hasAgreementRequiredItems && <TableCell align="center">Valid To</TableCell>}
+                {showDateCols && <TableCell align="center">Valid From</TableCell>}
+                {showDateCols && <TableCell align="center">Valid To</TableCell>}
                 <TableCell align="center">Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={hasAgreementRequiredItems ? 12 : 10} align="center" sx={{ py: 4 }}>
+                  <TableCell colSpan={colSpan} align="center" sx={{ py: 4 }}>
                     <CircularProgress size={32} />
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                       Loading brand prices...
                     </Typography>
                   </TableCell>
                 </TableRow>
-              ) : brandPrices.length === 0 ? (
+              ) : filteredPrices.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={hasAgreementRequiredItems ? 12 : 10} align="center" sx={{ py: 4 }}>
+                  <TableCell colSpan={colSpan} align="center" sx={{ py: 4 }}>
                     <Typography variant="body2" color="text.secondary">
                       No brand prices found
                     </Typography>
                   </TableCell>
                 </TableRow>
               ) : (
-                brandPrices
+                filteredPrices
                   .slice(page * rowsPerPage, page * rowsPerPage + rowsPerPage)
                   .map((price, index) => (
                   <TableRow 
@@ -311,12 +340,12 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                         </Box>
                       ) : '-'}
                     </TableCell>
-                    {hasAgreementRequiredItems && (
+                    {showDateCols && (
                       <TableCell align="center" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>
                         {price.qty_agmt_reqd ? formatDate(price.contract_from || null) : '-'}
                       </TableCell>
                     )}
-                    {hasAgreementRequiredItems && (
+                    {showDateCols && (
                       <TableCell align="center" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>
                         {price.qty_agmt_reqd ? formatDate(price.contract_to || null) : '-'}
                       </TableCell>
@@ -393,7 +422,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
           <TablePagination
             rowsPerPageOptions={[25, 50, 100]}
             component="div"
-            count={brandPrices.length}
+            count={filteredPrices.length}
             rowsPerPage={rowsPerPage}
             page={page}
             onPageChange={handleChangePage}
