@@ -5,7 +5,7 @@
 -- Dumped from database version 17.5
 -- Dumped by pg_dump version 17.5
 
--- Started on 2025-10-29 20:51:01
+-- Started on 2025-10-31 12:32:02
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -28,6 +28,23 @@ CREATE SCHEMA inventory;
 
 
 ALTER SCHEMA inventory OWNER TO postgres;
+
+--
+-- TOC entry 525 (class 1255 OID 121582)
+-- Name: update_brand_contracts_updated_at(); Type: FUNCTION; Schema: inventory; Owner: testuser
+--
+
+CREATE FUNCTION inventory.update_brand_contracts_updated_at() RETURNS trigger
+    LANGUAGE plpgsql
+    AS $$
+BEGIN
+    NEW.updated_at = CURRENT_TIMESTAMP;
+    RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION inventory.update_brand_contracts_updated_at() OWNER TO testuser;
 
 SET default_tablespace = '';
 
@@ -322,6 +339,86 @@ CREATE VIEW inventory.assignvehiclesearchview AS
 ALTER VIEW inventory.assignvehiclesearchview OWNER TO postgres;
 
 --
+-- TOC entry 524 (class 1259 OID 121551)
+-- Name: brand_contracts; Type: TABLE; Schema: inventory; Owner: testuser
+--
+
+CREATE TABLE inventory.brand_contracts (
+    contract_id integer NOT NULL,
+    brand_id integer NOT NULL,
+    service_item_id integer NOT NULL,
+    committed_qty integer NOT NULL,
+    committed_rate numeric(15,4),
+    from_date date DEFAULT CURRENT_DATE NOT NULL,
+    to_date date,
+    created_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    updated_at timestamp with time zone DEFAULT CURRENT_TIMESTAMP,
+    created_by integer,
+    updated_by integer,
+    contract_reference character varying(255),
+    approval_status character varying(50) DEFAULT 'active'::character varying,
+    city_id integer,
+    CONSTRAINT check_contract_dates CHECK (((to_date IS NULL) OR (from_date <= to_date))),
+    CONSTRAINT check_positive_qty CHECK ((committed_qty > 0)),
+    CONSTRAINT check_positive_rate CHECK ((committed_rate >= (0)::numeric))
+);
+
+
+ALTER TABLE inventory.brand_contracts OWNER TO testuser;
+
+--
+-- TOC entry 5995 (class 0 OID 0)
+-- Dependencies: 524
+-- Name: TABLE brand_contracts; Type: COMMENT; Schema: inventory; Owner: testuser
+--
+
+COMMENT ON TABLE inventory.brand_contracts IS 'Manages quantity commitments and access control for agreement-required services';
+
+
+--
+-- TOC entry 5996 (class 0 OID 0)
+-- Dependencies: 524
+-- Name: COLUMN brand_contracts.committed_qty; Type: COMMENT; Schema: inventory; Owner: testuser
+--
+
+COMMENT ON COLUMN inventory.brand_contracts.committed_qty IS 'Minimum quantity commitment for the contract period';
+
+
+--
+-- TOC entry 5997 (class 0 OID 0)
+-- Dependencies: 524
+-- Name: COLUMN brand_contracts.committed_rate; Type: COMMENT; Schema: inventory; Owner: testuser
+--
+
+COMMENT ON COLUMN inventory.brand_contracts.committed_rate IS 'Negotiated rate for this service (optional, can use city rate)';
+
+
+--
+-- TOC entry 523 (class 1259 OID 121550)
+-- Name: brand_contracts_contract_id_seq; Type: SEQUENCE; Schema: inventory; Owner: testuser
+--
+
+CREATE SEQUENCE inventory.brand_contracts_contract_id_seq
+    AS integer
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+
+ALTER SEQUENCE inventory.brand_contracts_contract_id_seq OWNER TO testuser;
+
+--
+-- TOC entry 5999 (class 0 OID 0)
+-- Dependencies: 523
+-- Name: brand_contracts_contract_id_seq; Type: SEQUENCE OWNED BY; Schema: inventory; Owner: testuser
+--
+
+ALTER SEQUENCE inventory.brand_contracts_contract_id_seq OWNED BY inventory.brand_contracts.contract_id;
+
+
+--
 -- TOC entry 319 (class 1259 OID 118723)
 -- Name: brandpricelist; Type: TABLE; Schema: inventory; Owner: postgres
 --
@@ -429,7 +526,7 @@ CREATE SEQUENCE inventory.city_own_warehouses_city_wh_id_seq
 ALTER SEQUENCE inventory.city_own_warehouses_city_wh_id_seq OWNER TO postgres;
 
 --
--- TOC entry 5973 (class 0 OID 0)
+-- TOC entry 6006 (class 0 OID 0)
 -- Dependencies: 324
 -- Name: city_own_warehouses_city_wh_id_seq; Type: SEQUENCE OWNED BY; Schema: inventory; Owner: postgres
 --
@@ -475,6 +572,21 @@ CREATE TABLE inventory.citypricelist (
 
 
 ALTER TABLE inventory.citypricelist OWNER TO postgres;
+
+--
+-- TOC entry 522 (class 1259 OID 121549)
+-- Name: citypricelist_city_price_list_id_seq; Type: SEQUENCE; Schema: inventory; Owner: postgres
+--
+
+ALTER TABLE inventory.citypricelist ALTER COLUMN city_price_list_id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME inventory.citypricelist_city_price_list_id_seq
+    START WITH 100
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
 
 --
 -- TOC entry 327 (class 1259 OID 118754)
@@ -1319,7 +1431,7 @@ CREATE SEQUENCE inventory.vehicles_vehicleiid_seq
 ALTER SEQUENCE inventory.vehicles_vehicleiid_seq OWNER TO postgres;
 
 --
--- TOC entry 6015 (class 0 OID 0)
+-- TOC entry 6049 (class 0 OID 0)
 -- Dependencies: 367
 -- Name: vehicles_vehicleiid_seq; Type: SEQUENCE OWNED BY; Schema: inventory; Owner: postgres
 --
@@ -1581,7 +1693,15 @@ CREATE VIEW inventory.warehousesearchview AS
 ALTER VIEW inventory.warehousesearchview OWNER TO postgres;
 
 --
--- TOC entry 5599 (class 2604 OID 119459)
+-- TOC entry 5622 (class 2604 OID 121554)
+-- Name: brand_contracts contract_id; Type: DEFAULT; Schema: inventory; Owner: testuser
+--
+
+ALTER TABLE ONLY inventory.brand_contracts ALTER COLUMN contract_id SET DEFAULT nextval('inventory.brand_contracts_contract_id_seq'::regclass);
+
+
+--
+-- TOC entry 5606 (class 2604 OID 119459)
 -- Name: city_own_warehouses city_wh_id; Type: DEFAULT; Schema: inventory; Owner: postgres
 --
 
@@ -1589,7 +1709,7 @@ ALTER TABLE ONLY inventory.city_own_warehouses ALTER COLUMN city_wh_id SET DEFAU
 
 
 --
--- TOC entry 5591 (class 2604 OID 119460)
+-- TOC entry 5598 (class 2604 OID 119460)
 -- Name: vehicles vehicleiid; Type: DEFAULT; Schema: inventory; Owner: postgres
 --
 
@@ -1597,7 +1717,16 @@ ALTER TABLE ONLY inventory.vehicles ALTER COLUMN vehicleiid SET DEFAULT nextval(
 
 
 --
--- TOC entry 5618 (class 2606 OID 120680)
+-- TOC entry 5729 (class 2606 OID 121564)
+-- Name: brand_contracts brand_contracts_pkey; Type: CONSTRAINT; Schema: inventory; Owner: testuser
+--
+
+ALTER TABLE ONLY inventory.brand_contracts
+    ADD CONSTRAINT brand_contracts_pkey PRIMARY KEY (contract_id);
+
+
+--
+-- TOC entry 5633 (class 2606 OID 120680)
 -- Name: brands brand_id_unique; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1606,7 +1735,7 @@ ALTER TABLE ONLY inventory.brands
 
 
 --
--- TOC entry 5643 (class 2606 OID 120682)
+-- TOC entry 5658 (class 2606 OID 120682)
 -- Name: brandpricelist brandpricelist_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1615,7 +1744,7 @@ ALTER TABLE ONLY inventory.brandpricelist
 
 
 --
--- TOC entry 5653 (class 2606 OID 120684)
+-- TOC entry 5668 (class 2606 OID 120684)
 -- Name: city_own_warehouses city_own_warehouses_city_id_warehouse_id_key; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1624,7 +1753,7 @@ ALTER TABLE ONLY inventory.city_own_warehouses
 
 
 --
--- TOC entry 5655 (class 2606 OID 120686)
+-- TOC entry 5670 (class 2606 OID 120686)
 -- Name: city_own_warehouses city_own_warehouses_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1633,7 +1762,7 @@ ALTER TABLE ONLY inventory.city_own_warehouses
 
 
 --
--- TOC entry 5659 (class 2606 OID 120688)
+-- TOC entry 5674 (class 2606 OID 120688)
 -- Name: citypricelist citypricelist_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1642,7 +1771,7 @@ ALTER TABLE ONLY inventory.citypricelist
 
 
 --
--- TOC entry 5669 (class 2606 OID 120690)
+-- TOC entry 5684 (class 2606 OID 120690)
 -- Name: file_dumps files_dump_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1651,7 +1780,7 @@ ALTER TABLE ONLY inventory.file_dumps
 
 
 --
--- TOC entry 5620 (class 2606 OID 120692)
+-- TOC entry 5635 (class 2606 OID 120692)
 -- Name: brands pk_brands; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1660,7 +1789,7 @@ ALTER TABLE ONLY inventory.brands
 
 
 --
--- TOC entry 5647 (class 2606 OID 120694)
+-- TOC entry 5662 (class 2606 OID 120694)
 -- Name: brandstoremapping pk_brandstoremapping; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1669,7 +1798,7 @@ ALTER TABLE ONLY inventory.brandstoremapping
 
 
 --
--- TOC entry 5651 (class 2606 OID 120696)
+-- TOC entry 5666 (class 2606 OID 120696)
 -- Name: cities pk_cities; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1678,7 +1807,7 @@ ALTER TABLE ONLY inventory.cities
 
 
 --
--- TOC entry 5657 (class 2606 OID 120698)
+-- TOC entry 5672 (class 2606 OID 120698)
 -- Name: city_trip_dates pk_city_trip_id; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1687,7 +1816,7 @@ ALTER TABLE ONLY inventory.city_trip_dates
 
 
 --
--- TOC entry 5671 (class 2606 OID 120700)
+-- TOC entry 5686 (class 2606 OID 120700)
 -- Name: inventories pk_inventories; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1696,7 +1825,7 @@ ALTER TABLE ONLY inventory.inventories
 
 
 --
--- TOC entry 5673 (class 2606 OID 120702)
+-- TOC entry 5688 (class 2606 OID 120702)
 -- Name: inventoryjournal pk_inventoryjournal; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1705,7 +1834,7 @@ ALTER TABLE ONLY inventory.inventoryjournal
 
 
 --
--- TOC entry 5675 (class 2606 OID 120704)
+-- TOC entry 5690 (class 2606 OID 120704)
 -- Name: order_counter pk_order_counter; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1714,7 +1843,7 @@ ALTER TABLE ONLY inventory.order_counter
 
 
 --
--- TOC entry 5677 (class 2606 OID 120706)
+-- TOC entry 5692 (class 2606 OID 120706)
 -- Name: orderjournal pk_orderjournal; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1723,7 +1852,7 @@ ALTER TABLE ONLY inventory.orderjournal
 
 
 --
--- TOC entry 5679 (class 2606 OID 120708)
+-- TOC entry 5694 (class 2606 OID 120708)
 -- Name: primaryorderdetails pk_primaryorderdetails; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1732,7 +1861,7 @@ ALTER TABLE ONLY inventory.primaryorderdetails
 
 
 --
--- TOC entry 5641 (class 2606 OID 120710)
+-- TOC entry 5656 (class 2606 OID 120710)
 -- Name: primaryorders pk_primaryorders; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1741,7 +1870,7 @@ ALTER TABLE ONLY inventory.primaryorders
 
 
 --
--- TOC entry 5622 (class 2606 OID 120712)
+-- TOC entry 5637 (class 2606 OID 120712)
 -- Name: products pk_products; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1750,7 +1879,7 @@ ALTER TABLE ONLY inventory.products
 
 
 --
--- TOC entry 5690 (class 2606 OID 120714)
+-- TOC entry 5705 (class 2606 OID 120714)
 -- Name: secondaryorderdetails pk_secondaryorderdetails; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1759,7 +1888,7 @@ ALTER TABLE ONLY inventory.secondaryorderdetails
 
 
 --
--- TOC entry 5626 (class 2606 OID 120716)
+-- TOC entry 5641 (class 2606 OID 120716)
 -- Name: secondaryorders pk_secondaryorders; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1768,7 +1897,7 @@ ALTER TABLE ONLY inventory.secondaryorders
 
 
 --
--- TOC entry 5629 (class 2606 OID 120718)
+-- TOC entry 5644 (class 2606 OID 120718)
 -- Name: stores pk_stores; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1777,7 +1906,7 @@ ALTER TABLE ONLY inventory.stores
 
 
 --
--- TOC entry 5632 (class 2606 OID 120720)
+-- TOC entry 5647 (class 2606 OID 120720)
 -- Name: trips pk_trips; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1786,7 +1915,7 @@ ALTER TABLE ONLY inventory.trips
 
 
 --
--- TOC entry 5635 (class 2606 OID 120722)
+-- TOC entry 5650 (class 2606 OID 120722)
 -- Name: vehicles pk_vehicles; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1795,7 +1924,7 @@ ALTER TABLE ONLY inventory.vehicles
 
 
 --
--- TOC entry 5704 (class 2606 OID 120724)
+-- TOC entry 5719 (class 2606 OID 120724)
 -- Name: warehouseorderdetails pk_warehouseorderdetails; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1804,7 +1933,7 @@ ALTER TABLE ONLY inventory.warehouseorderdetails
 
 
 --
--- TOC entry 5667 (class 2606 OID 120726)
+-- TOC entry 5682 (class 2606 OID 120726)
 -- Name: warehouseorders pk_warehouseorders; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1813,7 +1942,7 @@ ALTER TABLE ONLY inventory.warehouseorders
 
 
 --
--- TOC entry 5638 (class 2606 OID 120728)
+-- TOC entry 5653 (class 2606 OID 120728)
 -- Name: warehouses pk_warehouses; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1822,7 +1951,7 @@ ALTER TABLE ONLY inventory.warehouses
 
 
 --
--- TOC entry 5682 (class 2606 OID 120730)
+-- TOC entry 5697 (class 2606 OID 120730)
 -- Name: primaryattachmentmaps primaryattachmentmaps_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1831,7 +1960,7 @@ ALTER TABLE ONLY inventory.primaryattachmentmaps
 
 
 --
--- TOC entry 5687 (class 2606 OID 120732)
+-- TOC entry 5702 (class 2606 OID 120732)
 -- Name: secondaryattachmentmaps secondaryattachmentmaps_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1840,7 +1969,7 @@ ALTER TABLE ONLY inventory.secondaryattachmentmaps
 
 
 --
--- TOC entry 5692 (class 2606 OID 120734)
+-- TOC entry 5707 (class 2606 OID 120734)
 -- Name: servicecategories servicecategories_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1849,7 +1978,7 @@ ALTER TABLE ONLY inventory.servicecategories
 
 
 --
--- TOC entry 5694 (class 2606 OID 120736)
+-- TOC entry 5709 (class 2606 OID 120736)
 -- Name: serviceitems serviceitems_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1858,7 +1987,7 @@ ALTER TABLE ONLY inventory.serviceitems
 
 
 --
--- TOC entry 5696 (class 2606 OID 120738)
+-- TOC entry 5711 (class 2606 OID 120738)
 -- Name: settings settings_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1867,7 +1996,7 @@ ALTER TABLE ONLY inventory.settings
 
 
 --
--- TOC entry 5649 (class 2606 OID 120740)
+-- TOC entry 5664 (class 2606 OID 120740)
 -- Name: brandstoremapping sr_no_unique; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1876,7 +2005,16 @@ ALTER TABLE ONLY inventory.brandstoremapping
 
 
 --
--- TOC entry 5663 (class 2606 OID 120742)
+-- TOC entry 5735 (class 2606 OID 121603)
+-- Name: brand_contracts uk_brand_service_city_dates; Type: CONSTRAINT; Schema: inventory; Owner: testuser
+--
+
+ALTER TABLE ONLY inventory.brand_contracts
+    ADD CONSTRAINT uk_brand_service_city_dates UNIQUE (brand_id, service_item_id, city_id, from_date, to_date);
+
+
+--
+-- TOC entry 5678 (class 2606 OID 120742)
 -- Name: warehouseattachmentmaps warehouseattachmentmaps_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1885,7 +2023,7 @@ ALTER TABLE ONLY inventory.warehouseattachmentmaps
 
 
 --
--- TOC entry 5701 (class 2606 OID 120744)
+-- TOC entry 5716 (class 2606 OID 120744)
 -- Name: warehouseorderdetail_reference_maps warehouseorderdetail_reference_maps_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1894,7 +2032,7 @@ ALTER TABLE ONLY inventory.warehouseorderdetail_reference_maps
 
 
 --
--- TOC entry 5709 (class 2606 OID 120746)
+-- TOC entry 5724 (class 2606 OID 120746)
 -- Name: warehouseordermaps warehouseordermaps_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -1903,7 +2041,7 @@ ALTER TABLE ONLY inventory.warehouseordermaps
 
 
 --
--- TOC entry 5630 (class 1259 OID 121019)
+-- TOC entry 5645 (class 1259 OID 121019)
 -- Name: fki_fk_assigned_driver; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -1911,7 +2049,7 @@ CREATE INDEX fki_fk_assigned_driver ON inventory.trips USING btree (assigned_dri
 
 
 --
--- TOC entry 5697 (class 1259 OID 121020)
+-- TOC entry 5712 (class 1259 OID 121020)
 -- Name: fki_fk_city_id; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -1919,7 +2057,7 @@ CREATE INDEX fki_fk_city_id ON inventory.tripplannigs USING btree (city_id);
 
 
 --
--- TOC entry 5664 (class 1259 OID 121021)
+-- TOC entry 5679 (class 1259 OID 121021)
 -- Name: fki_fk_linked_primary_order_id; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -1927,7 +2065,7 @@ CREATE INDEX fki_fk_linked_primary_order_id ON inventory.warehouseorders USING b
 
 
 --
--- TOC entry 5665 (class 1259 OID 121022)
+-- TOC entry 5680 (class 1259 OID 121022)
 -- Name: fki_fk_linked_secondary_order_id; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -1935,7 +2073,7 @@ CREATE INDEX fki_fk_linked_secondary_order_id ON inventory.warehouseorders USING
 
 
 --
--- TOC entry 5680 (class 1259 OID 121023)
+-- TOC entry 5695 (class 1259 OID 121023)
 -- Name: fki_fk_primary_order_id; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -1943,7 +2081,7 @@ CREATE INDEX fki_fk_primary_order_id ON inventory.primaryattachmentmaps USING bt
 
 
 --
--- TOC entry 5683 (class 1259 OID 121024)
+-- TOC entry 5698 (class 1259 OID 121024)
 -- Name: fki_fk_primaryorder; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -1951,7 +2089,7 @@ CREATE INDEX fki_fk_primaryorder ON inventory.primaryorderdetails_deleted USING 
 
 
 --
--- TOC entry 5684 (class 1259 OID 121025)
+-- TOC entry 5699 (class 1259 OID 121025)
 -- Name: fki_fk_primaryorderdetailsdeleted_primaryorders; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -1959,7 +2097,7 @@ CREATE INDEX fki_fk_primaryorderdetailsdeleted_primaryorders ON inventory.primar
 
 
 --
--- TOC entry 5639 (class 1259 OID 121026)
+-- TOC entry 5654 (class 1259 OID 121026)
 -- Name: fki_fk_primaryorders_trip; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -1967,7 +2105,7 @@ CREATE INDEX fki_fk_primaryorders_trip ON inventory.primaryorders USING btree (t
 
 
 --
--- TOC entry 5685 (class 1259 OID 121027)
+-- TOC entry 5700 (class 1259 OID 121027)
 -- Name: fki_fk_secondary_order_no; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -1975,7 +2113,7 @@ CREATE INDEX fki_fk_secondary_order_no ON inventory.secondaryattachmentmaps USIN
 
 
 --
--- TOC entry 5688 (class 1259 OID 121028)
+-- TOC entry 5703 (class 1259 OID 121028)
 -- Name: fki_fk_secondaryorderdetails_secondaryorder; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -1983,7 +2121,7 @@ CREATE INDEX fki_fk_secondaryorderdetails_secondaryorder ON inventory.secondaryo
 
 
 --
--- TOC entry 5623 (class 1259 OID 121029)
+-- TOC entry 5638 (class 1259 OID 121029)
 -- Name: fki_fk_secondaryorders_city; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -1991,7 +2129,7 @@ CREATE INDEX fki_fk_secondaryorders_city ON inventory.secondaryorders USING btre
 
 
 --
--- TOC entry 5624 (class 1259 OID 121030)
+-- TOC entry 5639 (class 1259 OID 121030)
 -- Name: fki_fk_secondaryorders_trip; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -1999,7 +2137,7 @@ CREATE INDEX fki_fk_secondaryorders_trip ON inventory.secondaryorders USING btre
 
 
 --
--- TOC entry 5627 (class 1259 OID 121031)
+-- TOC entry 5642 (class 1259 OID 121031)
 -- Name: fki_fk_store_city; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2007,7 +2145,7 @@ CREATE INDEX fki_fk_store_city ON inventory.stores USING btree (city_id);
 
 
 --
--- TOC entry 5633 (class 1259 OID 121032)
+-- TOC entry 5648 (class 1259 OID 121032)
 -- Name: fki_fk_vehicle_city; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2015,7 +2153,7 @@ CREATE INDEX fki_fk_vehicle_city ON inventory.vehicles USING btree (city_id);
 
 
 --
--- TOC entry 5636 (class 1259 OID 121033)
+-- TOC entry 5651 (class 1259 OID 121033)
 -- Name: fki_fk_warehouse_city; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2023,7 +2161,7 @@ CREATE INDEX fki_fk_warehouse_city ON inventory.warehouses USING btree (warehous
 
 
 --
--- TOC entry 5710 (class 1259 OID 121034)
+-- TOC entry 5725 (class 1259 OID 121034)
 -- Name: fki_fk_warehouseorderbackup_dest_wh_id; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2031,7 +2169,7 @@ CREATE INDEX fki_fk_warehouseorderbackup_dest_wh_id ON inventory.warehouseorders
 
 
 --
--- TOC entry 5711 (class 1259 OID 121035)
+-- TOC entry 5726 (class 1259 OID 121035)
 -- Name: fki_fk_warehouseorderbackup_orgin_wh_id; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2039,7 +2177,7 @@ CREATE INDEX fki_fk_warehouseorderbackup_orgin_wh_id ON inventory.warehouseorder
 
 
 --
--- TOC entry 5702 (class 1259 OID 121036)
+-- TOC entry 5717 (class 1259 OID 121036)
 -- Name: fki_fk_warehouseorderdetails_wh_order; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2047,7 +2185,7 @@ CREATE INDEX fki_fk_warehouseorderdetails_wh_order ON inventory.warehouseorderde
 
 
 --
--- TOC entry 5712 (class 1259 OID 121037)
+-- TOC entry 5727 (class 1259 OID 121037)
 -- Name: fki_fk_wh_order_id; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2055,7 +2193,7 @@ CREATE INDEX fki_fk_wh_order_id ON inventory.warehouseordersbackup USING btree (
 
 
 --
--- TOC entry 5705 (class 1259 OID 121038)
+-- TOC entry 5720 (class 1259 OID 121038)
 -- Name: fki_linked_primary_order_id_fk; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2063,7 +2201,7 @@ CREATE INDEX fki_linked_primary_order_id_fk ON inventory.warehouseordermaps USIN
 
 
 --
--- TOC entry 5706 (class 1259 OID 121039)
+-- TOC entry 5721 (class 1259 OID 121039)
 -- Name: fki_linked_secondary_order_id_fk; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2071,7 +2209,7 @@ CREATE INDEX fki_linked_secondary_order_id_fk ON inventory.warehouseordermaps US
 
 
 --
--- TOC entry 5698 (class 1259 OID 121040)
+-- TOC entry 5713 (class 1259 OID 121040)
 -- Name: fki_warehoue_order; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2079,7 +2217,7 @@ CREATE INDEX fki_warehoue_order ON inventory.warehouseorderdetail_reference_maps
 
 
 --
--- TOC entry 5699 (class 1259 OID 121041)
+-- TOC entry 5714 (class 1259 OID 121041)
 -- Name: fki_wh_order_detail_id_fk; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2087,7 +2225,7 @@ CREATE INDEX fki_wh_order_detail_id_fk ON inventory.warehouseorderdetail_referen
 
 
 --
--- TOC entry 5707 (class 1259 OID 121042)
+-- TOC entry 5722 (class 1259 OID 121042)
 -- Name: fki_wh_order_id_fk; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2095,7 +2233,39 @@ CREATE INDEX fki_wh_order_id_fk ON inventory.warehouseordermaps USING btree (wh_
 
 
 --
--- TOC entry 5644 (class 1259 OID 121506)
+-- TOC entry 5730 (class 1259 OID 121578)
+-- Name: idx_brand_contracts_brand_id; Type: INDEX; Schema: inventory; Owner: testuser
+--
+
+CREATE INDEX idx_brand_contracts_brand_id ON inventory.brand_contracts USING btree (brand_id);
+
+
+--
+-- TOC entry 5731 (class 1259 OID 121601)
+-- Name: idx_brand_contracts_city_id; Type: INDEX; Schema: inventory; Owner: testuser
+--
+
+CREATE INDEX idx_brand_contracts_city_id ON inventory.brand_contracts USING btree (city_id);
+
+
+--
+-- TOC entry 5732 (class 1259 OID 121581)
+-- Name: idx_brand_contracts_dates; Type: INDEX; Schema: inventory; Owner: testuser
+--
+
+CREATE INDEX idx_brand_contracts_dates ON inventory.brand_contracts USING btree (from_date, to_date);
+
+
+--
+-- TOC entry 5733 (class 1259 OID 121579)
+-- Name: idx_brand_contracts_service_id; Type: INDEX; Schema: inventory; Owner: testuser
+--
+
+CREATE INDEX idx_brand_contracts_service_id ON inventory.brand_contracts USING btree (service_item_id);
+
+
+--
+-- TOC entry 5659 (class 1259 OID 121506)
 -- Name: idx_brandpricelist_brand_service; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2103,7 +2273,7 @@ CREATE INDEX idx_brandpricelist_brand_service ON inventory.brandpricelist USING 
 
 
 --
--- TOC entry 5645 (class 1259 OID 121507)
+-- TOC entry 5660 (class 1259 OID 121507)
 -- Name: idx_brandpricelist_effective_dates; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2111,7 +2281,7 @@ CREATE INDEX idx_brandpricelist_effective_dates ON inventory.brandpricelist USIN
 
 
 --
--- TOC entry 5660 (class 1259 OID 121508)
+-- TOC entry 5675 (class 1259 OID 121508)
 -- Name: idx_citypricelist_city_service; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2119,7 +2289,7 @@ CREATE INDEX idx_citypricelist_city_service ON inventory.citypricelist USING btr
 
 
 --
--- TOC entry 5661 (class 1259 OID 121509)
+-- TOC entry 5676 (class 1259 OID 121509)
 -- Name: idx_citypricelist_effective_dates; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -2127,7 +2297,7 @@ CREATE INDEX idx_citypricelist_effective_dates ON inventory.citypricelist USING 
 
 
 --
--- TOC entry 5934 (class 2618 OID 118851)
+-- TOC entry 5961 (class 2618 OID 118851)
 -- Name: primaryinwardigsearchview _RETURN; Type: RULE; Schema: inventory; Owner: postgres
 --
 
@@ -2162,7 +2332,15 @@ CREATE OR REPLACE VIEW inventory.primaryinwardigsearchview AS
 
 
 --
--- TOC entry 5732 (class 2606 OID 121076)
+-- TOC entry 5794 (class 2620 OID 121583)
+-- Name: brand_contracts tr_brand_contracts_updated_at; Type: TRIGGER; Schema: inventory; Owner: testuser
+--
+
+CREATE TRIGGER tr_brand_contracts_updated_at BEFORE UPDATE ON inventory.brand_contracts FOR EACH ROW EXECUTE FUNCTION inventory.update_brand_contracts_updated_at();
+
+
+--
+-- TOC entry 5755 (class 2606 OID 121076)
 -- Name: city_own_warehouses city_own_warehouses_city_id_fkey; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2171,7 +2349,7 @@ ALTER TABLE ONLY inventory.city_own_warehouses
 
 
 --
--- TOC entry 5733 (class 2606 OID 121081)
+-- TOC entry 5756 (class 2606 OID 121081)
 -- Name: city_own_warehouses city_own_warehouses_warehouse_id_fkey; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2180,7 +2358,7 @@ ALTER TABLE ONLY inventory.city_own_warehouses
 
 
 --
--- TOC entry 5719 (class 2606 OID 121086)
+-- TOC entry 5742 (class 2606 OID 121086)
 -- Name: trips fk_assigned_driver; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2189,7 +2367,34 @@ ALTER TABLE ONLY inventory.trips
 
 
 --
--- TOC entry 5728 (class 2606 OID 121091)
+-- TOC entry 5791 (class 2606 OID 121568)
+-- Name: brand_contracts fk_brand_contracts_brand; Type: FK CONSTRAINT; Schema: inventory; Owner: testuser
+--
+
+ALTER TABLE ONLY inventory.brand_contracts
+    ADD CONSTRAINT fk_brand_contracts_brand FOREIGN KEY (brand_id) REFERENCES inventory.brands(brand_id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- TOC entry 5792 (class 2606 OID 121596)
+-- Name: brand_contracts fk_brand_contracts_city; Type: FK CONSTRAINT; Schema: inventory; Owner: testuser
+--
+
+ALTER TABLE ONLY inventory.brand_contracts
+    ADD CONSTRAINT fk_brand_contracts_city FOREIGN KEY (city_id) REFERENCES inventory.cities(city_id) ON UPDATE CASCADE ON DELETE SET NULL;
+
+
+--
+-- TOC entry 5793 (class 2606 OID 121573)
+-- Name: brand_contracts fk_brand_contracts_service; Type: FK CONSTRAINT; Schema: inventory; Owner: testuser
+--
+
+ALTER TABLE ONLY inventory.brand_contracts
+    ADD CONSTRAINT fk_brand_contracts_service FOREIGN KEY (service_item_id) REFERENCES inventory.serviceitems(service_item_id) ON UPDATE CASCADE ON DELETE RESTRICT;
+
+
+--
+-- TOC entry 5751 (class 2606 OID 121091)
 -- Name: brandpricelist fk_brandpricelist_brands; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2198,7 +2403,7 @@ ALTER TABLE ONLY inventory.brandpricelist
 
 
 --
--- TOC entry 5729 (class 2606 OID 121096)
+-- TOC entry 5752 (class 2606 OID 121096)
 -- Name: brandpricelist fk_brandpricelist_serviceitems; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2207,7 +2412,7 @@ ALTER TABLE ONLY inventory.brandpricelist
 
 
 --
--- TOC entry 5730 (class 2606 OID 121101)
+-- TOC entry 5753 (class 2606 OID 121101)
 -- Name: brandstoremapping fk_brandstoremapping_brands; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2216,7 +2421,7 @@ ALTER TABLE ONLY inventory.brandstoremapping
 
 
 --
--- TOC entry 5731 (class 2606 OID 121106)
+-- TOC entry 5754 (class 2606 OID 121106)
 -- Name: brandstoremapping fk_brandstoremapping_stores; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2225,7 +2430,7 @@ ALTER TABLE ONLY inventory.brandstoremapping
 
 
 --
--- TOC entry 5735 (class 2606 OID 121111)
+-- TOC entry 5758 (class 2606 OID 121111)
 -- Name: citypricelist fk_city; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2234,7 +2439,7 @@ ALTER TABLE ONLY inventory.citypricelist
 
 
 --
--- TOC entry 5756 (class 2606 OID 121116)
+-- TOC entry 5779 (class 2606 OID 121116)
 -- Name: tripplannigs fk_city_id; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2243,7 +2448,7 @@ ALTER TABLE ONLY inventory.tripplannigs
 
 
 --
--- TOC entry 5734 (class 2606 OID 121121)
+-- TOC entry 5757 (class 2606 OID 121121)
 -- Name: city_trip_dates fk_city_trip_cities; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2252,7 +2457,7 @@ ALTER TABLE ONLY inventory.city_trip_dates
 
 
 --
--- TOC entry 5743 (class 2606 OID 121126)
+-- TOC entry 5766 (class 2606 OID 121126)
 -- Name: inventories fk_inventories_brands; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2261,7 +2466,7 @@ ALTER TABLE ONLY inventory.inventories
 
 
 --
--- TOC entry 5744 (class 2606 OID 121131)
+-- TOC entry 5767 (class 2606 OID 121131)
 -- Name: inventories fk_inventories_products; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2270,7 +2475,7 @@ ALTER TABLE ONLY inventory.inventories
 
 
 --
--- TOC entry 5745 (class 2606 OID 121136)
+-- TOC entry 5768 (class 2606 OID 121136)
 -- Name: inventories fk_inventories_warehouse; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2279,7 +2484,7 @@ ALTER TABLE ONLY inventory.inventories
 
 
 --
--- TOC entry 5746 (class 2606 OID 121141)
+-- TOC entry 5769 (class 2606 OID 121141)
 -- Name: inventoryjournal fk_inventoryjournal_products; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2288,7 +2493,7 @@ ALTER TABLE ONLY inventory.inventoryjournal
 
 
 --
--- TOC entry 5747 (class 2606 OID 121146)
+-- TOC entry 5770 (class 2606 OID 121146)
 -- Name: inventoryjournal fk_inventoryjournal_warehouses1; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2297,7 +2502,7 @@ ALTER TABLE ONLY inventory.inventoryjournal
 
 
 --
--- TOC entry 5748 (class 2606 OID 121151)
+-- TOC entry 5771 (class 2606 OID 121151)
 -- Name: inventoryjournal fk_inventoryjournal_warehouses2; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2306,7 +2511,7 @@ ALTER TABLE ONLY inventory.inventoryjournal
 
 
 --
--- TOC entry 5738 (class 2606 OID 121156)
+-- TOC entry 5761 (class 2606 OID 121156)
 -- Name: warehouseorders fk_linked_primary_order_id; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2315,7 +2520,7 @@ ALTER TABLE ONLY inventory.warehouseorders
 
 
 --
--- TOC entry 5739 (class 2606 OID 121161)
+-- TOC entry 5762 (class 2606 OID 121161)
 -- Name: warehouseorders fk_linked_secondary_order_id; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2324,7 +2529,7 @@ ALTER TABLE ONLY inventory.warehouseorders
 
 
 --
--- TOC entry 5751 (class 2606 OID 121166)
+-- TOC entry 5774 (class 2606 OID 121166)
 -- Name: primaryattachmentmaps fk_primary_order_id; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2333,7 +2538,7 @@ ALTER TABLE ONLY inventory.primaryattachmentmaps
 
 
 --
--- TOC entry 5749 (class 2606 OID 121171)
+-- TOC entry 5772 (class 2606 OID 121171)
 -- Name: primaryorderdetails fk_primaryorderdetails_primaryorders; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2342,7 +2547,7 @@ ALTER TABLE ONLY inventory.primaryorderdetails
 
 
 --
--- TOC entry 5750 (class 2606 OID 121176)
+-- TOC entry 5773 (class 2606 OID 121176)
 -- Name: primaryorderdetails fk_primaryorderdetails_products; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2351,7 +2556,7 @@ ALTER TABLE ONLY inventory.primaryorderdetails
 
 
 --
--- TOC entry 5724 (class 2606 OID 121181)
+-- TOC entry 5747 (class 2606 OID 121181)
 -- Name: primaryorders fk_primaryorders_brands; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2360,7 +2565,7 @@ ALTER TABLE ONLY inventory.primaryorders
 
 
 --
--- TOC entry 5725 (class 2606 OID 121186)
+-- TOC entry 5748 (class 2606 OID 121186)
 -- Name: primaryorders fk_primaryorders_trip; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2369,7 +2574,7 @@ ALTER TABLE ONLY inventory.primaryorders
 
 
 --
--- TOC entry 5726 (class 2606 OID 121191)
+-- TOC entry 5749 (class 2606 OID 121191)
 -- Name: primaryorders fk_primaryorders_warehouses1; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2378,7 +2583,7 @@ ALTER TABLE ONLY inventory.primaryorders
 
 
 --
--- TOC entry 5727 (class 2606 OID 121196)
+-- TOC entry 5750 (class 2606 OID 121196)
 -- Name: primaryorders fk_primaryorders_warehouses2; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2387,7 +2592,7 @@ ALTER TABLE ONLY inventory.primaryorders
 
 
 --
--- TOC entry 5713 (class 2606 OID 121201)
+-- TOC entry 5736 (class 2606 OID 121201)
 -- Name: products fk_products_brands; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2396,7 +2601,7 @@ ALTER TABLE ONLY inventory.products
 
 
 --
--- TOC entry 5752 (class 2606 OID 121206)
+-- TOC entry 5775 (class 2606 OID 121206)
 -- Name: secondaryattachmentmaps fk_secondary_order_no; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2405,7 +2610,7 @@ ALTER TABLE ONLY inventory.secondaryattachmentmaps
 
 
 --
--- TOC entry 5753 (class 2606 OID 121211)
+-- TOC entry 5776 (class 2606 OID 121211)
 -- Name: secondaryorderdetails fk_secondaryorderdetails_products; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2414,7 +2619,7 @@ ALTER TABLE ONLY inventory.secondaryorderdetails
 
 
 --
--- TOC entry 5754 (class 2606 OID 121216)
+-- TOC entry 5777 (class 2606 OID 121216)
 -- Name: secondaryorderdetails fk_secondaryorderdetails_secondaryorder; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2423,7 +2628,7 @@ ALTER TABLE ONLY inventory.secondaryorderdetails
 
 
 --
--- TOC entry 5714 (class 2606 OID 121221)
+-- TOC entry 5737 (class 2606 OID 121221)
 -- Name: secondaryorders fk_secondaryorders_brands; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2432,7 +2637,7 @@ ALTER TABLE ONLY inventory.secondaryorders
 
 
 --
--- TOC entry 5715 (class 2606 OID 121226)
+-- TOC entry 5738 (class 2606 OID 121226)
 -- Name: secondaryorders fk_secondaryorders_city; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2441,7 +2646,7 @@ ALTER TABLE ONLY inventory.secondaryorders
 
 
 --
--- TOC entry 5716 (class 2606 OID 121231)
+-- TOC entry 5739 (class 2606 OID 121231)
 -- Name: secondaryorders fk_secondaryorders_stores; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2450,7 +2655,7 @@ ALTER TABLE ONLY inventory.secondaryorders
 
 
 --
--- TOC entry 5717 (class 2606 OID 121236)
+-- TOC entry 5740 (class 2606 OID 121236)
 -- Name: secondaryorders fk_secondaryorders_trip; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2459,7 +2664,7 @@ ALTER TABLE ONLY inventory.secondaryorders
 
 
 --
--- TOC entry 5755 (class 2606 OID 121241)
+-- TOC entry 5778 (class 2606 OID 121241)
 -- Name: serviceitems fk_service_category; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2468,7 +2673,7 @@ ALTER TABLE ONLY inventory.serviceitems
 
 
 --
--- TOC entry 5736 (class 2606 OID 121246)
+-- TOC entry 5759 (class 2606 OID 121246)
 -- Name: citypricelist fk_service_item; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2477,7 +2682,7 @@ ALTER TABLE ONLY inventory.citypricelist
 
 
 --
--- TOC entry 5718 (class 2606 OID 121251)
+-- TOC entry 5741 (class 2606 OID 121251)
 -- Name: stores fk_store_city; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2486,7 +2691,7 @@ ALTER TABLE ONLY inventory.stores
 
 
 --
--- TOC entry 5720 (class 2606 OID 121256)
+-- TOC entry 5743 (class 2606 OID 121256)
 -- Name: trips fk_trips_vehicles; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2495,7 +2700,7 @@ ALTER TABLE ONLY inventory.trips
 
 
 --
--- TOC entry 5721 (class 2606 OID 121261)
+-- TOC entry 5744 (class 2606 OID 121261)
 -- Name: vehicles fk_vehicle_city; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2504,7 +2709,7 @@ ALTER TABLE ONLY inventory.vehicles
 
 
 --
--- TOC entry 5722 (class 2606 OID 121266)
+-- TOC entry 5745 (class 2606 OID 121266)
 -- Name: warehouses fk_warehouse_city; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2513,7 +2718,7 @@ ALTER TABLE ONLY inventory.warehouses
 
 
 --
--- TOC entry 5765 (class 2606 OID 121271)
+-- TOC entry 5788 (class 2606 OID 121271)
 -- Name: warehouseordersbackup fk_warehouseorderbackup_dest_wh_id; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2522,7 +2727,7 @@ ALTER TABLE ONLY inventory.warehouseordersbackup
 
 
 --
--- TOC entry 5766 (class 2606 OID 121276)
+-- TOC entry 5789 (class 2606 OID 121276)
 -- Name: warehouseordersbackup fk_warehouseorderbackup_orgin_wh_id; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2531,7 +2736,7 @@ ALTER TABLE ONLY inventory.warehouseordersbackup
 
 
 --
--- TOC entry 5759 (class 2606 OID 121281)
+-- TOC entry 5782 (class 2606 OID 121281)
 -- Name: warehouseorderdetails fk_warehouseorderdetails_products; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2540,7 +2745,7 @@ ALTER TABLE ONLY inventory.warehouseorderdetails
 
 
 --
--- TOC entry 5760 (class 2606 OID 121286)
+-- TOC entry 5783 (class 2606 OID 121286)
 -- Name: warehouseorderdetails fk_warehouseorderdetails_wh_order; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2549,7 +2754,7 @@ ALTER TABLE ONLY inventory.warehouseorderdetails
 
 
 --
--- TOC entry 5740 (class 2606 OID 121291)
+-- TOC entry 5763 (class 2606 OID 121291)
 -- Name: warehouseorders fk_warehouseorders_trips; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2558,7 +2763,7 @@ ALTER TABLE ONLY inventory.warehouseorders
 
 
 --
--- TOC entry 5741 (class 2606 OID 121296)
+-- TOC entry 5764 (class 2606 OID 121296)
 -- Name: warehouseorders fk_warehouseorders_warehouses1; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2567,7 +2772,7 @@ ALTER TABLE ONLY inventory.warehouseorders
 
 
 --
--- TOC entry 5742 (class 2606 OID 121301)
+-- TOC entry 5765 (class 2606 OID 121301)
 -- Name: warehouseorders fk_warehouseorders_warehouses2; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2576,7 +2781,7 @@ ALTER TABLE ONLY inventory.warehouseorders
 
 
 --
--- TOC entry 5723 (class 2606 OID 121306)
+-- TOC entry 5746 (class 2606 OID 121306)
 -- Name: warehouses fk_warehouses_brands; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2585,7 +2790,7 @@ ALTER TABLE ONLY inventory.warehouses
 
 
 --
--- TOC entry 5767 (class 2606 OID 121311)
+-- TOC entry 5790 (class 2606 OID 121311)
 -- Name: warehouseordersbackup fk_wh_order_id; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2594,7 +2799,7 @@ ALTER TABLE ONLY inventory.warehouseordersbackup
 
 
 --
--- TOC entry 5737 (class 2606 OID 121316)
+-- TOC entry 5760 (class 2606 OID 121316)
 -- Name: warehouseattachmentmaps fk_wh_order_id; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2603,7 +2808,7 @@ ALTER TABLE ONLY inventory.warehouseattachmentmaps
 
 
 --
--- TOC entry 5761 (class 2606 OID 121321)
+-- TOC entry 5784 (class 2606 OID 121321)
 -- Name: warehouseordermaps linked_primary_order_id_fk; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2612,7 +2817,7 @@ ALTER TABLE ONLY inventory.warehouseordermaps
 
 
 --
--- TOC entry 5762 (class 2606 OID 121326)
+-- TOC entry 5785 (class 2606 OID 121326)
 -- Name: warehouseordermaps linked_secondary_order_id_fk; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2621,7 +2826,7 @@ ALTER TABLE ONLY inventory.warehouseordermaps
 
 
 --
--- TOC entry 5757 (class 2606 OID 121331)
+-- TOC entry 5780 (class 2606 OID 121331)
 -- Name: warehouseorderdetail_reference_maps wh_order_detail_id_fk; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2630,7 +2835,7 @@ ALTER TABLE ONLY inventory.warehouseorderdetail_reference_maps
 
 
 --
--- TOC entry 5763 (class 2606 OID 121336)
+-- TOC entry 5786 (class 2606 OID 121336)
 -- Name: warehouseordermaps wh_order_detail_id_fk; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2639,7 +2844,7 @@ ALTER TABLE ONLY inventory.warehouseordermaps
 
 
 --
--- TOC entry 5758 (class 2606 OID 121341)
+-- TOC entry 5781 (class 2606 OID 121341)
 -- Name: warehouseorderdetail_reference_maps wh_order_id_fk; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2648,7 +2853,7 @@ ALTER TABLE ONLY inventory.warehouseorderdetail_reference_maps
 
 
 --
--- TOC entry 5764 (class 2606 OID 121346)
+-- TOC entry 5787 (class 2606 OID 121346)
 -- Name: warehouseordermaps wh_order_id_fk; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -2657,7 +2862,7 @@ ALTER TABLE ONLY inventory.warehouseordermaps
 
 
 --
--- TOC entry 5955 (class 0 OID 0)
+-- TOC entry 5982 (class 0 OID 0)
 -- Dependencies: 7
 -- Name: SCHEMA inventory; Type: ACL; Schema: -; Owner: postgres
 --
@@ -2667,7 +2872,7 @@ GRANT USAGE ON SCHEMA inventory TO uatuser;
 
 
 --
--- TOC entry 5956 (class 0 OID 0)
+-- TOC entry 5983 (class 0 OID 0)
 -- Dependencies: 256
 -- Name: TABLE brands; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2677,7 +2882,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.brands TO uatuser;
 
 
 --
--- TOC entry 5957 (class 0 OID 0)
+-- TOC entry 5984 (class 0 OID 0)
 -- Dependencies: 257
 -- Name: TABLE products; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2687,7 +2892,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.products TO uatuser;
 
 
 --
--- TOC entry 5958 (class 0 OID 0)
+-- TOC entry 5985 (class 0 OID 0)
 -- Dependencies: 309
 -- Name: TABLE secondaryorders; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2697,7 +2902,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.secondaryorders TO uatuser;
 
 
 --
--- TOC entry 5959 (class 0 OID 0)
+-- TOC entry 5986 (class 0 OID 0)
 -- Dependencies: 310
 -- Name: TABLE stores; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2707,7 +2912,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.stores TO uatuser;
 
 
 --
--- TOC entry 5960 (class 0 OID 0)
+-- TOC entry 5987 (class 0 OID 0)
 -- Dependencies: 311
 -- Name: TABLE trips; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2717,7 +2922,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.trips TO uatuser;
 
 
 --
--- TOC entry 5961 (class 0 OID 0)
+-- TOC entry 5988 (class 0 OID 0)
 -- Dependencies: 312
 -- Name: TABLE vehicles; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2727,7 +2932,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.vehicles TO uatuser;
 
 
 --
--- TOC entry 5962 (class 0 OID 0)
+-- TOC entry 5989 (class 0 OID 0)
 -- Dependencies: 313
 -- Name: TABLE warehouses; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2737,7 +2942,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.warehouses TO uatuser;
 
 
 --
--- TOC entry 5963 (class 0 OID 0)
+-- TOC entry 5990 (class 0 OID 0)
 -- Dependencies: 314
 -- Name: TABLE assignvehiclebrandsearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2747,7 +2952,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.assignvehiclebrandsearchvie
 
 
 --
--- TOC entry 5964 (class 0 OID 0)
+-- TOC entry 5991 (class 0 OID 0)
 -- Dependencies: 315
 -- Name: TABLE assignvehiclelocalitysearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2757,7 +2962,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.assignvehiclelocalitysearch
 
 
 --
--- TOC entry 5965 (class 0 OID 0)
+-- TOC entry 5992 (class 0 OID 0)
 -- Dependencies: 316
 -- Name: TABLE primaryorders; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2767,7 +2972,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.primaryorders TO uatuser;
 
 
 --
--- TOC entry 5966 (class 0 OID 0)
+-- TOC entry 5993 (class 0 OID 0)
 -- Dependencies: 317
 -- Name: TABLE assignvehicleprimarysearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2777,7 +2982,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.assignvehicleprimarysearchv
 
 
 --
--- TOC entry 5967 (class 0 OID 0)
+-- TOC entry 5994 (class 0 OID 0)
 -- Dependencies: 318
 -- Name: TABLE assignvehiclesearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2787,7 +2992,25 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.assignvehiclesearchview TO 
 
 
 --
--- TOC entry 5968 (class 0 OID 0)
+-- TOC entry 5998 (class 0 OID 0)
+-- Dependencies: 524
+-- Name: TABLE brand_contracts; Type: ACL; Schema: inventory; Owner: testuser
+--
+
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.brand_contracts TO uatuser;
+
+
+--
+-- TOC entry 6000 (class 0 OID 0)
+-- Dependencies: 523
+-- Name: SEQUENCE brand_contracts_contract_id_seq; Type: ACL; Schema: inventory; Owner: testuser
+--
+
+GRANT USAGE ON SEQUENCE inventory.brand_contracts_contract_id_seq TO uatuser;
+
+
+--
+-- TOC entry 6001 (class 0 OID 0)
 -- Dependencies: 319
 -- Name: TABLE brandpricelist; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2797,7 +3020,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.brandpricelist TO uatuser;
 
 
 --
--- TOC entry 5969 (class 0 OID 0)
+-- TOC entry 6002 (class 0 OID 0)
 -- Dependencies: 320
 -- Name: TABLE brandsearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2807,7 +3030,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.brandsearchview TO uatuser;
 
 
 --
--- TOC entry 5970 (class 0 OID 0)
+-- TOC entry 6003 (class 0 OID 0)
 -- Dependencies: 321
 -- Name: TABLE brandstoremapping; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2817,7 +3040,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.brandstoremapping TO uatuse
 
 
 --
--- TOC entry 5971 (class 0 OID 0)
+-- TOC entry 6004 (class 0 OID 0)
 -- Dependencies: 322
 -- Name: TABLE cities; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2827,7 +3050,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.cities TO uatuser;
 
 
 --
--- TOC entry 5972 (class 0 OID 0)
+-- TOC entry 6005 (class 0 OID 0)
 -- Dependencies: 323
 -- Name: TABLE city_own_warehouses; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2837,7 +3060,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.city_own_warehouses TO uatu
 
 
 --
--- TOC entry 5974 (class 0 OID 0)
+-- TOC entry 6007 (class 0 OID 0)
 -- Dependencies: 324
 -- Name: SEQUENCE city_own_warehouses_city_wh_id_seq; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2847,7 +3070,7 @@ GRANT ALL ON SEQUENCE inventory.city_own_warehouses_city_wh_id_seq TO uatuser;
 
 
 --
--- TOC entry 5975 (class 0 OID 0)
+-- TOC entry 6008 (class 0 OID 0)
 -- Dependencies: 325
 -- Name: TABLE city_trip_dates; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2857,7 +3080,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.city_trip_dates TO uatuser;
 
 
 --
--- TOC entry 5976 (class 0 OID 0)
+-- TOC entry 6009 (class 0 OID 0)
 -- Dependencies: 326
 -- Name: TABLE citypricelist; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2867,7 +3090,17 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.citypricelist TO uatuser;
 
 
 --
--- TOC entry 5977 (class 0 OID 0)
+-- TOC entry 6010 (class 0 OID 0)
+-- Dependencies: 522
+-- Name: SEQUENCE citypricelist_city_price_list_id_seq; Type: ACL; Schema: inventory; Owner: postgres
+--
+
+GRANT USAGE ON SEQUENCE inventory.citypricelist_city_price_list_id_seq TO testuser;
+GRANT ALL ON SEQUENCE inventory.citypricelist_city_price_list_id_seq TO uatuser;
+
+
+--
+-- TOC entry 6011 (class 0 OID 0)
 -- Dependencies: 327
 -- Name: TABLE citysearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2877,7 +3110,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.citysearchview TO uatuser;
 
 
 --
--- TOC entry 5978 (class 0 OID 0)
+-- TOC entry 6012 (class 0 OID 0)
 -- Dependencies: 328
 -- Name: TABLE warehouseattachmentmaps; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2887,7 +3120,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.warehouseattachmentmaps TO 
 
 
 --
--- TOC entry 5979 (class 0 OID 0)
+-- TOC entry 6013 (class 0 OID 0)
 -- Dependencies: 329
 -- Name: TABLE warehouseorders; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2897,7 +3130,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.warehouseorders TO uatuser;
 
 
 --
--- TOC entry 5980 (class 0 OID 0)
+-- TOC entry 6014 (class 0 OID 0)
 -- Dependencies: 330
 -- Name: TABLE directdropsearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2907,7 +3140,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.directdropsearchview TO uat
 
 
 --
--- TOC entry 5981 (class 0 OID 0)
+-- TOC entry 6015 (class 0 OID 0)
 -- Dependencies: 331
 -- Name: TABLE employeesearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2917,7 +3150,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.employeesearchview TO uatus
 
 
 --
--- TOC entry 5982 (class 0 OID 0)
+-- TOC entry 6016 (class 0 OID 0)
 -- Dependencies: 332
 -- Name: TABLE file_dumps; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2927,7 +3160,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.file_dumps TO uatuser;
 
 
 --
--- TOC entry 5983 (class 0 OID 0)
+-- TOC entry 6017 (class 0 OID 0)
 -- Dependencies: 333
 -- Name: TABLE inventories; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2937,7 +3170,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.inventories TO uatuser;
 
 
 --
--- TOC entry 5984 (class 0 OID 0)
+-- TOC entry 6018 (class 0 OID 0)
 -- Dependencies: 334
 -- Name: SEQUENCE inventories_inventory_id_seq; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2947,7 +3180,7 @@ GRANT ALL ON SEQUENCE inventory.inventories_inventory_id_seq TO uatuser;
 
 
 --
--- TOC entry 5985 (class 0 OID 0)
+-- TOC entry 6019 (class 0 OID 0)
 -- Dependencies: 335
 -- Name: TABLE inventoryjournal; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2957,7 +3190,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.inventoryjournal TO uatuser
 
 
 --
--- TOC entry 5986 (class 0 OID 0)
+-- TOC entry 6020 (class 0 OID 0)
 -- Dependencies: 336
 -- Name: TABLE inventorysearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2967,7 +3200,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.inventorysearchview TO uatu
 
 
 --
--- TOC entry 5987 (class 0 OID 0)
+-- TOC entry 6021 (class 0 OID 0)
 -- Dependencies: 337
 -- Name: TABLE loadoutsearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2977,7 +3210,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.loadoutsearchview TO uatuse
 
 
 --
--- TOC entry 5988 (class 0 OID 0)
+-- TOC entry 6022 (class 0 OID 0)
 -- Dependencies: 338
 -- Name: TABLE myloadoutordersummarysearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2987,7 +3220,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.myloadoutordersummarysearch
 
 
 --
--- TOC entry 5989 (class 0 OID 0)
+-- TOC entry 6023 (class 0 OID 0)
 -- Dependencies: 339
 -- Name: TABLE mypickkuporderstatuswise; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -2997,7 +3230,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.mypickkuporderstatuswise TO
 
 
 --
--- TOC entry 5990 (class 0 OID 0)
+-- TOC entry 6024 (class 0 OID 0)
 -- Dependencies: 340
 -- Name: TABLE mypickkupordersummarysearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3007,7 +3240,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.mypickkupordersummarysearch
 
 
 --
--- TOC entry 5991 (class 0 OID 0)
+-- TOC entry 6025 (class 0 OID 0)
 -- Dependencies: 341
 -- Name: TABLE mypickkupordersummarywarehousewise; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3017,7 +3250,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.mypickkupordersummarywareho
 
 
 --
--- TOC entry 5992 (class 0 OID 0)
+-- TOC entry 6026 (class 0 OID 0)
 -- Dependencies: 342
 -- Name: TABLE order_counter; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3027,7 +3260,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.order_counter TO uatuser;
 
 
 --
--- TOC entry 5993 (class 0 OID 0)
+-- TOC entry 6027 (class 0 OID 0)
 -- Dependencies: 343
 -- Name: TABLE orderjournal; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3037,7 +3270,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.orderjournal TO uatuser;
 
 
 --
--- TOC entry 5994 (class 0 OID 0)
+-- TOC entry 6028 (class 0 OID 0)
 -- Dependencies: 344
 -- Name: TABLE orderjournalsearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3047,7 +3280,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.orderjournalsearchview TO u
 
 
 --
--- TOC entry 5995 (class 0 OID 0)
+-- TOC entry 6029 (class 0 OID 0)
 -- Dependencies: 345
 -- Name: TABLE primaryorderdetails; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3057,7 +3290,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.primaryorderdetails TO uatu
 
 
 --
--- TOC entry 5996 (class 0 OID 0)
+-- TOC entry 6030 (class 0 OID 0)
 -- Dependencies: 346
 -- Name: TABLE pickupsearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3067,7 +3300,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.pickupsearchview TO uatuser
 
 
 --
--- TOC entry 5997 (class 0 OID 0)
+-- TOC entry 6031 (class 0 OID 0)
 -- Dependencies: 347
 -- Name: TABLE primaryattachmentmaps; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3077,7 +3310,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.primaryattachmentmaps TO ua
 
 
 --
--- TOC entry 5998 (class 0 OID 0)
+-- TOC entry 6032 (class 0 OID 0)
 -- Dependencies: 348
 -- Name: SEQUENCE primaryattachmentmaps_primary_attachment_iid_seq; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3087,7 +3320,7 @@ GRANT USAGE ON SEQUENCE inventory.primaryattachmentmaps_primary_attachment_iid_s
 
 
 --
--- TOC entry 5999 (class 0 OID 0)
+-- TOC entry 6033 (class 0 OID 0)
 -- Dependencies: 349
 -- Name: TABLE primaryinwardigsearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3097,7 +3330,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.primaryinwardigsearchview T
 
 
 --
--- TOC entry 6000 (class 0 OID 0)
+-- TOC entry 6034 (class 0 OID 0)
 -- Dependencies: 350
 -- Name: TABLE primaryorderdetails_deleted; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3107,7 +3340,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.primaryorderdetails_deleted
 
 
 --
--- TOC entry 6001 (class 0 OID 0)
+-- TOC entry 6035 (class 0 OID 0)
 -- Dependencies: 352
 -- Name: TABLE primaryordersearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3117,7 +3350,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.primaryordersearchview TO u
 
 
 --
--- TOC entry 6002 (class 0 OID 0)
+-- TOC entry 6036 (class 0 OID 0)
 -- Dependencies: 353
 -- Name: TABLE receivestockloadinsearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3127,7 +3360,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.receivestockloadinsearchvie
 
 
 --
--- TOC entry 6003 (class 0 OID 0)
+-- TOC entry 6037 (class 0 OID 0)
 -- Dependencies: 354
 -- Name: TABLE secondaryattachmentmaps; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3137,7 +3370,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.secondaryattachmentmaps TO 
 
 
 --
--- TOC entry 6004 (class 0 OID 0)
+-- TOC entry 6038 (class 0 OID 0)
 -- Dependencies: 355
 -- Name: SEQUENCE secondaryattachmentmaps_secondary_attachment_iid_seq; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3147,7 +3380,7 @@ GRANT USAGE ON SEQUENCE inventory.secondaryattachmentmaps_secondary_attachment_i
 
 
 --
--- TOC entry 6005 (class 0 OID 0)
+-- TOC entry 6039 (class 0 OID 0)
 -- Dependencies: 357
 -- Name: TABLE secondaryorder; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3157,7 +3390,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.secondaryorder TO uatuser;
 
 
 --
--- TOC entry 6006 (class 0 OID 0)
+-- TOC entry 6040 (class 0 OID 0)
 -- Dependencies: 358
 -- Name: TABLE secondaryorderdetails; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3167,7 +3400,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.secondaryorderdetails TO ua
 
 
 --
--- TOC entry 6007 (class 0 OID 0)
+-- TOC entry 6041 (class 0 OID 0)
 -- Dependencies: 359
 -- Name: TABLE secondaryorderssearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3177,7 +3410,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.secondaryorderssearchview T
 
 
 --
--- TOC entry 6008 (class 0 OID 0)
+-- TOC entry 6042 (class 0 OID 0)
 -- Dependencies: 360
 -- Name: TABLE secondaryordersview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3187,7 +3420,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.secondaryordersview TO uatu
 
 
 --
--- TOC entry 6009 (class 0 OID 0)
+-- TOC entry 6043 (class 0 OID 0)
 -- Dependencies: 361
 -- Name: TABLE servicecategories; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3197,7 +3430,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.servicecategories TO uatuse
 
 
 --
--- TOC entry 6010 (class 0 OID 0)
+-- TOC entry 6044 (class 0 OID 0)
 -- Dependencies: 362
 -- Name: TABLE serviceitems; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3207,7 +3440,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.serviceitems TO uatuser;
 
 
 --
--- TOC entry 6011 (class 0 OID 0)
+-- TOC entry 6045 (class 0 OID 0)
 -- Dependencies: 363
 -- Name: TABLE settings; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3217,7 +3450,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.settings TO uatuser;
 
 
 --
--- TOC entry 6012 (class 0 OID 0)
+-- TOC entry 6046 (class 0 OID 0)
 -- Dependencies: 364
 -- Name: TABLE storesearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3227,7 +3460,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.storesearchview TO uatuser;
 
 
 --
--- TOC entry 6013 (class 0 OID 0)
+-- TOC entry 6047 (class 0 OID 0)
 -- Dependencies: 365
 -- Name: TABLE tripplannigs; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3237,7 +3470,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.tripplannigs TO uatuser;
 
 
 --
--- TOC entry 6014 (class 0 OID 0)
+-- TOC entry 6048 (class 0 OID 0)
 -- Dependencies: 366
 -- Name: TABLE tripplanningsearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3247,7 +3480,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.tripplanningsearchview TO u
 
 
 --
--- TOC entry 6016 (class 0 OID 0)
+-- TOC entry 6050 (class 0 OID 0)
 -- Dependencies: 367
 -- Name: SEQUENCE vehicles_vehicleiid_seq; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3257,7 +3490,7 @@ GRANT USAGE ON SEQUENCE inventory.vehicles_vehicleiid_seq TO uatuser;
 
 
 --
--- TOC entry 6017 (class 0 OID 0)
+-- TOC entry 6051 (class 0 OID 0)
 -- Dependencies: 368
 -- Name: TABLE vehiclesearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3267,7 +3500,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.vehiclesearchview TO uatuse
 
 
 --
--- TOC entry 6018 (class 0 OID 0)
+-- TOC entry 6052 (class 0 OID 0)
 -- Dependencies: 369
 -- Name: SEQUENCE warehouseattachmentmaps_warehouse_attachment_iid_seq; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3277,7 +3510,7 @@ GRANT USAGE ON SEQUENCE inventory.warehouseattachmentmaps_warehouse_attachment_i
 
 
 --
--- TOC entry 6019 (class 0 OID 0)
+-- TOC entry 6053 (class 0 OID 0)
 -- Dependencies: 370
 -- Name: TABLE warehouseorderdetail_reference_maps; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3287,7 +3520,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.warehouseorderdetail_refere
 
 
 --
--- TOC entry 6020 (class 0 OID 0)
+-- TOC entry 6054 (class 0 OID 0)
 -- Dependencies: 371
 -- Name: TABLE warehouseorderdetails; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3297,7 +3530,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.warehouseorderdetails TO ua
 
 
 --
--- TOC entry 6021 (class 0 OID 0)
+-- TOC entry 6055 (class 0 OID 0)
 -- Dependencies: 372
 -- Name: SEQUENCE warehouseorderdetails_wh_order_detail_id_seq; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3307,7 +3540,7 @@ GRANT USAGE ON SEQUENCE inventory.warehouseorderdetails_wh_order_detail_id_seq T
 
 
 --
--- TOC entry 6022 (class 0 OID 0)
+-- TOC entry 6056 (class 0 OID 0)
 -- Dependencies: 373
 -- Name: TABLE warehouseorderdetailssearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3317,7 +3550,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.warehouseorderdetailssearch
 
 
 --
--- TOC entry 6023 (class 0 OID 0)
+-- TOC entry 6057 (class 0 OID 0)
 -- Dependencies: 374
 -- Name: TABLE warehouseordermaps; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3327,7 +3560,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.warehouseordermaps TO uatus
 
 
 --
--- TOC entry 6024 (class 0 OID 0)
+-- TOC entry 6058 (class 0 OID 0)
 -- Dependencies: 375
 -- Name: SEQUENCE warehouseordermaps_wh_order_map_id_seq; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3337,7 +3570,7 @@ GRANT USAGE ON SEQUENCE inventory.warehouseordermaps_wh_order_map_id_seq TO uatu
 
 
 --
--- TOC entry 6025 (class 0 OID 0)
+-- TOC entry 6059 (class 0 OID 0)
 -- Dependencies: 376
 -- Name: TABLE warehouseordersbackup; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3347,7 +3580,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.warehouseordersbackup TO ua
 
 
 --
--- TOC entry 6026 (class 0 OID 0)
+-- TOC entry 6060 (class 0 OID 0)
 -- Dependencies: 377
 -- Name: TABLE warehouseordersearch; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3357,7 +3590,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.warehouseordersearch TO uat
 
 
 --
--- TOC entry 6027 (class 0 OID 0)
+-- TOC entry 6061 (class 0 OID 0)
 -- Dependencies: 378
 -- Name: TABLE warehouseorderstorewisesummary; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3367,7 +3600,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.warehouseorderstorewisesumm
 
 
 --
--- TOC entry 6028 (class 0 OID 0)
+-- TOC entry 6062 (class 0 OID 0)
 -- Dependencies: 379
 -- Name: TABLE warehouseordersummary; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3377,7 +3610,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.warehouseordersummary TO ua
 
 
 --
--- TOC entry 6029 (class 0 OID 0)
+-- TOC entry 6063 (class 0 OID 0)
 -- Dependencies: 380
 -- Name: TABLE warehouseorderwarehousewisesummary; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3387,7 +3620,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.warehouseorderwarehousewise
 
 
 --
--- TOC entry 6030 (class 0 OID 0)
+-- TOC entry 6064 (class 0 OID 0)
 -- Dependencies: 381
 -- Name: TABLE warehousesearchview; Type: ACL; Schema: inventory; Owner: postgres
 --
@@ -3397,7 +3630,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE inventory.warehousesearchview TO uatu
 
 
 --
--- TOC entry 2970 (class 826 OID 121376)
+-- TOC entry 2977 (class 826 OID 121376)
 -- Name: DEFAULT PRIVILEGES FOR SEQUENCES; Type: DEFAULT ACL; Schema: inventory; Owner: postgres
 --
 
@@ -3406,7 +3639,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA inventory GRANT ALL ON SEQU
 
 
 --
--- TOC entry 2979 (class 826 OID 121377)
+-- TOC entry 2986 (class 826 OID 121377)
 -- Name: DEFAULT PRIVILEGES FOR FUNCTIONS; Type: DEFAULT ACL; Schema: inventory; Owner: postgres
 --
 
@@ -3415,7 +3648,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA inventory GRANT ALL ON FUNC
 
 
 --
--- TOC entry 2961 (class 826 OID 121378)
+-- TOC entry 2968 (class 826 OID 121378)
 -- Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: inventory; Owner: postgres
 --
 
@@ -3423,7 +3656,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA inventory GRANT SELECT,INSE
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA inventory GRANT SELECT,INSERT,DELETE,UPDATE ON TABLES TO uatuser;
 
 
--- Completed on 2025-10-29 20:51:32
+-- Completed on 2025-10-31 12:32:31
 
 --
 -- PostgreSQL database dump complete

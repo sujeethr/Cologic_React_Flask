@@ -33,7 +33,7 @@ export interface BrandPrice {
   contract_from?: string | null;
   contract_to?: string | null;
   contract_reference?: string | null;
-  contract_active: boolean;
+  contract_city_id?: number | null;
   
   // Discount fields
   from_date: string | null;

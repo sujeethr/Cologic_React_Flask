@@ -359,7 +359,6 @@ def create_city_price():
         
     except Exception as e:
         db.session.rollback()
-        print(f"Error creating city price: {str(e)}")
         return jsonify({'isSuccess': False, 'message': str(e)}), 500
 
 @contracts_bp.route('/city-prices/<int:price_id>', methods=['PUT'])
@@ -585,7 +584,7 @@ def create_brand_contract():
                 'from_date': data['from_date'],
                 'to_date': data['to_date'],
                 'contract_reference': data.get('contract_reference'),
-                'created_by': data.get('created_by', 1)  # TODO: Get from JWT
+                'created_by': data.get('created_by', 1)
             }
             
             contract_result = db.session.execute(contract_query, contract_params)
@@ -673,16 +672,6 @@ def deactivate_brand_contract(contract_id):
 def activate_contract():
     """Activate a new contract with dual table inserts"""
     data = request.get_json()
-    
-    # DEBUG: Log incoming payload
-    print("=== ACTIVATE CONTRACT DEBUG ===")
-    print(f"Received payload: {data}")
-    print(f"Payload type: {type(data)}")
-    if data:
-        print(f"Payload keys: {list(data.keys())}")
-        for key, value in data.items():
-            print(f"  {key}: {value} (type: {type(value)})")
-    print("==============================")
     
     # Validate required fields
     required_fields = ['brand_id', 'service_item_id', 'from_date', 'to_date', 
@@ -797,8 +786,4 @@ def activate_contract():
         
     except Exception as e:
         db.session.rollback()
-        print(f"❌ ACTIVATE CONTRACT ERROR: {str(e)}")
-        print(f"❌ Exception type: {type(e).__name__}")
-        import traceback
-        traceback.print_exc()
         return jsonify({'isSuccess': False, 'message': str(e)}), 500
