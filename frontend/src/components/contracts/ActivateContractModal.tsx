@@ -88,10 +88,6 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
       }
     }
     
-    if (formData.committed_rate <= 0) {
-      newErrors.committed_rate = 'Committed rate must be greater than 0';
-    }
-    
     if (formData.committed_qty <= 0) {
       newErrors.committed_qty = 'Committed quantity must be greater than 0';
     }
@@ -106,8 +102,12 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
 
   const handleSubmit = () => {
     if (validateForm()) {
-      console.log('DEBUG - Submitting formData:', formData);
-      onSubmit(formData);
+      const submissionData = {
+        ...formData,
+        committed_rate: calculateEffectiveRate() // Use effective rate (after discount) as committed rate
+      };
+      console.log('DEBUG - Submitting formData:', submissionData);
+      onSubmit(submissionData);
     }
   };
 
@@ -197,15 +197,11 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
             </Typography>
             <Box sx={{ display: 'flex', gap: 2, mt: 1 }}>
               <TextField
-                label="Committed Rate (₹)"
-                type="number"
-                value={formData.committed_rate}
-                onChange={(e) => handleFieldChange('committed_rate', parseFloat(e.target.value) || 0)}
-                error={!!errors.committed_rate}
-                helperText={errors.committed_rate || `City rate: ₹${serviceData?.city_rate || 0}`}
+                label="City Rate (₹)"
+                value={`₹${formData.committed_rate.toLocaleString()}`}
+                disabled
                 fullWidth
-                required
-                inputProps={{ min: 0, step: 0.01 }}
+                helperText="Base city rate (read-only)"
               />
               <TextField
                 label="Committed Quantity"
