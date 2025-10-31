@@ -2,7 +2,7 @@ from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required
 from models import db
 from sqlalchemy import text
-from datetime import datetime
+from datetime import datetime, date, timedelta
 
 def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, to_date=None, contract_reference='', session=None):
     """
@@ -57,14 +57,11 @@ def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, 
               AND from_date < :from_date
         """)
         
-        # Calculate previous day to avoid overlap
-        previous_day = from_date - datetime.timedelta(days=1) if isinstance(from_date, datetime.date) else datetime.strptime(from_date, '%Y-%m-%d').date() - datetime.timedelta(days=1)
-        
         db_session.execute(close_existing_query, {
             'brand_id': brand_id,
             'service_item_id': service_item_id, 
             'from_date': from_date,
-            'new_to_date': previous_day  # Close existing record one day before new period starts
+            'new_to_date': from_date  # Close existing record at start of new period for now
         })
         
         # STEP 2: Get next ID
