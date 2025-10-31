@@ -64,6 +64,9 @@ def create_swagger_docs():
     ns_inventory = api.namespace('inventory', 
                                 description='📋 **Inventory & Master Data**\n\nProduct catalog and inventory management')
     
+    ns_contracts = api.namespace('contracts', 
+                                description='📋 **Brand Contracts & Pricing**\n\nContract management and brand pricing')
+    
     ns_system = api.namespace('system', 
                              description='⚙️ **System & Health**\n\nHealth checks and system information')
     
@@ -167,6 +170,25 @@ def create_swagger_docs():
         'has_next': fields.Boolean(description='Has next page', example=True),
         'has_prev': fields.Boolean(description='Has previous page', example=False)
     })
+
+    # Contract Management Models
+    activate_contract_request = api.model('ActivateContractRequest', {
+        'brand_id': fields.Integer(required=True, description='Brand ID', example=10),
+        'service_item_id': fields.Integer(required=True, description='Service Item ID', example=14),
+        'from_date': fields.String(required=True, description='Contract start date (YYYY-MM-DD)', example='2025-11-01'),
+        'to_date': fields.String(required=True, description='Contract end date (YYYY-MM-DD)', example='2025-11-30'),
+        'committed_rate': fields.Float(required=True, description='Committed rate for this service', example=100.0),
+        'committed_qty': fields.Integer(required=True, description='Minimum quantity commitment', example=100),
+        'discount_perc': fields.Float(required=False, description='Optional discount percentage (0-100)', example=5.0),
+        'contract_reference': fields.String(required=False, description='Optional contract reference', example='REF123')
+    })
+
+    activate_contract_response = api.model('ActivateContractResponse', {
+        'success': fields.Boolean(description='Request success status', example=True),
+        'message': fields.String(description='Response message', example='Contract activated successfully'),
+        'contract_id': fields.Integer(description='Created contract ID', example=123),
+        'discount_id': fields.Integer(description='Created discount ID (if discount applied)', example=456)
+    })
     
     # Add the endpoint documentation
     try:
@@ -176,6 +198,7 @@ def create_swagger_docs():
             'ns_orders': ns_orders,
             'ns_dropdown': ns_dropdown,
             'ns_inventory': ns_inventory,
+            'ns_contracts': ns_contracts,
             'ns_system': ns_system,
         }, {
             'login_request': login_request,
@@ -186,7 +209,9 @@ def create_swagger_docs():
             'product_option': product_option,
             'success_response': success_response,
             'error_response': error_response,
-            'pagination_info': pagination_info
+            'pagination_info': pagination_info,
+            'activate_contract_request': activate_contract_request,
+            'activate_contract_response': activate_contract_response
         })
     except ImportError as e:
         print(f"⚠️  Could not load Swagger endpoints documentation: {e}")
@@ -196,6 +221,7 @@ def create_swagger_docs():
         'ns_orders': ns_orders,
         'ns_dropdown': ns_dropdown,
         'ns_inventory': ns_inventory,
+        'ns_contracts': ns_contracts,
         'ns_system': ns_system,
         'models': {
             'login_request': login_request,

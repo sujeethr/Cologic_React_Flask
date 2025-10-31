@@ -21,9 +21,10 @@ import {
   DialogContent,
   DialogActions
 } from '@mui/material';
-import { Edit as EditIcon, PlayArrow as ActivateIcon, Stop as InactivateIcon } from '@mui/icons-material';
+import { Edit as EditIcon, ToggleOn, ToggleOff } from '@mui/icons-material';
 import { BrandPrice } from '../../types/contracts';
 import BrandPriceModal from './BrandPriceModal';
+import ActivateContractModal from './ActivateContractModal';
 import apiService from '../../services/api';
 
 interface DropdownOption {
@@ -135,6 +136,23 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
     }
   };
 
+  const handleContractActivation = async (contractData: any) => {
+    setSubmitLoading(true);
+    try {
+      const response = await apiService.post('/contracts/activate-contract', contractData);
+      setSuccessMessage('Contract activated successfully!');
+      setActivateModalOpen(false);
+      loadBrandPrices();
+      setTimeout(() => setSuccessMessage(null), 3000);
+    } catch (error: any) {
+      console.error('Error activating contract:', error);
+      setError(`Error: ${error.message || 'Failed to activate contract'}`);
+      setTimeout(() => setError(null), 5000);
+    } finally {
+      setSubmitLoading(false);
+    }
+  };
+
   const handleModalClose = () => {
     setModalOpen(false);
     setSelectedPrice(null);
@@ -167,6 +185,9 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
     dateString ? new Date(dateString).toLocaleDateString('en-US', {
       year: '2-digit', month: '2-digit', day: '2-digit'
     }) : '-';
+
+  // Check if we have any agreement-required items to show date columns
+  const hasAgreementRequiredItems = brandPrices.some(price => price.qty_agmt_reqd);
 
   if (loading) {
     return (
@@ -216,15 +237,15 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                 <TableCell align="center">Discount %</TableCell>
                 <TableCell align="right">City Rate</TableCell>
                 <TableCell align="right">Effective Price</TableCell>
-                <TableCell align="center">Valid From</TableCell>
-                <TableCell align="center">Valid To</TableCell>
+                {hasAgreementRequiredItems && <TableCell align="center">Valid From</TableCell>}
+                {hasAgreementRequiredItems && <TableCell align="center">Valid To</TableCell>}
                 <TableCell align="center">Actions</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={11} align="center" sx={{ py: 4 }}>
+                  <TableCell colSpan={hasAgreementRequiredItems ? 11 : 9} align="center" sx={{ py: 4 }}>
                     <CircularProgress size={32} />
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                       Loading brand prices...
@@ -233,7 +254,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                 </TableRow>
               ) : brandPrices.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={11} align="center" sx={{ py: 4 }}>
+                  <TableCell colSpan={hasAgreementRequiredItems ? 11 : 9} align="center" sx={{ py: 4 }}>
                     <Typography variant="body2" color="text.secondary">
                       No brand prices found
                     </Typography>
@@ -277,8 +298,16 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                     <TableCell align="right" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>
                       {price.effective_price !== null ? formatCurrency(price.effective_price) : '-'}
                     </TableCell>
-                    <TableCell align="center" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{formatDate(price.from_date)}</TableCell>
-                    <TableCell align="center" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{formatDate(price.to_date)}</TableCell>
+                    {hasAgreementRequiredItems && (
+                      <TableCell align="center" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>
+                        {price.qty_agmt_reqd ? formatDate(price.contract_from || null) : '-'}
+                      </TableCell>
+                    )}
+                    {hasAgreementRequiredItems && (
+                      <TableCell align="center" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>
+                        {price.qty_agmt_reqd ? formatDate(price.contract_to || null) : '-'}
+                      </TableCell>
+                    )}
                     <TableCell align="center" sx={{ py: 0.5, px: 1 }}>
                       <Box display="flex" gap={0.5} justifyContent="center">
                         {price.qty_agmt_reqd ? (
@@ -302,7 +331,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                                   sx={{ p: 0.5 }}
                                   onClick={() => handleInactivate(price)}
                                 >
-                                  <InactivateIcon sx={{ fontSize: 16 }} />
+                                  <ToggleOn sx={{ fontSize: 20, color: 'success.main' }} />
                                 </IconButton>
                               </Tooltip>
                             </>
@@ -310,11 +339,11 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                             <Tooltip title="Activate Contract">
                               <IconButton 
                                 size="small" 
-                                color="success"
+                                color="error"
                                 sx={{ p: 0.5 }}
                                 onClick={() => handleActivate(price)}
                               >
-                                <ActivateIcon sx={{ fontSize: 16 }} />
+                                <ToggleOff sx={{ fontSize: 20, color: 'error.main' }} />
                               </IconButton>
                             </Tooltip>
                           )
@@ -383,22 +412,15 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
         successMessage={successMessage || undefined}
       />
 
-      {/* Temporary Activate Contract Dialog - TODO: Create dedicated component */}
-      <Dialog open={activateModalOpen} onClose={() => setActivateModalOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>Activate Contract</DialogTitle>
-        <DialogContent>
-          <Typography variant="body2" sx={{ mb: 2 }}>
-            Activate contract for <strong>{selectedPrice?.service_name}</strong> with <strong>{selectedPrice?.brand_name}</strong>
-          </Typography>
-          <Alert severity="info">
-            Contract activation modal is under development. For now, please use the backend API directly.
-          </Alert>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setActivateModalOpen(false)}>Cancel</Button>
-          <Button variant="contained" disabled>Activate (Coming Soon)</Button>
-        </DialogActions>
-      </Dialog>
+      {/* Contract Activation Modal */}
+      <ActivateContractModal
+        open={activateModalOpen}
+        serviceData={selectedPrice}
+        onClose={() => setActivateModalOpen(false)}
+        onSubmit={handleContractActivation}
+        loading={loading}
+        successMessage={successMessage || undefined}
+      />
     </Box>
   );
 };

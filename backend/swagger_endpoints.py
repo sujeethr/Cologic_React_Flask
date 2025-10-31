@@ -8,6 +8,7 @@ def add_swagger_endpoints(api, namespaces, models):
     ns_orders = namespaces['ns_orders'] 
     ns_dropdown = namespaces['ns_dropdown']
     ns_inventory = namespaces['ns_inventory']
+    ns_contracts = namespaces['ns_contracts']
     ns_system = namespaces['ns_system']
     
     # Get models
@@ -19,6 +20,8 @@ def add_swagger_endpoints(api, namespaces, models):
     product_option = models['product_option']
     success_response = models['success_response']
     error_response = models['error_response']
+    activate_contract_request = models['activate_contract_request']
+    activate_contract_response = models['activate_contract_response']
     
     # ============================================================================
     # AUTHENTICATION ENDPOINTS
@@ -383,7 +386,64 @@ def add_swagger_endpoints(api, namespaces, models):
             pass
     
     # ============================================================================
-    # SYSTEM ENDPOINTS
+    # CONTRACTS ENDPOINTS
+    # ============================================================================
+    
+    @ns_contracts.route('/activate-contract')
+    class ActivateContract(Resource):
+        @ns_contracts.doc('activate_contract')
+        @ns_contracts.doc(security='Bearer')
+        @ns_contracts.expect(activate_contract_request)
+        @ns_contracts.marshal_with(activate_contract_response, code=200)
+        @ns_contracts.response(400, 'Validation error or business rule violation', error_response)
+        @ns_contracts.response(500, 'Internal server error', error_response)
+        def post(self):
+            """📋 **Activate Brand Contract**
+            
+            Create a new contract for agreement-required services with optional discount.
+            
+            **Process:**
+            1. Validates that the service requires an agreement (`qty_agmt_reqd = true`)
+            2. Checks for existing active contracts (prevents duplicates)
+            3. Validates date range (from_date < to_date)
+            4. Creates contract record in `brand_contracts` table
+            5. Optionally creates discount record in `brandpricelist` table
+            
+            **Business Rules:**
+            - Only one active contract per brand-service combination
+            - Contract end date must be after start date
+            - Service must be marked as agreement-required
+            - Discount percentage must be between 0-100% (if provided)
+            
+            **Usage Example:**
+            ```javascript
+            const response = await fetch('/api/v1/contracts/activate-contract', {
+              method: 'POST',
+              headers: {
+                'Authorization': 'Bearer <token>',
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                brand_id: 10,
+                service_item_id: 14,
+                from_date: '2025-11-01',
+                to_date: '2025-11-30',
+                committed_rate: 100.0,
+                committed_qty: 100,
+                discount_perc: 5.0,
+                contract_reference: 'REF123'
+              })
+            });
+            ```
+            
+            **Returns:**
+            - `contract_id`: ID of the created contract
+            - `discount_id`: ID of created discount (if discount applied)
+            """
+            pass  # Implementation in contracts.py
+
+    # ============================================================================
+    # SYSTEM ENDPOINTS  
     # ============================================================================
     
     @ns_system.route('/health')

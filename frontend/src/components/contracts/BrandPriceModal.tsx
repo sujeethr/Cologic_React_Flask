@@ -42,11 +42,25 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
   const [brands, setBrands] = useState<DropdownOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [hasChanges, setHasChanges] = useState(false);
+  const [originalFormData, setOriginalFormData] = useState<any>(null);
+
+  // Helper function to get default dates
+  const getDefaultDates = () => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    return {
+      from_date: tomorrow.toISOString().split('T')[0],
+      to_date: '2030-03-31'
+    };
+  };
 
   // Reset form when modal opens/closes or data changes
   useEffect(() => {
     if (open && priceData) {
-      setFormData({
+      const defaultDates = getDefaultDates();
+      
+      const initialData = {
         brand_id: priceData.brand_id,
         brand_name: priceData.brand_name,
         service_item_id: priceData.service_item_id,
@@ -55,13 +69,20 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
         city_rate: priceData.city_rate,
         discount_perc: priceData.discount_perc,
         effective_price: priceData.effective_price || 0,
-        from_date: priceData.from_date || new Date().toISOString().split('T')[0],
-        to_date: priceData.to_date || '',
-        contract_reference: priceData.contract_reference || ''
-      });
+        // Always use default dates for new discount records
+        from_date: defaultDates.from_date,
+        to_date: defaultDates.to_date,
+        contract_reference: priceData.discount_reference || ''
+      };
+      
+      setFormData(initialData);
+      setOriginalFormData(initialData);
+      setHasChanges(false);
     } else if (open) {
-      // Reset for new entry
-      setFormData({
+      const defaultDates = getDefaultDates();
+      
+      // Reset for new entry  
+      const newData = {
         brand_id: 0,
         brand_name: '',
         service_item_id: 0,
@@ -70,11 +91,16 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
         city_rate: 0,
         discount_perc: 0,
         effective_price: 0,
-        from_date: new Date().toISOString().split('T')[0],
-        to_date: '',
+        from_date: defaultDates.from_date,
+        to_date: defaultDates.to_date,
         contract_reference: ''
-      });
+      };
+      
+      setFormData(newData);
+      setOriginalFormData(newData);
+      setHasChanges(false);
     }
+    
     setError(null);
   }, [open, priceData, mode]);
 

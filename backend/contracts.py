@@ -120,15 +120,21 @@ def get_brand_prices():
             bc.contract_reference,
             bc.approval_status as contract_approval_status,
             
-            -- Access Status
+            -- Access Status (simplified - only check end date)
             CASE 
                 WHEN si.qty_agmt_reqd = false THEN true
                 WHEN si.qty_agmt_reqd = true AND bc.contract_id IS NOT NULL 
-                     AND bc.is_active = true 
-                     AND bc.from_date <= CURRENT_DATE 
                      AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE) THEN true
                 ELSE false 
             END as has_access,
+            
+            -- Contract active status (currently active vs future/past)
+            CASE 
+                WHEN bc.contract_id IS NOT NULL 
+                     AND bc.from_date <= CURRENT_DATE 
+                     AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE) THEN true
+                ELSE false 
+            END as contract_currently_active,
             
             c.city_name,
             cp.city_id
@@ -141,14 +147,24 @@ def get_brand_prices():
             bp.service_item_id = cp.service_item_id 
             AND bp.brand_id = b.brand_id
             AND bp.is_active = true
+            AND bp.from_date <= CURRENT_DATE
+            AND (bp.to_date IS NULL OR bp.to_date >= CURRENT_DATE)
         )
-        LEFT JOIN inventory.brand_contracts bc ON (
-            bc.service_item_id = cp.service_item_id
-            AND bc.brand_id = b.brand_id
-            AND bc.is_active = true
-            AND bc.from_date <= CURRENT_DATE
-            AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE)
-        )
+        LEFT JOIN LATERAL (
+            SELECT bc.*
+            FROM inventory.brand_contracts bc
+            WHERE bc.service_item_id = cp.service_item_id
+              AND bc.brand_id = b.brand_id
+              AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE)
+            ORDER BY 
+              -- Prioritize current contracts, then future ones
+              CASE 
+                WHEN bc.from_date <= CURRENT_DATE AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE) THEN 1
+                ELSE 2
+              END,
+              bc.from_date DESC
+            LIMIT 1
+        ) bc ON true
         WHERE cp.is_active = true
         AND (cp.to_date IS NULL OR cp.to_date >= CURRENT_DATE)
         {city_where_clause}
@@ -407,26 +423,42 @@ def create_brand_price():
                 'message': 'Discount percentage must be between 0 and 100'
             }), 400
         
-        # Insert new brand discount record
+        # Set default dates for new discount record
+        from datetime import datetime, timedelta
+        
+        # Default from_date to tomorrow if not provided
+        default_from_date = (datetime.now() + timedelta(days=1)).date()
+        from_date = data.get('from_date', default_from_date)
+        
+        # Default to_date to 2030-03-31 if not provided
+        default_to_date = '2030-03-31'
+        to_date = data.get('to_date', default_to_date)
+        
+        # Get next brand_price_list_id since table doesn't have auto-increment
+        max_id_query = text("SELECT COALESCE(MAX(brand_price_list_id), 0) + 1 FROM inventory.brandpricelist")
+        next_id_result = db.session.execute(max_id_query)
+        next_id = next_id_result.fetchone()[0]
+        
+        # Insert new brand discount record (always creates new, never updates)
         insert_query = text("""
             INSERT INTO inventory.brandpricelist 
-            (brand_id, service_item_id, discount_perc, from_date, to_date, 
+            (brand_price_list_id, brand_id, service_item_id, discount_perc, from_date, to_date, 
              is_active, approval_status, contract_reference)
-            VALUES (:brand_id, :service_item_id, :discount_perc, :from_date, 
+            VALUES (:brand_price_list_id, :brand_id, :service_item_id, :discount_perc, :from_date, 
                     :to_date, true, 'active', :contract_reference)
-            RETURNING brand_price_list_id
         """)
         
-        result = db.session.execute(insert_query, {
+        db.session.execute(insert_query, {
+            'brand_price_list_id': next_id,
             'brand_id': data['brand_id'],
             'service_item_id': data['service_item_id'],
             'discount_perc': discount_perc,
-            'from_date': data['from_date'],
-            'to_date': data.get('to_date'),
+            'from_date': from_date,
+            'to_date': to_date,
             'contract_reference': data.get('contract_reference', '')
         })
         
-        new_id = result.fetchone()[0]
+        new_id = next_id
         db.session.commit()
         
         return jsonify({
@@ -437,7 +469,7 @@ def create_brand_price():
         
     except Exception as e:
         db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+        return jsonify({'success': False, 'message': str(e)}), 500
 
 @contracts_bp.route('/brand-prices/<int:price_id>', methods=['PUT'])
 @jwt_required()
@@ -525,52 +557,97 @@ def create_brand_contract():
                 'message': 'An active contract already exists for this brand and service'
             }), 400
         
-        # Create new contract
-        insert_query = text("""
-            INSERT INTO inventory.brand_contracts 
-            (brand_id, service_item_id, committed_qty, committed_rate, 
-             from_date, to_date, contract_reference, created_by)
-            VALUES 
-            (:brand_id, :service_item_id, :committed_qty, :committed_rate,
-             :from_date, :to_date, :contract_reference, :created_by)
-            RETURNING contract_id
-        """)
+        # Validate required date fields for contract activation
+        if not data.get('from_date') or not data.get('to_date'):
+            return jsonify({
+                'success': False,
+                'message': 'Contract activation requires both from_date and to_date'
+            }), 400
         
-        contract_params = {
-            'brand_id': data['brand_id'],
-            'service_item_id': data['service_item_id'],
-            'committed_qty': data['committed_qty'],
-            'committed_rate': data.get('committed_rate'),
-            'from_date': data.get('from_date', datetime.now().date()),
-            'to_date': data.get('to_date'),
-            'contract_reference': data.get('contract_reference'),
-            'created_by': data.get('created_by', 1)  # TODO: Get from JWT
-        }
-        
-        result = db.session.execute(insert_query, contract_params)
-        contract_id = result.fetchone()[0]
-        db.session.commit()
-        
-        return jsonify({
-            'success': True,
-            'message': 'Contract activated successfully',
-            'contract_id': contract_id
-        })
+        # Begin transaction for dual insert
+        try:
+            # 1. Create new contract record
+            contract_query = text("""
+                INSERT INTO inventory.brand_contracts 
+                (brand_id, service_item_id, committed_qty, committed_rate, 
+                 from_date, to_date, contract_reference, created_by)
+                VALUES 
+                (:brand_id, :service_item_id, :committed_qty, :committed_rate,
+                 :from_date, :to_date, :contract_reference, :created_by)
+                RETURNING contract_id
+            """)
+            
+            contract_params = {
+                'brand_id': data['brand_id'],
+                'service_item_id': data['service_item_id'],
+                'committed_qty': data['committed_qty'],
+                'committed_rate': data.get('committed_rate'),
+                'from_date': data['from_date'],
+                'to_date': data['to_date'],
+                'contract_reference': data.get('contract_reference'),
+                'created_by': data.get('created_by', 1)  # TODO: Get from JWT
+            }
+            
+            contract_result = db.session.execute(contract_query, contract_params)
+            contract_id = contract_result.fetchone()[0]
+            
+            # 2. Create brandpricelist entry if discount is provided
+            discount_id = None
+            if data.get('discount_perc') and float(data['discount_perc']) > 0:
+                discount_query = text("""
+                    INSERT INTO inventory.brandpricelist 
+                    (brand_id, service_item_id, discount_perc, from_date, to_date, 
+                     is_active, approval_status, contract_reference)
+                    VALUES (:brand_id, :service_item_id, :discount_perc, :from_date, 
+                            :to_date, true, 'active', :contract_reference)
+                    RETURNING brand_price_list_id
+                """)
+                
+                discount_params = {
+                    'brand_id': data['brand_id'],
+                    'service_item_id': data['service_item_id'],
+                    'discount_perc': float(data['discount_perc']),
+                    'from_date': data['from_date'],
+                    'to_date': data['to_date'],
+                    'contract_reference': data.get('contract_reference', '')
+                }
+                
+                discount_result = db.session.execute(discount_query, discount_params)
+                discount_id = discount_result.fetchone()[0]
+            
+            db.session.commit()
+            
+            response_data = {
+                'isSuccess': True,
+                'message': 'Contract activated successfully',
+                'data': {'contract_id': contract_id}
+            }
+            
+            if discount_id:
+                response_data['data']['discount_id'] = discount_id
+                response_data['message'] += ' with discount applied'
+            
+            return jsonify(response_data)
+            
+        except Exception as inner_e:
+            db.session.rollback()
+            raise inner_e  # Re-raise to be caught by outer exception handler
         
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'message': str(e)}), 500
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
 
 @contracts_bp.route('/brand-contracts/<int:contract_id>/deactivate', methods=['PUT'])
 @jwt_required()
 def deactivate_brand_contract(contract_id):
     """Deactivate an existing brand contract"""
     try:
-        # Update contract to inactive
+        # Update contract to end today (deactivate by setting to_date)
         update_query = text("""
             UPDATE inventory.brand_contracts 
-            SET is_active = false, updated_at = CURRENT_TIMESTAMP
-            WHERE contract_id = :contract_id AND is_active = true
+            SET to_date = CURRENT_DATE - INTERVAL '1 day', updated_at = CURRENT_TIMESTAMP
+            WHERE contract_id = :contract_id 
+              AND (to_date IS NULL OR to_date >= CURRENT_DATE)
             RETURNING brand_id, service_item_id
         """)
         
@@ -578,15 +655,150 @@ def deactivate_brand_contract(contract_id):
         updated_row = result.fetchone()
         
         if not updated_row:
-            return jsonify({'success': False, 'message': 'Active contract not found'}), 404
+            return jsonify({'isSuccess': False, 'message': 'Active contract not found'}), 404
         
         db.session.commit()
         
         return jsonify({
-            'success': True,
+            'isSuccess': True,
             'message': 'Contract deactivated successfully'
         })
         
     except Exception as e:
         db.session.rollback()
-        return jsonify({'success': False, 'message': str(e)}), 500
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/activate-contract', methods=['POST'])
+@jwt_required()
+def activate_contract():
+    """Activate a new contract with dual table inserts"""
+    data = request.get_json()
+    
+    # DEBUG: Log incoming payload
+    print("=== ACTIVATE CONTRACT DEBUG ===")
+    print(f"Received payload: {data}")
+    print(f"Payload type: {type(data)}")
+    if data:
+        print(f"Payload keys: {list(data.keys())}")
+        for key, value in data.items():
+            print(f"  {key}: {value} (type: {type(value)})")
+    print("==============================")
+    
+    # Validate required fields
+    required_fields = ['brand_id', 'service_item_id', 'from_date', 'to_date', 
+                      'committed_rate', 'committed_qty']
+    
+    for field in required_fields:
+        if field not in data or data[field] is None:
+            return jsonify({'success': False, 'message': f'Missing required field: {field}'}), 400
+    
+    # Validate dates
+    try:
+        from_date = datetime.strptime(data['from_date'], '%Y-%m-%d').date()
+        to_date = datetime.strptime(data['to_date'], '%Y-%m-%d').date()
+        
+        if from_date >= to_date:
+            return jsonify({'success': False, 'message': 'Contract end date must be after start date'}), 400
+            
+    except ValueError as e:
+        return jsonify({'success': False, 'message': f'Invalid date format: {str(e)}'}), 400
+    
+    try:
+        # Check for existing valid contract (only check end date)
+        existing_check = text("""
+            SELECT contract_id FROM inventory.brand_contracts 
+            WHERE brand_id = :brand_id AND service_item_id = :service_item_id 
+              AND (to_date IS NULL OR to_date >= CURRENT_DATE)
+        """)
+        
+        result = db.session.execute(existing_check, {
+            'brand_id': data['brand_id'],
+            'service_item_id': data['service_item_id']
+        })
+        
+        if result.fetchone():
+            return jsonify({
+                'success': False, 
+                'message': 'An active contract already exists for this brand and service'
+            }), 400
+        
+        # Insert new contract record
+        contract_query = text("""
+            INSERT INTO inventory.brand_contracts 
+            (brand_id, service_item_id, from_date, to_date, committed_rate, 
+             committed_qty, contract_reference, is_active, created_at)
+            VALUES (:brand_id, :service_item_id, :from_date, :to_date, :committed_rate, 
+                    :committed_qty, :contract_reference, true, NOW())
+            RETURNING contract_id
+        """)
+        
+        contract_result = db.session.execute(contract_query, {
+            'brand_id': data['brand_id'],
+            'service_item_id': data['service_item_id'],
+            'from_date': from_date,
+            'to_date': to_date,
+            'committed_rate': data['committed_rate'],
+            'committed_qty': data['committed_qty'],
+            'contract_reference': data.get('contract_reference', '')
+        })
+        
+        contract_id = contract_result.fetchone()[0]
+        
+        # Insert discount record if discount percentage is provided
+        if data.get('discount_perc') and float(data['discount_perc']) > 0:
+            effective_price = float(data['committed_rate']) * (1 - float(data['discount_perc']) / 100)
+            
+            # Check if discount record already exists
+            existing_discount_check = text("""
+                SELECT brand_price_list_id FROM inventory.brandpricelist 
+                WHERE brand_id = :brand_id AND service_item_id = :service_item_id 
+                AND from_date = :from_date AND to_date = :to_date
+            """)
+            
+            discount_exists = db.session.execute(existing_discount_check, {
+                'brand_id': data['brand_id'],
+                'service_item_id': data['service_item_id'],
+                'from_date': from_date,
+                'to_date': to_date
+            }).fetchone()
+            
+            if not discount_exists:
+                # Get next brand_price_list_id since table doesn't have auto-increment
+                max_id_query = text("SELECT COALESCE(MAX(brand_price_list_id), 0) + 1 FROM inventory.brandpricelist")
+                next_id_result = db.session.execute(max_id_query)
+                next_id = next_id_result.fetchone()[0]
+                
+                # Insert discount using existing brandpricelist columns
+                discount_query = text("""
+                    INSERT INTO inventory.brandpricelist 
+                    (brand_price_list_id, brand_id, service_item_id, discount_perc, from_date, to_date, is_active, approval_status, contract_reference)
+                    VALUES (:brand_price_list_id, :brand_id, :service_item_id, :discount_perc, :from_date, :to_date, true, 'active', :contract_reference)
+                """)
+
+                db.session.execute(discount_query, {
+                    'brand_price_list_id': next_id,
+                    'brand_id': data['brand_id'],
+                    'service_item_id': data['service_item_id'],
+                    'discount_perc': float(data['discount_perc']),
+                    'from_date': from_date,
+                    'to_date': to_date,
+                    'contract_reference': data.get('contract_reference', '')
+                })
+
+                discount_id = next_id
+        
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Contract activated successfully',
+            'data': {'contract_id': contract_id}
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        print(f"❌ ACTIVATE CONTRACT ERROR: {str(e)}")
+        print(f"❌ Exception type: {type(e).__name__}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
