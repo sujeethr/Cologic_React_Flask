@@ -57,11 +57,14 @@ def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, 
               AND from_date < :from_date
         """)
         
+        # Calculate previous day to avoid overlap
+        previous_day = from_date - datetime.timedelta(days=1) if isinstance(from_date, datetime.date) else datetime.strptime(from_date, '%Y-%m-%d').date() - datetime.timedelta(days=1)
+        
         db_session.execute(close_existing_query, {
             'brand_id': brand_id,
             'service_item_id': service_item_id, 
             'from_date': from_date,
-            'new_to_date': from_date  # Close existing record at start of new period
+            'new_to_date': previous_day  # Close existing record one day before new period starts
         })
         
         # STEP 2: Get next ID
@@ -199,6 +202,12 @@ def get_brand_prices():
             bp.contract_reference as discount_reference,
             cp.rate as city_rate,
             
+            -- Future Discount Information
+            COALESCE(bp_future.discount_perc, 0) as future_discount_perc,
+            bp_future.from_date as future_discount_from,
+            bp_future.to_date as future_discount_to,
+            bp_future.contract_reference as future_discount_reference,
+            
             -- Contract Information (for qty_agmt_reqd items)
             bc.committed_qty,
             bc.committed_rate,
@@ -236,6 +245,15 @@ def get_brand_prices():
             AND bp.from_date <= CURRENT_DATE
             AND (bp.to_date IS NULL OR bp.to_date >= CURRENT_DATE)
         )
+        LEFT JOIN LATERAL (
+            SELECT bp_fut.*
+            FROM inventory.brandpricelist bp_fut
+            WHERE bp_fut.service_item_id = cp.service_item_id
+              AND bp_fut.brand_id = b.brand_id
+              AND bp_fut.from_date > CURRENT_DATE
+            ORDER BY bp_fut.from_date ASC
+            LIMIT 1
+        ) bp_future ON true
         LEFT JOIN LATERAL (
             SELECT bc.*
             FROM inventory.brand_contracts bc
@@ -300,6 +318,12 @@ def get_brand_prices():
                 'to_date': row.discount_to.isoformat() if row.discount_to else None,
                 'approval_status': row.discount_status,
                 'discount_reference': row.discount_reference,
+                
+                # Future Discount fields
+                'future_discount_perc': float(row.future_discount_perc) if row.future_discount_perc else 0.0,
+                'future_from_date': row.future_discount_from.isoformat() if row.future_discount_from else None,
+                'future_to_date': row.future_discount_to.isoformat() if row.future_discount_to else None,
+                'future_discount_reference': row.future_discount_reference,
                 
                 # Location fields
                 'city_name': row.city_name,

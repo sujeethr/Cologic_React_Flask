@@ -41,6 +41,12 @@ export interface BrandPrice {
   approval_status: string;
   discount_reference?: string | null;
   
+  // Future Discount fields
+  future_discount_perc: number;
+  future_from_date: string | null;
+  future_to_date: string | null;
+  future_discount_reference?: string | null;
+  
   // Location fields
   city_name: string;
   city_id: number;

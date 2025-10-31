@@ -237,6 +237,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                 <TableCell align="center">Discount %</TableCell>
                 <TableCell align="right">City Rate</TableCell>
                 <TableCell align="right">Effective Price</TableCell>
+                <TableCell align="right">Scheduled Rate</TableCell>
                 {hasAgreementRequiredItems && <TableCell align="center">Valid From</TableCell>}
                 {hasAgreementRequiredItems && <TableCell align="center">Valid To</TableCell>}
                 <TableCell align="center">Actions</TableCell>
@@ -245,7 +246,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
             <TableBody>
               {loading ? (
                 <TableRow>
-                  <TableCell colSpan={hasAgreementRequiredItems ? 11 : 9} align="center" sx={{ py: 4 }}>
+                  <TableCell colSpan={hasAgreementRequiredItems ? 12 : 10} align="center" sx={{ py: 4 }}>
                     <CircularProgress size={32} />
                     <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                       Loading brand prices...
@@ -254,7 +255,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                 </TableRow>
               ) : brandPrices.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={hasAgreementRequiredItems ? 11 : 9} align="center" sx={{ py: 4 }}>
+                  <TableCell colSpan={hasAgreementRequiredItems ? 12 : 10} align="center" sx={{ py: 4 }}>
                     <Typography variant="body2" color="text.secondary">
                       No brand prices found
                     </Typography>
@@ -297,6 +298,18 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                     <TableCell align="right" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>{formatCurrency(price.city_rate)}</TableCell>
                     <TableCell align="right" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>
                       {price.effective_price !== null ? formatCurrency(price.effective_price) : '-'}
+                    </TableCell>
+                    <TableCell align="right" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>
+                      {price.future_discount_perc > 0 ? (
+                        <Box>
+                          <Box sx={{ fontSize: '0.75rem', color: 'primary.main', fontWeight: 600 }}>
+                            {price.future_discount_perc}% from {formatDate(price.future_from_date)}
+                          </Box>
+                          <Box sx={{ fontSize: '0.8rem' }}>
+                            {formatCurrency(price.city_rate * (1 - price.future_discount_perc / 100))}
+                          </Box>
+                        </Box>
+                      ) : '-'}
                     </TableCell>
                     {hasAgreementRequiredItems && (
                       <TableCell align="center" sx={{ py: 0.5, px: 1, fontSize: '0.8rem' }}>
