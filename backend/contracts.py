@@ -116,9 +116,9 @@ def get_brand_prices():
             bc.committed_rate,
             bc.from_date as contract_from,
             bc.to_date as contract_to,
-            bc.is_active as contract_active,
             bc.contract_reference,
             bc.approval_status as contract_approval_status,
+            bc.city_id as contract_city_id,
             
             -- Access Status (simplified - only check end date)
             CASE 
@@ -155,6 +155,7 @@ def get_brand_prices():
             FROM inventory.brand_contracts bc
             WHERE bc.service_item_id = cp.service_item_id
               AND bc.brand_id = b.brand_id
+              AND bc.city_id = cp.city_id
               AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE)
             ORDER BY 
               -- Prioritize current contracts, then future ones
@@ -210,7 +211,7 @@ def get_brand_prices():
                 'contract_from': row.contract_from.isoformat() if row.contract_from else None,
                 'contract_to': row.contract_to.isoformat() if row.contract_to else None,
                 'contract_reference': row.contract_reference,
-                'contract_active': bool(row.contract_active) if row.contract_active is not None else False,
+                'contract_city_id': row.contract_city_id,
                 
                 # Discount fields
                 'from_date': row.discount_from.isoformat() if row.discount_from else None,
@@ -539,12 +540,11 @@ def create_brand_contract():
                 'message': 'This service does not require a contract agreement'
             }), 400
         
-        # Check for existing active contract
+        # Check for existing contract
         existing_check = text("""
             SELECT contract_id FROM inventory.brand_contracts 
             WHERE brand_id = :brand_id 
-            AND service_item_id = :service_item_id 
-            AND is_active = true
+            AND service_item_id = :service_item_id
         """)
         existing_result = db.session.execute(existing_check, {
             'brand_id': data['brand_id'],
@@ -554,7 +554,7 @@ def create_brand_contract():
         if existing_result.fetchone():
             return jsonify({
                 'success': False,
-                'message': 'An active contract already exists for this brand and service'
+                'message': 'A contract already exists for this brand and service'
             }), 400
         
         # Validate required date fields for contract activation
@@ -597,9 +597,9 @@ def create_brand_contract():
                 discount_query = text("""
                     INSERT INTO inventory.brandpricelist 
                     (brand_id, service_item_id, discount_perc, from_date, to_date, 
-                     is_active, approval_status, contract_reference)
+                     approval_status, contract_reference)
                     VALUES (:brand_id, :service_item_id, :discount_perc, :from_date, 
-                            :to_date, true, 'active', :contract_reference)
+                            :to_date, 'active', :contract_reference)
                     RETURNING brand_price_list_id
                 """)
                 
@@ -719,16 +719,16 @@ def activate_contract():
         if result.fetchone():
             return jsonify({
                 'success': False, 
-                'message': 'An active contract already exists for this brand and service'
+                'message': 'A contract already exists for this brand and service'
             }), 400
         
         # Insert new contract record
         contract_query = text("""
             INSERT INTO inventory.brand_contracts 
             (brand_id, service_item_id, from_date, to_date, committed_rate, 
-             committed_qty, contract_reference, is_active, created_at)
+             committed_qty, contract_reference, created_at)
             VALUES (:brand_id, :service_item_id, :from_date, :to_date, :committed_rate, 
-                    :committed_qty, :contract_reference, true, NOW())
+                    :committed_qty, :contract_reference, NOW())
             RETURNING contract_id
         """)
         
@@ -771,8 +771,8 @@ def activate_contract():
                 # Insert discount using existing brandpricelist columns
                 discount_query = text("""
                     INSERT INTO inventory.brandpricelist 
-                    (brand_price_list_id, brand_id, service_item_id, discount_perc, from_date, to_date, is_active, approval_status, contract_reference)
-                    VALUES (:brand_price_list_id, :brand_id, :service_item_id, :discount_perc, :from_date, :to_date, true, 'active', :contract_reference)
+                    (brand_price_list_id, brand_id, service_item_id, discount_perc, from_date, to_date, approval_status, contract_reference)
+                    VALUES (:brand_price_list_id, :brand_id, :service_item_id, :discount_perc, :from_date, :to_date, 'active', :contract_reference)
                 """)
 
                 db.session.execute(discount_query, {
