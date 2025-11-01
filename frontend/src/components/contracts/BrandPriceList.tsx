@@ -21,7 +21,7 @@ import {
   FormControl,
   InputLabel
 } from '@mui/material';
-import { Edit as EditIcon, ToggleOn, ToggleOff } from '@mui/icons-material';
+import { Edit as EditIcon, ToggleOff } from '@mui/icons-material';
 import { BrandPrice } from '../../types/contracts';
 import BrandPriceModal from './BrandPriceModal';
 import ActivateContractModal from './ActivateContractModal';
@@ -61,6 +61,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
   const [selectedPrice, setSelectedPrice] = useState<BrandPrice | null>(null);
   const [submitLoading, setSubmitLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+  const [isEditMode, setIsEditMode] = useState(false);
   // Toggle to show only open items (qty_agmt_reqd === false)
   const [filterType, setFilterType] = useState<'all' | 'open' | 'contract'>('all');
 
@@ -110,33 +111,16 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
 
   const handleActivate = (price: BrandPrice) => {
     setSelectedPrice(price);
+    setIsEditMode(false); // Creating new contract
     setActivateModalOpen(true);
   };
 
-  const handleInactivate = async (price: BrandPrice) => {
-    if (!price.contract_id || price.contract_id === 0) {
-      setError('No active contract found to inactivate');
-      return;
-    }
-
-    if (!window.confirm('Are you sure you want to inactivate this contract? This will remove access to this service.')) {
-      return;
-    }
-
-    setSubmitLoading(true);
-    try {
-      await apiService.put(`/contracts/brand-contracts/${price.contract_id}/deactivate`);
-      setSuccessMessage('Contract inactivated successfully!');
-      loadBrandPrices();
-      setTimeout(() => setSuccessMessage(null), 3000);
-    } catch (error: any) {
-      console.error('Error inactivating contract:', error);
-      setError(`Error: ${error.message || 'Failed to inactivate contract'}`);
-      setTimeout(() => setError(null), 5000);
-    } finally {
-      setSubmitLoading(false);
-    }
+  const handleEditContract = (price: BrandPrice) => {
+    setSelectedPrice(price);
+    setIsEditMode(true); // Editing existing contract
+    setActivateModalOpen(true);
   };
+
 
   const handleContractActivation = async (contractData: any) => {
     setSubmitLoading(true);
@@ -355,29 +339,19 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                         {price.qty_agmt_reqd ? (
                           // Contract-required items
                           price.has_access ? (
-                            <>
-                              <Tooltip title="Edit Discount">
-                                <IconButton 
-                                  size="small" 
-                                  color="primary" 
-                                  sx={{ p: 0.5 }}
-                                  onClick={() => handleEdit(price)}
-                                >
-                                  <EditIcon sx={{ fontSize: 16 }} />
-                                </IconButton>
-                              </Tooltip>
-                              <Tooltip title="Inactivate Contract">
-                                <IconButton 
-                                  size="small" 
-                                  color="error"
-                                  sx={{ p: 0.5 }}
-                                  onClick={() => handleInactivate(price)}
-                                >
-                                  <ToggleOn sx={{ fontSize: 20, color: 'success.main' }} />
-                                </IconButton>
-                              </Tooltip>
-                            </>
+                            // Active contract - show edit button
+                            <Tooltip title="Edit Contract">
+                              <IconButton 
+                                size="small" 
+                                color="primary" 
+                                sx={{ p: 0.5 }}
+                                onClick={() => handleEditContract(price)}
+                              >
+                                <EditIcon sx={{ fontSize: 16 }} />
+                              </IconButton>
+                            </Tooltip>
                           ) : (
+                            // Inactive contract - show toggle for activation
                             <Tooltip title="Activate Contract">
                               <IconButton 
                                 size="small" 
@@ -390,7 +364,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                             </Tooltip>
                           )
                         ) : (
-                          // Open access items - only edit discount
+                          // Open access items - edit discount only (no contract data)
                           <Tooltip title="Edit Discount">
                             <IconButton 
                               size="small" 
@@ -462,6 +436,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
         onSubmit={handleContractActivation}
         loading={loading}
         successMessage={successMessage || undefined}
+        editMode={isEditMode}
       />
     </Box>
   );

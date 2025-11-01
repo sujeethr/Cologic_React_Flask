@@ -13,6 +13,7 @@ interface ActivateContractModalProps {
   onSubmit: (contractData: ContractFormData) => void;
   loading?: boolean;
   successMessage?: string;
+  editMode?: boolean;
 }
 
 interface ContractFormData {
@@ -28,10 +29,13 @@ interface ContractFormData {
   // Date coordination fields
   coordinate_discount_date?: boolean;
   new_discount_start_date?: string;
+  // Edit mode fields
+  editMode?: boolean;
+  contract_id?: number;
 }
 
 const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
-  open, serviceData, onClose, onSubmit, loading = false, successMessage
+  open, serviceData, onClose, onSubmit, loading = false, successMessage, editMode = false
 }) => {
   const [formData, setFormData] = useState<ContractFormData>({
     brand_id: 0,
@@ -69,20 +73,36 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
   // Reset form when modal opens
   React.useEffect(() => {
     if (open && serviceData) {
-      setFormData({
-        brand_id: serviceData.brand_id,
-        service_item_id: serviceData.service_item_id,
-        city_id: serviceData.city_id || 0,
-        from_date: '',
-        to_date: '',
-        committed_rate: serviceData.city_rate,
-        committed_qty: 1,
-        discount_perc: 0,
-        contract_reference: ''
-      });
+      if (editMode) {
+        // Pre-populate with existing contract data for editing
+        setFormData({
+          brand_id: serviceData.brand_id,
+          service_item_id: serviceData.service_item_id,
+          city_id: serviceData.city_id || 0,
+          from_date: serviceData.contract_from || '',
+          to_date: serviceData.contract_to || '',
+          committed_rate: serviceData.committed_rate || serviceData.city_rate,
+          committed_qty: serviceData.committed_qty || 1,
+          discount_perc: existingDiscounts.future?.discount_perc || existingDiscounts.current?.discount_perc || 0,
+          contract_reference: serviceData.contract_reference || ''
+        });
+      } else {
+        // Initialize for new contract creation
+        setFormData({
+          brand_id: serviceData.brand_id,
+          service_item_id: serviceData.service_item_id,
+          city_id: serviceData.city_id || 0,
+          from_date: '',
+          to_date: '',
+          committed_rate: serviceData.city_rate,
+          committed_qty: 1,
+          discount_perc: 0,
+          contract_reference: ''
+        });
+      }
       setErrors({});
     }
-  }, [open, serviceData]);
+  }, [open, serviceData, editMode, existingDiscounts]);
 
 
 
@@ -128,7 +148,9 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
     if (validateForm()) {
       let submissionData = {
         ...formData,
-        committed_rate: calculateEffectiveRate() // Use effective rate (after discount) as committed rate
+        committed_rate: calculateEffectiveRate(), // Use effective rate (after discount) as committed rate
+        editMode: editMode, // Add edit mode flag
+        contract_id: serviceData?.contract_id // Add contract ID for updates
       };
 
       // Smart date coordination: If contract starts before future discount, coordinate the dates
@@ -212,10 +234,10 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
     >
       <DialogTitle>
         <Typography variant="h6" component="div">
-          Activate Contract
+          {editMode ? 'Edit Contract' : 'Activate Contract'}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          Activate contract for <strong>{serviceData?.service_name}</strong> with <strong>{serviceData?.brand_name}</strong>
+          {editMode ? 'Edit' : 'Activate'} contract for <strong>{serviceData?.service_name}</strong> with <strong>{serviceData?.brand_name}</strong>
         </Typography>
       </DialogTitle>
       
@@ -399,7 +421,7 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
           variant="contained" 
           disabled={loading || !formData.from_date || !formData.to_date}
         >
-          {loading ? 'Activating...' : 'Activate Contract'}
+          {loading ? (editMode ? 'Updating...' : 'Activating...') : (editMode ? 'Update Contract' : 'Activate Contract')}
         </Button>
       </DialogActions>
     </Dialog>
