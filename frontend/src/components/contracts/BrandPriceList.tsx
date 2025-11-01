@@ -114,9 +114,10 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
     setSelectedPrice(price);
     setIsEditMode(false); // Creating new contract
     
-    // Check if this is the first city activation for this brand+service
-    const isFirstCity = await checkFirstCityActivation(price.brand_id, price.service_item_id);
-    setAllowDiscountEdit(isFirstCity);
+    // Check if there's an existing global discount - if yes, make it read-only
+    const hasExistingDiscount = (price.future_discount_perc && price.future_discount_perc > 0) || 
+                               (price.discount_perc && price.discount_perc > 0);
+    setAllowDiscountEdit(!hasExistingDiscount); // Read-only if discount exists
     
     setActivateModalOpen(true);
   };
@@ -377,9 +378,9 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                     <TableCell align="center" sx={{ py: 0.5, px: 1 }}>
                       <Box display="flex" gap={0.5} justifyContent="center">
                         {price.qty_agmt_reqd ? (
-                          // Contract-required items
-                          price.has_access ? (
-                            // Active contract - show edit button
+                          // Contract-required items - check if contract exists
+                          (price.contract_id && price.contract_id > 0) ? (
+                            // Existing contract - show edit button
                             <Tooltip title="Edit Contract">
                               <IconButton 
                                 size="small" 
@@ -391,7 +392,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
                               </IconButton>
                             </Tooltip>
                           ) : (
-                            // Inactive contract - show toggle for activation
+                            // No contract - show activate button
                             <Tooltip title="Activate Contract">
                               <IconButton 
                                 size="small" 

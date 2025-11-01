@@ -36,7 +36,9 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
     effective_price: 0,
     from_date: '',
     to_date: '',
-    contract_reference: ''
+    contract_reference: '',
+    scheduledDiscountId: null as number | null,
+    isEditingScheduled: false
   });
 
   const [brands, setBrands] = useState<DropdownOption[]>([]);
@@ -55,29 +57,82 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
     };
   };
 
+  // Load scheduled discount context and set form data accordingly
+  const loadDiscountContext = async (brandId: number, serviceId: number) => {
+    try {
+      const response = await apiService.get(`/contracts/brand-discount-context/${brandId}/${serviceId}`) as any;
+      
+      if (response.data.hasScheduledDiscount) {
+        // Pre-fill with existing scheduled discount data
+        return {
+          discount_perc: response.data.discount_perc,
+          from_date: response.data.from_date,
+          to_date: response.data.to_date,
+          contract_reference: response.data.contract_reference,
+          scheduledDiscountId: response.data.brand_price_list_id,
+          isEditingScheduled: true
+        };
+      } else {
+        // Use default dates for new discount
+        const defaultDates = getDefaultDates();
+        return {
+          discount_perc: priceData?.discount_perc || 0,
+          from_date: defaultDates.from_date,
+          to_date: defaultDates.to_date,
+          contract_reference: priceData?.discount_reference || '',
+          scheduledDiscountId: null,
+          isEditingScheduled: false
+        };
+      }
+    } catch (error) {
+      console.error('Error loading discount context:', error);
+      // Fallback to default dates
+      const defaultDates = getDefaultDates();
+      return {
+        discount_perc: priceData?.discount_perc || 0,
+        from_date: defaultDates.from_date,
+        to_date: defaultDates.to_date,
+        contract_reference: priceData?.discount_reference || '',
+        scheduledDiscountId: null,
+        isEditingScheduled: false
+      };
+    }
+  };
+
   // Reset form when modal opens/closes or data changes
   useEffect(() => {
     if (open && priceData) {
-      const defaultDates = getDefaultDates();
-      
-      const initialData = {
-        brand_id: priceData.brand_id,
-        brand_name: priceData.brand_name,
-        service_item_id: priceData.service_item_id,
-        service_item_name: priceData.service_name,
-        category: priceData.category,
-        city_rate: priceData.city_rate,
-        discount_perc: priceData.discount_perc,
-        effective_price: priceData.effective_price || 0,
-        // Always use default dates for new discount records
-        from_date: defaultDates.from_date,
-        to_date: defaultDates.to_date,
-        contract_reference: priceData.discount_reference || ''
+      const initializeForm = async () => {
+        setLoading(true);
+        
+        const discountContext = await loadDiscountContext(priceData.brand_id, priceData.service_item_id);
+        
+        // Calculate effective price based on discount and city rate
+        const calculatedEffectivePrice = priceData.city_rate * (1 - discountContext.discount_perc / 100);
+        
+        const initialData = {
+          brand_id: priceData.brand_id,
+          brand_name: priceData.brand_name,
+          service_item_id: priceData.service_item_id,
+          service_item_name: priceData.service_name,
+          category: priceData.category,
+          city_rate: priceData.city_rate,
+          discount_perc: discountContext.discount_perc,
+          effective_price: Math.round(calculatedEffectivePrice * 100) / 100,
+          from_date: discountContext.from_date,
+          to_date: discountContext.to_date,
+          contract_reference: discountContext.contract_reference,
+          scheduledDiscountId: discountContext.scheduledDiscountId,
+          isEditingScheduled: discountContext.isEditingScheduled
+        };
+        
+        setFormData(initialData);
+        setOriginalFormData(initialData);
+        setHasChanges(false);
+        setLoading(false);
       };
       
-      setFormData(initialData);
-      setOriginalFormData(initialData);
-      setHasChanges(false);
+      initializeForm();
     } else if (open) {
       const defaultDates = getDefaultDates();
       
@@ -93,7 +148,9 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
         effective_price: 0,
         from_date: defaultDates.from_date,
         to_date: defaultDates.to_date,
-        contract_reference: ''
+        contract_reference: '',
+        scheduledDiscountId: null as number | null,
+        isEditingScheduled: false
       };
       
       setFormData(newData);
@@ -163,7 +220,10 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
       discount_perc: formData.discount_perc,
       from_date: formData.from_date,
       to_date: formData.to_date || null,
-      contract_reference: formData.contract_reference
+      contract_reference: formData.contract_reference,
+      // Temporal context for backend processing
+      scheduledDiscountId: formData.scheduledDiscountId,
+      isEditingScheduled: formData.isEditingScheduled
     });
   };
 
@@ -175,7 +235,8 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth>
       <DialogTitle>
-        {mode === 'edit' ? 'Edit Brand Discount' : 'Duplicate Brand Discount'}
+        {formData.isEditingScheduled ? 'Edit Scheduled Discount' : 
+         mode === 'edit' ? 'Edit Brand Discount' : 'Duplicate Brand Discount'}
       </DialogTitle>
       
       <DialogContent>
@@ -196,6 +257,17 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
             {error}
           </Alert>
         )}
+
+        {formData.isEditingScheduled && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            📅 Editing existing scheduled discount for {formData.brand_name} - {formData.service_item_name}. 
+            Changes will update the existing future discount record.
+          </Alert>
+        )}
+
+        <Alert severity="success" sx={{ mb: 2 }}>
+          💡 Brand discounts remain active indefinitely until manually updated. All future contracts for this brand+service will inherit this discount.
+        </Alert>
 
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
           {/* First Row - Brand and Service Item */}
@@ -287,34 +359,19 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
             />
           </Box>
 
-          {/* Fourth Row - Dates and Contract Reference */}
-          <Box sx={{ display: 'flex', gap: 2 }}>
-            <TextField
-              label="From Date *"
-              type="date"
-              value={formData.from_date}
-              onChange={(e) => setFormData(prev => ({
-                ...prev,
-                from_date: e.target.value
-              }))}
-              variant="outlined"
-              InputLabelProps={{ shrink: true }}
-              sx={{ flex: 1 }}
-            />
-
-            <TextField
-              label="To Date"
-              type="date"
-              value={formData.to_date}
-              onChange={(e) => setFormData(prev => ({
-                ...prev,
-                to_date: e.target.value
-              }))}
-              variant="outlined"
-              InputLabelProps={{ shrink: true }}
-              sx={{ flex: 1 }}
-            />
-          </Box>
+          {/* Fourth Row - From Date */}
+          <TextField
+            label="From Date *"
+            type="date"
+            value={formData.from_date}
+            onChange={(e) => setFormData(prev => ({
+              ...prev,
+              from_date: e.target.value
+            }))}
+            variant="outlined"
+            InputLabelProps={{ shrink: true }}
+            helperText="Discount will be effective from this date onwards"
+          />
 
           <TextField
             fullWidth

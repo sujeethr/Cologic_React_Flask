@@ -92,7 +92,9 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
           contract_id: serviceData.contract_id
         });
       } else {
-        // Initialize for new contract creation
+        // Initialize for new contract creation - inherit existing global discount
+        const globalDiscountPerc = existingDiscounts.future?.discount_perc || existingDiscounts.current?.discount_perc || 0;
+        
         setFormData({
           brand_id: serviceData.brand_id,
           service_item_id: serviceData.service_item_id,
@@ -101,7 +103,7 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
           to_date: '',
           committed_rate: serviceData.city_rate,
           committed_qty: 1,
-          discount_perc: 0,
+          discount_perc: globalDiscountPerc, // Inherit existing global discount
           contract_reference: ''
         });
       }

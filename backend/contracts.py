@@ -4,7 +4,7 @@ from models import db
 from sqlalchemy import text
 from datetime import datetime, date, timedelta
 
-def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, to_date=None, contract_reference='', session=None):
+def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, to_date=None, contract_reference='', session=None, edit_existing=True):
     """
     Internal function to create brand discount record with temporal data management
     
@@ -47,7 +47,77 @@ def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, 
         to_date = datetime.strptime(to_date, '%Y-%m-%d').date()
     
     try:
-        # STEP 1: Close existing active record (update to_date)
+        # STEP 0: Check for existing scheduled discount (future record with to_date = 2030-03-31)
+        if edit_existing:
+            print(f"🔍 _create_brand_discount: Looking for existing scheduled discount")
+            print(f"🔍 Parameters: brand_id={brand_id}, service_item_id={service_item_id}, from_date={from_date}")
+            
+            scheduled_query = text("""
+                SELECT brand_price_list_id, from_date, to_date 
+                FROM inventory.brandpricelist 
+                WHERE brand_id = :brand_id 
+                  AND service_item_id = :service_item_id 
+                  AND to_date = '2030-03-31'
+                  AND from_date >= CURRENT_DATE
+                ORDER BY from_date ASC
+                LIMIT 1
+            """)
+            
+            scheduled_record = db_session.execute(scheduled_query, {
+                'brand_id': brand_id,
+                'service_item_id': service_item_id
+            }).fetchone()
+            
+            print(f"🔍 Found scheduled record: {scheduled_record}")
+            if scheduled_record:
+                print(f"🔍 Existing record ID: {scheduled_record.brand_price_list_id}, from_date: {scheduled_record.from_date}")
+            
+            if scheduled_record:
+                # Update existing scheduled record instead of creating new
+                update_scheduled_query = text("""
+                    UPDATE inventory.brandpricelist 
+                    SET discount_perc = :discount_perc,
+                        from_date = :from_date,
+                        contract_reference = :contract_reference,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE brand_price_list_id = :brand_price_list_id
+                """)
+                
+                db_session.execute(update_scheduled_query, {
+                    'brand_price_list_id': scheduled_record.brand_price_list_id,
+                    'discount_perc': discount_perc,
+                    'from_date': from_date,
+                    'contract_reference': contract_reference
+                })
+                
+                # Update to_date of previous record to new from_date - 1
+                from_date_obj = datetime.strptime(str(from_date), '%Y-%m-%d').date() if isinstance(from_date, str) else from_date
+                previous_to_date = from_date_obj - timedelta(days=1)
+                
+                close_previous_query = text("""
+                    UPDATE inventory.brandpricelist 
+                    SET to_date = :new_to_date
+                    WHERE brand_id = :brand_id 
+                      AND service_item_id = :service_item_id 
+                      AND from_date < :from_date
+                      AND (to_date IS NULL OR to_date >= :from_date)
+                      AND brand_price_list_id != :excluded_id
+                """)
+                
+                db_session.execute(close_previous_query, {
+                    'brand_id': brand_id,
+                    'service_item_id': service_item_id,
+                    'from_date': from_date,
+                    'new_to_date': previous_to_date,
+                    'excluded_id': scheduled_record.brand_price_list_id
+                })
+                
+                return scheduled_record.brand_price_list_id
+        
+        # STEP 1: Close existing active record (update to_date) - only if not updated above
+        from_date_obj = datetime.strptime(str(from_date), '%Y-%m-%d').date() if isinstance(from_date, str) else from_date
+        previous_to_date = from_date_obj - timedelta(days=1)
+        
         close_existing_query = text("""
             UPDATE inventory.brandpricelist 
             SET to_date = :new_to_date
@@ -61,7 +131,7 @@ def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, 
             'brand_id': brand_id,
             'service_item_id': service_item_id, 
             'from_date': from_date,
-            'new_to_date': from_date  # Close existing record at start of new period for now
+            'new_to_date': previous_to_date
         })
         
         # STEP 2: Get next ID
@@ -462,6 +532,59 @@ def check_brand_service_cities(brand_id, service_id):
     except Exception as e:
         return jsonify({'isSuccess': False, 'message': str(e)}), 500
 
+@contracts_bp.route('/brand-discount-context/<int:brand_id>/<int:service_id>', methods=['GET'])
+@jwt_required()
+def get_brand_discount_context(brand_id, service_id):
+    """Get scheduled discount context for temporal-aware editing"""
+    try:
+        query = text("""
+            SELECT 
+                brand_price_list_id,
+                discount_perc,
+                from_date,
+                to_date,
+                contract_reference,
+                created_at
+            FROM inventory.brandpricelist 
+            WHERE brand_id = :brand_id 
+            AND service_item_id = :service_id 
+            AND to_date = '2030-03-31'
+            AND from_date >= CURRENT_DATE
+            ORDER BY from_date ASC
+            LIMIT 1
+        """)
+        
+        result = db.session.execute(query, {
+            'brand_id': brand_id,
+            'service_id': service_id
+        })
+        
+        scheduled_discount = result.fetchone()
+        
+        if scheduled_discount:
+            return jsonify({
+                'isSuccess': True,
+                'data': {
+                    'hasScheduledDiscount': True,
+                    'brand_price_list_id': scheduled_discount.brand_price_list_id,
+                    'discount_perc': float(scheduled_discount.discount_perc),
+                    'from_date': scheduled_discount.from_date.strftime('%Y-%m-%d'),
+                    'to_date': scheduled_discount.to_date.strftime('%Y-%m-%d'),
+                    'contract_reference': scheduled_discount.contract_reference,
+                    'created_at': scheduled_discount.created_at.isoformat()
+                }
+            })
+        else:
+            return jsonify({
+                'isSuccess': True,
+                'data': {
+                    'hasScheduledDiscount': False
+                }
+            })
+        
+    except Exception as e:
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
 @contracts_bp.route('/city-prices', methods=['POST'])
 @jwt_required()
 def create_city_price():
@@ -617,15 +740,62 @@ def update_brand_price(price_id):
                     'message': f'Missing required field: {field}'
                 }), 400
         
-        # Use shared function to create new discount record with temporal management
-        new_discount_id = _create_brand_discount(
-            brand_id=existing_record.brand_id,
-            service_item_id=existing_record.service_item_id,
-            discount_perc=data['discount_perc'], 
-            from_date=data['from_date'],
-            to_date=data.get('to_date'),  # Defaults to 2030-03-31 if None
-            contract_reference=data.get('contract_reference', existing_record.contract_reference or '')
-        )
+        # Check if this is editing an existing scheduled discount
+        if data.get('isEditingScheduled') and data.get('scheduledDiscountId'):
+            # Direct update of existing scheduled record
+            update_scheduled_query = text("""
+                UPDATE inventory.brandpricelist 
+                SET 
+                    discount_perc = :discount_perc,
+                    from_date = :from_date,
+                    to_date = :to_date,
+                    contract_reference = :contract_reference,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE brand_price_list_id = :scheduled_id
+            """)
+            
+            db.session.execute(update_scheduled_query, {
+                'scheduled_id': data['scheduledDiscountId'],
+                'discount_perc': data['discount_perc'],
+                'from_date': data['from_date'],
+                'to_date': data.get('to_date', '2030-03-31'),
+                'contract_reference': data.get('contract_reference', existing_record.contract_reference or '')
+            })
+            
+            # Update to_date of previous records
+            from_date_obj = datetime.strptime(data['from_date'], '%Y-%m-%d').date()
+            previous_to_date = from_date_obj - timedelta(days=1)
+            
+            close_previous_query = text("""
+                UPDATE inventory.brandpricelist 
+                SET to_date = :new_to_date
+                WHERE brand_id = :brand_id 
+                  AND service_item_id = :service_item_id 
+                  AND from_date < :from_date
+                  AND (to_date IS NULL OR to_date >= :from_date)
+                  AND brand_price_list_id != :excluded_id
+            """)
+            
+            db.session.execute(close_previous_query, {
+                'brand_id': existing_record.brand_id,
+                'service_item_id': existing_record.service_item_id,
+                'from_date': data['from_date'],
+                'new_to_date': previous_to_date,
+                'excluded_id': data['scheduledDiscountId']
+            })
+            
+            new_discount_id = data['scheduledDiscountId']
+        else:
+            # Use shared function to create new discount record with temporal management
+            new_discount_id = _create_brand_discount(
+                brand_id=existing_record.brand_id,
+                service_item_id=existing_record.service_item_id,
+                discount_perc=data['discount_perc'], 
+                from_date=data['from_date'],
+                to_date=data.get('to_date'),  # Defaults to 2030-03-31 if None
+                contract_reference=data.get('contract_reference', existing_record.contract_reference or ''),
+                edit_existing=True  # Enable scheduled discount detection
+            )
         
         db.session.commit()
         
@@ -837,6 +1007,31 @@ def activate_contract():
                 'isSuccess': False, 
                 'message': 'A contract already exists for this brand and service in this city'
             }), 400
+            
+        # Check for existing global discount and coordinate dates if needed
+        global_discount_check = text("""
+            SELECT brand_price_list_id, discount_perc, from_date, to_date
+            FROM inventory.brandpricelist 
+            WHERE brand_id = :brand_id 
+              AND service_item_id = :service_item_id
+              AND to_date = '2030-03-31'
+            ORDER BY from_date ASC
+            LIMIT 1
+        """)
+        
+        global_result = db.session.execute(global_discount_check, {
+            'brand_id': data['brand_id'],
+            'service_item_id': data['service_item_id']
+        })
+        
+        existing_global_discount = global_result.fetchone()
+        
+        # If new contract starts before existing discount, coordinate the dates
+        should_coordinate_dates = False
+        if existing_global_discount and existing_global_discount.from_date > from_date:
+            print(f"🔄 New contract starts {from_date}, but existing discount starts {existing_global_discount.from_date}")
+            print(f"🔄 Will coordinate brandpricelist dates to align with new contract")
+            should_coordinate_dates = True
         
         # Insert new contract record
         contract_query = text("""
@@ -861,9 +1056,21 @@ def activate_contract():
         
         contract_id = contract_result.fetchone()[0]
         
-        # Handle discount logic: either new discount or coordinate existing discount dates
-        if data.get('coordinate_discount_date'):
-            # Coordinate existing discount dates when contract starts before future discount
+        # Handle discount logic for new contract activation
+        if should_coordinate_dates and existing_global_discount:
+            # Use temporal awareness to update existing discount from_date
+            print(f"🔄 Coordinating existing global discount with new contract dates")
+            _create_brand_discount(
+                brand_id=data['brand_id'],
+                service_item_id=data['service_item_id'],
+                discount_perc=existing_global_discount.discount_perc,
+                from_date=from_date,  # Align discount with new contract start date
+                contract_reference=f"Coordinated with Contract - Contract ID will be {contract_id}",
+                session=db.session,
+                edit_existing=True  # Use temporal awareness to update existing record
+            )
+        elif data.get('coordinate_discount_date'):
+            # Legacy coordination logic for explicit coordination requests
             print(f"🔄 Coordinating discount dates for brand_id={data['brand_id']}, service_item_id={data['service_item_id']}")
             print(f"📅 New discount start date: {data.get('new_discount_start_date')}")
             
@@ -883,39 +1090,18 @@ def activate_contract():
                 'service_item_id': data['service_item_id'],
                 'new_from_date': data.get('new_discount_start_date', from_date)
             })
-            
-            # Also update the current record's to_date to be one day before the new start date
-            if data.get('new_discount_start_date'):
-                new_start_date = datetime.strptime(data['new_discount_start_date'], '%Y-%m-%d').date()
-                previous_day = new_start_date - timedelta(days=1)
-                
-                update_current_query = text("""
-                    UPDATE inventory.brandpricelist 
-                    SET to_date = :new_to_date
-                    WHERE brand_id = :brand_id 
-                      AND service_item_id = :service_item_id 
-                      AND from_date <= CURRENT_DATE
-                      AND (to_date IS NULL OR to_date >= CURRENT_DATE)
-                """)
-                
-                db.session.execute(update_current_query, {
-                    'brand_id': data['brand_id'],
-                    'service_item_id': data['service_item_id'],
-                    'new_to_date': previous_day
-                })
-                
-            print("✅ Discount dates coordinated successfully")
         elif data.get('discount_perc') and float(data['discount_perc']) > 0:
-            # Create new discount record if discount percentage is provided
-            # Use contract start date but system end date (2030-03-31) so future contracts inherit
-            discount_id = _create_brand_discount(
+            # Create new discount record if discount percentage is provided and no existing discount
+            print(f"🆕 Creating new discount record: {data['discount_perc']}%")
+            _create_brand_discount(
                 brand_id=data['brand_id'],
                 service_item_id=data['service_item_id'], 
                 discount_perc=data['discount_perc'],
                 from_date=from_date,
                 to_date=None,  # Will default to 2030-03-31 in _create_brand_discount
                 contract_reference=data.get('contract_reference', ''),
-                session=db.session  # Share transaction
+                session=db.session,
+                edit_existing=False  # Create new since no existing discount found
             )
         
         db.session.commit()
@@ -1014,15 +1200,31 @@ def update_brand_contract(contract_id):
             'to_date': data['to_date']
         })
         
-        # If discount percentage is provided and different, update brandpricelist
-        if 'discount_perc' in data and data['discount_perc'] != contract.discount_perc:
+        # Check if we need to update brandpricelist (either discount change or date change)
+        print(f"🔍 Discount comparison: data_discount={data.get('discount_perc')}, contract_discount={contract.discount_perc}")
+        print(f"🔍 Types: data={type(data.get('discount_perc'))}, contract={type(contract.discount_perc)}")
+        
+        discount_changed = 'discount_perc' in data and data['discount_perc'] != contract.discount_perc
+        has_existing_discount = contract.discount_perc is not None and contract.discount_perc > 0
+        
+        if discount_changed or (has_existing_discount and 'discount_perc' in data):
+            print(f"🔍 Updating brandpricelist: discount_changed={discount_changed}, has_existing_discount={has_existing_discount}")
+            if discount_changed:
+                print(f"🔍 Discount change detected: {contract.discount_perc} -> {data['discount_perc']}")
+            else:
+                print(f"🔍 Contract date change - aligning existing discount dates")
+            
+            # Use existing discount percentage if not changing, otherwise use new percentage
+            effective_discount = data.get('discount_perc', contract.discount_perc)
+            
             _create_brand_discount(
                 brand_id=contract.brand_id,
                 service_item_id=contract.service_item_id,
-                discount_perc=data['discount_perc'],
+                discount_perc=effective_discount,
                 from_date=data['from_date'],
                 contract_reference=f"Contract Update - Contract ID: {contract_id}",
-                session=db.session
+                session=db.session,
+                edit_existing=True  # Use temporal awareness to update existing scheduled discounts
             )
         
         db.session.commit()
