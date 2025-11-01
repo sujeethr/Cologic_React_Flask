@@ -62,6 +62,7 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
   const [submitLoading, setSubmitLoading] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isEditMode, setIsEditMode] = useState(false);
+  const [allowDiscountEdit, setAllowDiscountEdit] = useState(true);
   // Toggle to show only open items (qty_agmt_reqd === false)
   const [filterType, setFilterType] = useState<'all' | 'open' | 'contract'>('all');
 
@@ -109,30 +110,56 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
     setModalOpen(true);
   };
 
-  const handleActivate = (price: BrandPrice) => {
+  const handleActivate = async (price: BrandPrice) => {
     setSelectedPrice(price);
     setIsEditMode(false); // Creating new contract
+    
+    // Check if this is the first city activation for this brand+service
+    const isFirstCity = await checkFirstCityActivation(price.brand_id, price.service_item_id);
+    setAllowDiscountEdit(isFirstCity);
+    
     setActivateModalOpen(true);
   };
 
   const handleEditContract = (price: BrandPrice) => {
     setSelectedPrice(price);
     setIsEditMode(true); // Editing existing contract
+    setAllowDiscountEdit(true); // Always allow discount edit in edit mode
     setActivateModalOpen(true);
+  };
+
+  const checkFirstCityActivation = async (brandId: number, serviceId: number): Promise<boolean> => {
+    try {
+      const response = await apiService.get(`/contracts/check-brand-service-cities/${brandId}/${serviceId}`) as any;
+      return response.data.isFirstCity;
+    } catch (error) {
+      console.error('Error checking first city activation:', error);
+      return true; // Default to allowing discount edit on error
+    }
   };
 
 
   const handleContractActivation = async (contractData: any) => {
     setSubmitLoading(true);
     try {
-      const response = await apiService.post('/contracts/activate-contract', contractData);
-      setSuccessMessage('Contract activated successfully!');
+      let response;
+      if (isEditMode && contractData.contract_id) {
+        // Update existing contract
+        response = await apiService.put(`/contracts/brand-contracts/${contractData.contract_id}`, contractData);
+        setSuccessMessage('Contract updated successfully!');
+      } else {
+        // Create new contract
+        response = await apiService.post('/contracts/activate-contract', contractData);
+        setSuccessMessage('Contract activated successfully!');
+      }
+      
       setActivateModalOpen(false);
       loadBrandPrices();
       setTimeout(() => setSuccessMessage(null), 3000);
     } catch (error: any) {
-      console.error('Error activating contract:', error);
-      setError(`Error: ${error.message || 'Failed to activate contract'}`);
+      console.error('Error with contract operation:', error);
+      const operation = isEditMode ? 'update' : 'activate';
+      setError(`Error: ${error.message || `Failed to ${operation} contract`}`);
       setTimeout(() => setError(null), 5000);
     } finally {
       setSubmitLoading(false);
@@ -163,6 +190,19 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
       setSuccessMessage(`Error: ${error.message || 'Failed to save brand discount'}`);
     } finally {
       setSubmitLoading(false);
+    }
+  };
+
+  const handleContractDelete = async (contractId: number) => {
+    try {
+      await apiService.delete(`/contracts/brand-contracts/${contractId}`);
+      setSuccessMessage('Contract deleted successfully!');
+      loadBrandPrices();
+      setTimeout(() => setSuccessMessage(null), 3000);
+    } catch (error: any) {
+      console.error('Error deleting contract:', error);
+      setError(`Error: ${error.message || 'Failed to delete contract'}`);
+      setTimeout(() => setError(null), 5000);
     }
   };
 
@@ -437,6 +477,8 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
         loading={loading}
         successMessage={successMessage || undefined}
         editMode={isEditMode}
+        allowDiscountEdit={allowDiscountEdit}
+        onDelete={handleContractDelete}
       />
     </Box>
   );

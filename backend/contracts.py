@@ -411,6 +411,57 @@ def get_service_categories():
     except Exception as e:
         return jsonify({'isSuccess': False, 'message': str(e)}), 500
 
+@contracts_bp.route('/check-brand-service-cities/<int:brand_id>/<int:service_id>', methods=['GET'])
+@jwt_required()
+def check_brand_service_cities(brand_id, service_id):
+    """Check if this is the first city activation for a brand+service combination"""
+    try:
+        query = text("""
+            SELECT 
+                c.city_name,
+                bc.contract_id,
+                bc.is_active
+            FROM inventory.brand_contracts bc
+            JOIN inventory.cities c ON bc.city_id = c.city_id
+            WHERE bc.brand_id = :brand_id 
+            AND bc.service_item_id = :service_id
+            ORDER BY bc.created_at
+        """)
+        
+        result = db.session.execute(query, {
+            'brand_id': brand_id,
+            'service_id': service_id
+        })
+        
+        existing_cities = []
+        active_contracts = 0
+        
+        for row in result:
+            existing_cities.append({
+                'city_name': row.city_name,
+                'contract_id': row.contract_id,
+                'is_active': row.is_active
+            })
+            if row.is_active:
+                active_contracts += 1
+        
+        is_first_city = len(existing_cities) == 0
+        has_active_contracts = active_contracts > 0
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': {
+                'isFirstCity': is_first_city,
+                'hasActiveContracts': has_active_contracts,
+                'existingCities': existing_cities,
+                'totalCities': len(existing_cities),
+                'activeCities': active_contracts
+            }
+        })
+        
+    except Exception as e:
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
 @contracts_bp.route('/city-prices', methods=['POST'])
 @jwt_required()
 def create_city_price():
@@ -856,12 +907,13 @@ def activate_contract():
             print("✅ Discount dates coordinated successfully")
         elif data.get('discount_perc') and float(data['discount_perc']) > 0:
             # Create new discount record if discount percentage is provided
+            # Use contract start date but system end date (2030-03-31) so future contracts inherit
             discount_id = _create_brand_discount(
                 brand_id=data['brand_id'],
                 service_item_id=data['service_item_id'], 
                 discount_perc=data['discount_perc'],
                 from_date=from_date,
-                to_date=to_date,  # Use contract dates
+                to_date=None,  # Will default to 2030-03-31 in _create_brand_discount
                 contract_reference=data.get('contract_reference', ''),
                 session=db.session  # Share transaction
             )
@@ -871,6 +923,113 @@ def activate_contract():
         return jsonify({
             'isSuccess': True,
             'message': 'Contract activated successfully',
+            'data': {'contract_id': contract_id}
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/brand-contracts/<int:contract_id>', methods=['DELETE'])
+@jwt_required()
+def delete_brand_contract(contract_id):
+    """Delete a specific brand contract while preserving audit trail in brandpricelist"""
+    try:
+        # First verify the contract exists
+        contract_query = text("""
+            SELECT bc.*, c.city_name, b.brand_name, si.service_item_name
+            FROM inventory.brand_contracts bc
+            JOIN inventory.cities c ON bc.city_id = c.city_id
+            JOIN inventory.brands b ON bc.brand_id = b.brand_id
+            JOIN inventory.serviceitems si ON bc.service_item_id = si.service_item_id
+            WHERE bc.contract_id = :contract_id
+        """)
+        
+        result = db.session.execute(contract_query, {'contract_id': contract_id})
+        contract = result.fetchone()
+        
+        if not contract:
+            return jsonify({'isSuccess': False, 'message': 'Contract not found'}), 404
+        
+        # Delete the contract (brandpricelist entries remain for audit trail)
+        delete_query = text("""
+            DELETE FROM inventory.brand_contracts 
+            WHERE contract_id = :contract_id
+        """)
+        
+        db.session.execute(delete_query, {'contract_id': contract_id})
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': f'Contract for {contract.brand_name} - {contract.service_item_name} in {contract.city_name} deleted successfully'
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/brand-contracts/<int:contract_id>', methods=['PUT'])
+@jwt_required()
+def update_brand_contract(contract_id):
+    """Update an existing brand contract with new rates, dates, and optionally discount percentage"""
+    try:
+        data = request.get_json()
+        print(f"🔍 Received data for contract {contract_id}: {data}")
+        print(f"🔍 Data keys: {list(data.keys()) if data else 'None'}")
+        
+        # Get current contract details
+        contract_query = text("""
+            SELECT bc.*, bpl.discount_perc, bpl.brand_price_list_id
+            FROM inventory.brand_contracts bc
+            LEFT JOIN inventory.brandpricelist bpl ON bc.brand_id = bpl.brand_id 
+                AND bc.service_item_id = bpl.service_item_id 
+                AND bpl.to_date = '2030-03-31'
+            WHERE bc.contract_id = :contract_id
+        """)
+        
+        result = db.session.execute(contract_query, {'contract_id': contract_id})
+        contract = result.fetchone()
+        
+        if not contract:
+            return jsonify({'isSuccess': False, 'message': 'Contract not found'}), 404
+        
+        # Update contract table
+        update_contract_query = text("""
+            UPDATE inventory.brand_contracts 
+            SET 
+                committed_rate = :committed_rate,
+                committed_qty = :committed_qty,
+                from_date = :from_date,
+                to_date = :to_date,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE contract_id = :contract_id
+        """)
+        
+        db.session.execute(update_contract_query, {
+            'contract_id': contract_id,
+            'committed_rate': data['committed_rate'],
+            'committed_qty': data['committed_qty'],
+            'from_date': data['from_date'],
+            'to_date': data['to_date']
+        })
+        
+        # If discount percentage is provided and different, update brandpricelist
+        if 'discount_perc' in data and data['discount_perc'] != contract.discount_perc:
+            _create_brand_discount(
+                brand_id=contract.brand_id,
+                service_item_id=contract.service_item_id,
+                discount_perc=data['discount_perc'],
+                from_date=data['from_date'],
+                contract_reference=f"Contract Update - Contract ID: {contract_id}",
+                session=db.session
+            )
+        
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Contract updated successfully',
             'data': {'contract_id': contract_id}
         })
         

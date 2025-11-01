@@ -14,6 +14,8 @@ interface ActivateContractModalProps {
   loading?: boolean;
   successMessage?: string;
   editMode?: boolean;
+  allowDiscountEdit?: boolean;
+  onDelete?: (contractId: number) => void;
 }
 
 interface ContractFormData {
@@ -35,7 +37,7 @@ interface ContractFormData {
 }
 
 const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
-  open, serviceData, onClose, onSubmit, loading = false, successMessage, editMode = false
+  open, serviceData, onClose, onSubmit, loading = false, successMessage, editMode = false, allowDiscountEdit = true, onDelete
 }) => {
   const [formData, setFormData] = useState<ContractFormData>({
     brand_id: 0,
@@ -50,6 +52,7 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
   });
 
   const [errors, setErrors] = useState<{[key: string]: string}>({});
+  const [deleteLoading, setDeleteLoading] = useState(false);
   
   // Use existing discount data from serviceData (no separate API call needed)
   const existingDiscounts = React.useMemo(() => {
@@ -84,7 +87,9 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
           committed_rate: serviceData.committed_rate || serviceData.city_rate,
           committed_qty: serviceData.committed_qty || 1,
           discount_perc: existingDiscounts.future?.discount_perc || existingDiscounts.current?.discount_perc || 0,
-          contract_reference: serviceData.contract_reference || ''
+          contract_reference: serviceData.contract_reference || '',
+          editMode: true,
+          contract_id: serviceData.contract_id
         });
       } else {
         // Initialize for new contract creation
@@ -148,7 +153,8 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
     if (validateForm()) {
       let submissionData = {
         ...formData,
-        committed_rate: calculateEffectiveRate(), // Use effective rate (after discount) as committed rate
+        // Calculate committed_rate as effective rate (city_rate - discount)
+        committed_rate: calculateEffectiveRate(),
         editMode: editMode, // Add edit mode flag
         contract_id: serviceData?.contract_id // Add contract ID for updates
       };
@@ -196,29 +202,65 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
     onClose();
   };
 
+  const handleDelete = async () => {
+    console.log('Delete handler called:', { 
+      editMode, 
+      contract_id: formData.contract_id, 
+      onDelete: !!onDelete,
+      serviceData: serviceData ? { contract_id: serviceData.contract_id, brand_name: serviceData.brand_name } : null
+    });
+    
+    if (!editMode || !formData.contract_id || !onDelete) {
+      console.log('Delete handler early return:', { editMode, contract_id: formData.contract_id, hasOnDelete: !!onDelete });
+      return;
+    }
+
+    const confirmMessage = `Are you sure you want to delete this contract? This will remove access to ${serviceData?.service_name} in ${serviceData?.city_name} for ${serviceData?.brand_name}.`;
+    
+    if (!window.confirm(confirmMessage)) {
+      return;
+    }
+
+    setDeleteLoading(true);
+    try {
+      await onDelete(formData.contract_id);
+      handleClose(); // Close modal after successful deletion
+    } catch (error) {
+      console.error('Delete failed:', error);
+      // Error handling is managed by parent component
+    } finally {
+      setDeleteLoading(false);
+    }
+  };
+
   const calculateEffectiveRate = () => {
-    // Use existing discount if available, otherwise use form discount
     let discount = 0;
     
-    if (existingDiscounts.future) {
-      // Future discount exists - always use it since contract will inherit this structure
+    if (allowDiscountEdit) {
+      // When discount editing is allowed, always use the form discount value
+      discount = formData.discount_perc || 0;
+    } else if (existingDiscounts.future) {
+      // Future discount exists - use it since contract will inherit this structure
       discount = existingDiscounts.future.discount_perc;
     } else if (existingDiscounts.current) {
       // Only current discount exists
       discount = existingDiscounts.current.discount_perc;
     } else {
-      // No existing discounts - use form discount
-      discount = formData.discount_perc || 0;
+      // No existing discounts
+      discount = 0;
     }
     
-    const effectiveRate = formData.committed_rate * (1 - discount / 100);
+    const baseRate = serviceData?.city_rate || 0;
+    const effectiveRate = baseRate * (1 - discount / 100);
     
     console.log('💰 Rate calculation:', {
-      cityRate: formData.committed_rate,
+      baseRate,
+      committedRate: formData.committed_rate,
       discount,
-      calculation: `${formData.committed_rate} * (1 - ${discount}/100)`,
+      allowDiscountEdit,
+      calculation: `${baseRate} * (1 - ${discount}/100)`,
       effectiveRate,
-      existingDiscounts
+      formDiscountPerc: formData.discount_perc
     });
     
     return effectiveRate;
@@ -290,7 +332,7 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
             <Box sx={{ display: 'flex', gap: 2, mt: 1 }}>
               <TextField
                 label="City Rate (₹)"
-                value={`₹${formData.committed_rate.toLocaleString()}`}
+                value={`₹${(serviceData?.city_rate || 0).toLocaleString()}`}
                 disabled
                 fullWidth
                 helperText="Base city rate (read-only)"
@@ -317,17 +359,7 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
               Discount Information
             </Typography>
             
-            {(() => {
-              console.log('🎨 Rendering discount UI:', { 
-                existingDiscounts, 
-                hasExisting: !!(existingDiscounts.current || existingDiscounts.future),
-                serviceData: serviceData ? {
-                  discount_perc: serviceData.discount_perc,
-                  future_discount_perc: serviceData.future_discount_perc
-                } : null
-              });
-              return (existingDiscounts.current || existingDiscounts.future);
-            })() ? (
+            {(existingDiscounts.current || existingDiscounts.future) && !allowDiscountEdit ? (
               // Show existing discounts as read-only
               <Box>
                 <Alert severity="info" sx={{ mb: 2 }}>
@@ -364,27 +396,44 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
                   helperText="Rate includes existing discount structure"
                 />
               </Box>
-            ) : (
-              // Allow new discount creation when no existing discounts
-              <Box sx={{ display: 'flex', gap: 2, mt: 1 }}>
-                <TextField
-                  label="Discount Percentage (%)"
-                  type="number"
-                  value={formData.discount_perc}
-                  onChange={(e) => handleFieldChange('discount_perc', parseFloat(e.target.value) || 0)}
-                  error={!!errors.discount_perc}
-                  helperText={errors.discount_perc || 'Additional discount on committed rate (optional)'}
-                  fullWidth
-                  inputProps={{ min: 0, max: 100, step: 0.1 }}
-                />
-                <TextField
-                  label="Effective Rate (₹)"
-                  value={`₹${calculateEffectiveRate().toLocaleString()}`}
-                  fullWidth
-                  disabled
-                  helperText="Final rate after discount"
-                />
+            ) : allowDiscountEdit ? (
+              // Allow discount editing (in edit mode or first city activation)
+              <Box>
+                {(existingDiscounts.current || existingDiscounts.future) && (
+                  <Alert severity="warning" sx={{ mb: 2 }}>
+                    Editing discount will create a new discount record from the contract start date.
+                  </Alert>
+                )}
+                
+                <Box sx={{ display: 'flex', gap: 2, mt: 1 }}>
+                  <TextField
+                    label="Discount Percentage (%)"
+                    type="number"
+                    value={formData.discount_perc}
+                    onChange={(e) => handleFieldChange('discount_perc', parseFloat(e.target.value) || 0)}
+                    error={!!errors.discount_perc}
+                    helperText={errors.discount_perc || 'Discount percentage on committed rate'}
+                    fullWidth
+                    inputProps={{ min: 0, max: 100, step: 0.1 }}
+                  />
+                  <TextField
+                    label="Effective Rate (₹)"
+                    value={`₹${calculateEffectiveRate().toLocaleString()}`}
+                    fullWidth
+                    disabled
+                    helperText="Final rate after discount"
+                  />
+                </Box>
               </Box>
+            ) : (
+              // Fallback for cases where discount editing is not allowed and no existing discounts
+              <TextField
+                label="Effective Rate (₹)"
+                value={`₹${calculateEffectiveRate().toLocaleString()}`}
+                fullWidth
+                disabled
+                helperText="No discount applicable"
+              />
             )}
           </Box>
           
@@ -412,17 +461,30 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
         </Box>
       </DialogContent>
       
-      <DialogActions sx={{ px: 3, py: 2 }}>
-        <Button onClick={handleClose} disabled={loading}>
-          Cancel
-        </Button>
-        <Button 
-          onClick={handleSubmit} 
-          variant="contained" 
-          disabled={loading || !formData.from_date || !formData.to_date}
-        >
-          {loading ? (editMode ? 'Updating...' : 'Activating...') : (editMode ? 'Update Contract' : 'Activate Contract')}
-        </Button>
+      <DialogActions sx={{ px: 3, py: 2, justifyContent: 'space-between' }}>
+        <Box>
+          {editMode && onDelete && (
+            <Button 
+              onClick={handleDelete} 
+              color="error" 
+              disabled={loading || deleteLoading}
+            >
+              {deleteLoading ? 'Deleting...' : 'Delete Contract'}
+            </Button>
+          )}
+        </Box>
+        <Box>
+          <Button onClick={handleClose} disabled={loading || deleteLoading} sx={{ mr: 1 }}>
+            Cancel
+          </Button>
+          <Button 
+            onClick={handleSubmit} 
+            variant="contained" 
+            disabled={loading || deleteLoading || !formData.from_date || !formData.to_date}
+          >
+            {loading ? (editMode ? 'Updating...' : 'Activating...') : (editMode ? 'Update Contract' : 'Activate Contract')}
+          </Button>
+        </Box>
       </DialogActions>
     </Dialog>
   );
