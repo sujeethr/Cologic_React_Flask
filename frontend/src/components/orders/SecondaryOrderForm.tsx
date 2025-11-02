@@ -40,6 +40,14 @@ interface ProductOption extends DropdownOption {
   SKUName?: string;           // Optional: Alternative display name
 }
 
+interface BatchOption extends DropdownOption {
+  BatchCode: string;          // Batch code identifier
+  MfgDate?: string;           // Manufacturing date (YYYY-MM-DD format)
+  ExpDate?: string;           // Expiry date (YYYY-MM-DD format) 
+  QuantityAvailable?: number; // Available quantity in inventory
+  WarehouseId?: number;       // Warehouse identifier
+}
+
 interface SecondaryOrderFormData {
   // Dropdown selections
   brand: DropdownOption | null;
@@ -92,7 +100,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
     warehouses: [] as DropdownOption[],
     stores: [] as DropdownOption[],
     products: [] as ProductOption[],
-    batches: [] as DropdownOption[],
+    batches: [] as BatchOption[],
   });
 
   // Loading states
@@ -126,7 +134,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
 
   // Store selected options for line item form
   const [selectedProductOption, setSelectedProductOption] = useState<ProductOption | null>(null);
-  const [selectedBatchOption, setSelectedBatchOption] = useState<DropdownOption | null>(null);
+  const [selectedBatchOption, setSelectedBatchOption] = useState<BatchOption | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -843,6 +851,17 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
               </FormControl>
             </Stack>
 
+            <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
+              <TextField
+                fullWidth
+                label="Delivery Date"
+                type="date"
+                value={formData.deliveryDate.toISOString().split('T')[0]}
+                onChange={(e) => setFormData(prev => ({ ...prev, deliveryDate: new Date(e.target.value) }))}
+                InputLabelProps={{ shrink: true }}
+              />
+            </Stack>
+
             {/* Order Line Items */}
             <Divider>
               <Typography variant="subtitle1" color="text.secondary">
@@ -854,9 +873,9 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
             <Paper sx={{ p: 2, bgcolor: 'grey.50' }}>
               <Typography variant="subtitle2" sx={{ mb: 2 }}>Add New Item</Typography>
               
-              {/* Product Selection */}
-              <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
-                <FormControl fullWidth>
+              {/* All Product Fields in Single Row */}
+              <Stack direction={{ xs: 'column', xl: 'row' }} spacing={1} sx={{ mb: 2 }}>
+                <FormControl sx={{ minWidth: 200 }}>
                   <Autocomplete
                     options={dropdownData.products}
                     getOptionLabel={(option) => option.Value}
@@ -893,11 +912,12 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                       <TextField
                         {...params}
                         label="Product *"
+                        size="small"
                         InputProps={{
                           ...params.InputProps,
                           endAdornment: (
                             <>
-                              {loading.products ? <CircularProgress color="inherit" size={20} /> : null}
+                              {loading.products ? <CircularProgress color="inherit" size={16} /> : null}
                               {params.InputProps.endAdornment}
                             </>
                           ),
@@ -907,7 +927,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                   />
                 </FormControl>
 
-                <FormControl fullWidth>
+                <FormControl sx={{ minWidth: 150 }}>
                   <Autocomplete
                     options={dropdownData.batches}
                     getOptionLabel={(option) => option.Value}
@@ -917,25 +937,37 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                       setSelectedBatchOption(newValue);
                       setCurrentLineItem(prev => ({
                         ...prev,
-                        batch_code: newValue?.Value || ''
+                        batch_code: newValue?.Value || '',
+                        manufacturing_date: newValue?.MfgDate || '',
+                        expiry_date: newValue?.ExpDate || ''
                       }));
                     }}
                     loading={loading.batches}
                     disabled={!selectedProductOption}
                     renderOption={(props, option) => (
                       <Box component="li" {...props} key={option.Key}>
-                        {option.Value}
+                        <Box>
+                          <Typography variant="body2">{option.Value}</Typography>
+                          {(option.MfgDate || option.ExpDate) && (
+                            <Typography variant="caption" color="text.secondary">
+                              {option.MfgDate && `Mfg: ${option.MfgDate}`}
+                              {option.MfgDate && option.ExpDate && ' | '}
+                              {option.ExpDate && `Exp: ${option.ExpDate}`}
+                            </Typography>
+                          )}
+                        </Box>
                       </Box>
                     )}
                     renderInput={(params) => (
                       <TextField
                         {...params}
                         label="Batch Code"
+                        size="small"
                         InputProps={{
                           ...params.InputProps,
                           endAdornment: (
                             <>
-                              {loading.batches ? <CircularProgress color="inherit" size={20} /> : null}
+                              {loading.batches ? <CircularProgress color="inherit" size={16} /> : null}
                               {params.InputProps.endAdornment}
                             </>
                           ),
@@ -944,63 +976,67 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                     )}
                   />
                 </FormControl>
-              </Stack>
 
-              {/* Line Item Details */}
-              <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
                 <TextField
-                  fullWidth
                   label="Quantity *"
                   type="number"
+                  size="small"
+                  sx={{ minWidth: 100 }}
                   value={currentLineItem.quantity}
                   onChange={(e) => setCurrentLineItem(prev => ({ ...prev, quantity: parseFloat(e.target.value) || 0 }))}
                   inputProps={{ min: 0, step: 1 }}
                 />
 
                 <TextField
-                  fullWidth
                   label="Unit Price"
                   type="number"
+                  size="small"
+                  sx={{ minWidth: 120 }}
                   value={currentLineItem.unit_price}
                   onChange={(e) => setCurrentLineItem(prev => ({ ...prev, unit_price: parseFloat(e.target.value) || 0 }))}
                   inputProps={{ min: 0, step: 0.01 }}
                 />
 
                 <TextField
-                  fullWidth
                   label="Total Amount"
                   type="number"
+                  size="small"
+                  sx={{ minWidth: 120 }}
                   value={(currentLineItem.total_amount || 0).toFixed(2)}
                   disabled
                   InputProps={{ readOnly: true }}
                 />
-              </Stack>
 
-              {/* Manufacturing and Expiry Dates */}
-              <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
                 <TextField
-                  fullWidth
                   label="Manufacturing Date"
                   type="date"
+                  size="small"
+                  sx={{ minWidth: 140 }}
                   value={currentLineItem.manufacturing_date}
-                  onChange={(e) => setCurrentLineItem(prev => ({ ...prev, manufacturing_date: e.target.value }))}
                   InputLabelProps={{ shrink: true }}
+                  InputProps={{ readOnly: true }}
+                  disabled
+                  helperText="Auto-filled from batch"
                 />
 
                 <TextField
-                  fullWidth
                   label="Expiry Date"
                   type="date"
+                  size="small"
+                  sx={{ minWidth: 140 }}
                   value={currentLineItem.expiry_date}
-                  onChange={(e) => setCurrentLineItem(prev => ({ ...prev, expiry_date: e.target.value }))}
                   InputLabelProps={{ shrink: true }}
+                  InputProps={{ readOnly: true }}
+                  disabled
+                  helperText="Auto-filled from batch"
                 />
 
                 <Button
                   variant="contained"
                   onClick={addLineItem}
                   startIcon={<AddIcon />}
-                  sx={{ minWidth: 120, height: 56 }}
+                  size="small"
+                  sx={{ minWidth: 100, height: 40 }}
                 >
                   Add Item
                 </Button>
@@ -1062,34 +1098,6 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                 </Box>
               </Paper>
             )}
-
-            {/* Order Header Details */}
-            <Divider>
-              <Typography variant="subtitle1" color="text.secondary">
-                Order Details
-              </Typography>
-            </Divider>
-
-            <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-              <TextField
-                fullWidth
-                label="Delivery Date"
-                type="date"
-                value={formData.deliveryDate.toISOString().split('T')[0]}
-                onChange={(e) => setFormData(prev => ({ ...prev, deliveryDate: new Date(e.target.value) }))}
-                InputLabelProps={{ shrink: true }}
-              />
-            </Stack>
-
-            <TextField
-              fullWidth
-              label="Remarks"
-              multiline
-              rows={3}
-              value={formData.remarks}
-              onChange={(e) => setFormData(prev => ({ ...prev, remarks: e.target.value }))}
-              placeholder="Enter any additional remarks or special instructions..."
-            />
 
             {/* Action Buttons */}
             <Stack direction="row" spacing={2} sx={{ mt: 2 }}>

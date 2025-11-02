@@ -799,10 +799,10 @@ const SecondaryOrders: React.FC = () => {
       <Dialog 
         open={showCreateForm} 
         onClose={handleCloseCreateForm}
-        maxWidth="lg"
+        maxWidth="xl"
         fullWidth
         PaperProps={{
-          sx: { height: '90vh' }
+          sx: { height: '95vh' }
         }}
       >
         <DialogContent sx={{ p: 0 }}>
