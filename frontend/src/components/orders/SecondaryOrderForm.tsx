@@ -153,6 +153,9 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose, editMo
   // Populate form data when editing existing order
   useEffect(() => {
     if (editMode && existingOrder) {
+      console.log('Edit mode - existingOrder data:', existingOrder);
+      console.log('Line items from existingOrder.details:', existingOrder.details);
+      
       // Pre-populate all form fields with existing order data
       setFormData(prev => ({
         ...prev,
@@ -179,7 +182,10 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose, editMo
       
       // Pre-populate line items if they exist
       if (existingOrder.details && existingOrder.details.length > 0) {
+        console.log('Setting line items:', existingOrder.details);
         setLineItems(existingOrder.details);
+      } else {
+        console.log('No line items found in existingOrder.details:', existingOrder.details);
       }
 
       // Pre-populate dropdown options based on existing data to ensure they appear in selects

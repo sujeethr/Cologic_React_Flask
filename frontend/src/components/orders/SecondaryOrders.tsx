@@ -294,10 +294,28 @@ const SecondaryOrders: React.FC = () => {
     loadOrders(); // Refresh the orders list
   };
 
-  const handleEditOrder = (order: SecondaryOrder) => {
-    setSelectedOrder(order);
-    setIsEditing(true);
-    setOpenDialog(true);
+  const handleEditOrder = async (order: SecondaryOrder) => {
+    try {
+      // Fetch complete order data with line items
+      const response = await ordersApiService.getSecondaryOrder(order.id);
+      if (response.isSuccess) {
+        setSelectedOrder(response.data);
+        setIsEditing(true);
+        setOpenDialog(true);
+      } else {
+        console.error('Failed to fetch order details:', response.message);
+        // Fallback to basic order data
+        setSelectedOrder(order);
+        setIsEditing(true);
+        setOpenDialog(true);
+      }
+    } catch (error) {
+      console.error('Error fetching order details:', error);
+      // Fallback to basic order data
+      setSelectedOrder(order);
+      setIsEditing(true);
+      setOpenDialog(true);
+    }
   };
 
   const handleViewOrder = (order: SecondaryOrder) => {
