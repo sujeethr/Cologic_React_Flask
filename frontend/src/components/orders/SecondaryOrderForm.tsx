@@ -25,6 +25,7 @@ import {
   Search as SearchIcon,
 } from '@mui/icons-material';
 import { ordersApiService } from '../../services/ordersApi';
+import { SecondaryOrderDetail } from '../../types/orders';
 
 // Interface definitions for dropdown data
 interface DropdownOption {
@@ -109,6 +110,23 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
   const [searchQueries, setSearchQueries] = useState({
     products: '',
   });
+
+  // Line items management state
+  const [lineItems, setLineItems] = useState<SecondaryOrderDetail[]>([]);
+  const [currentLineItem, setCurrentLineItem] = useState<Partial<SecondaryOrderDetail>>({
+    line_number: 1,
+    product_name: '',
+    batch_code: '',
+    quantity: 0,
+    unit_price: 0,
+    total_amount: 0,
+    manufacturing_date: '',
+    expiry_date: '',
+  });
+
+  // Store selected options for line item form
+  const [selectedProductOption, setSelectedProductOption] = useState<ProductOption | null>(null);
+  const [selectedBatchOption, setSelectedBatchOption] = useState<DropdownOption | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -382,6 +400,78 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
     setFormData(prev => ({ ...prev, totalAmount: total }));
   }, [formData.quantity, formData.unitPrice]);
 
+  // Calculate current line item total
+  useEffect(() => {
+    const total = (currentLineItem.quantity || 0) * (currentLineItem.unit_price || 0);
+    setCurrentLineItem(prev => ({ ...prev, total_amount: total }));
+  }, [currentLineItem.quantity, currentLineItem.unit_price]);
+
+  // Load batches when product is selected for line item
+  useEffect(() => {
+    if (selectedProductOption?.ProductSKUMapIID) {
+      loadBatchesForProduct(selectedProductOption.ProductSKUMapIID);
+    }
+  }, [selectedProductOption]);
+
+  // Load batches for line item product selection
+  const loadBatchesForProduct = (productId: number) => {
+    loadProductBatches(productId.toString());
+  };
+
+  // Add line item to the order
+  const addLineItem = () => {
+    if (!currentLineItem.product_name) {
+      setError('Please select a product');
+      return;
+    }
+    if ((currentLineItem.quantity || 0) <= 0) {
+      setError('Quantity must be greater than 0');
+      return;
+    }
+
+    const newLineItem: SecondaryOrderDetail = {
+      ...currentLineItem as SecondaryOrderDetail,
+      line_number: lineItems.length + 1,
+    };
+
+    setLineItems(prev => [...prev, newLineItem]);
+    
+    // Reset current line item and selected options
+    setCurrentLineItem({
+      line_number: lineItems.length + 2,
+      product_name: '',
+      batch_code: '',
+      quantity: 0,
+      unit_price: 0,
+      total_amount: 0,
+      manufacturing_date: '',
+      expiry_date: '',
+    });
+
+    setSelectedProductOption(null);
+    setSelectedBatchOption(null);
+    setError(null);
+  };
+
+  // Remove line item
+  const removeLineItem = (index: number) => {
+    const updatedItems = lineItems.filter((_, i) => i !== index);
+    // Renumber line items
+    const renumberedItems = updatedItems.map((item, i) => ({
+      ...item,
+      line_number: i + 1
+    }));
+    
+    setLineItems(renumberedItems);
+  };
+
+  // Calculate order totals
+  const calculateOrderTotals = () => {
+    const subtotal = lineItems.reduce((sum, item) => sum + item.total_amount, 0);
+    const totalQuantity = lineItems.reduce((sum, item) => sum + item.quantity, 0);
+    return { subtotal, totalQuantity };
+  };
+
   // Handle form submission
   const handleSubmit = async () => {
     setLoading(prev => ({ ...prev, saving: true }));
@@ -390,17 +480,20 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
 
     try {
       // Validate required fields
-      if (!formData.brand || !formData.city || !formData.store || !formData.product) {
-        setError('Please fill all required fields: Brand, City, Store, and Product');
+      if (!formData.brand || !formData.city || !formData.store) {
+        setError('Please fill all required fields: Brand, City, and Store');
         return;
       }
 
-      if (formData.quantity <= 0) {
-        setError('Quantity must be greater than 0');
+      if (lineItems.length === 0) {
+        setError('Please add at least one product to the order');
         return;
       }
 
-      // Prepare order data - matching backend schema
+      // Calculate total amounts from line items
+      const { subtotal, totalQuantity } = calculateOrderTotals();
+
+      // Prepare order data - matching backend schema with line items
       const orderData = {
         order_brand: parseInt(formData.brand.Key),
         brand_name: formData.brand.Value,
@@ -408,16 +501,25 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
         order_locality: formData.warehouse?.Value || '',
         store_id: parseInt(formData.store.Key),
         store_name: formData.store.Value,
-        product_name: formData.product.Value,
-        batch_code: formData.batchCode?.Value || '',
-        order_qty: formData.quantity,
-        unit_price: formData.unitPrice,
-        invoice_amount: formData.totalAmount,
+        order_qty: totalQuantity,
+        invoice_amount: subtotal,
         comments: formData.remarks,
         order_number: formData.orderNumber,
         order_date: formData.orderDate.toISOString().split('T')[0], // YYYY-MM-DD format
         delivery_reqd_date: formData.deliveryDate.toISOString().split('T')[0],
         order_status: 'Pending',
+        // Add line items for Head & Sub-list structure
+        details: lineItems.map(item => ({
+          line_number: item.line_number,
+          product_id: item.product_id,
+          product_name: item.product_name,
+          batch_code: item.batch_code || '',
+          quantity: item.quantity,
+          unit_price: item.unit_price,
+          total_amount: item.total_amount,
+          manufacturing_date: item.manufacturing_date || undefined,
+          expiry_date: item.expiry_date || undefined,
+        })),
       };
 
       const response = await ordersApiService.createSecondaryOrder(orderData);
@@ -441,6 +543,22 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
           deliveryDate: new Date(),
           priority: 'Normal',
         });
+        
+        // Reset line items
+        setLineItems([]);
+        setCurrentLineItem({
+          line_number: 1,
+          product_name: '',
+          batch_code: '',
+          quantity: 0,
+          unit_price: 0,
+          total_amount: 0,
+          manufacturing_date: '',
+          expiry_date: '',
+        });
+        setSelectedProductOption(null);
+        setSelectedBatchOption(null);
+        
         // Reset dropdown data
         setDropdownData({
           brands: dropdownData.brands, // Keep brands loaded
@@ -497,6 +615,21 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
       deliveryDate: new Date(),
       priority: 'Normal',
     });
+    
+    // Reset line items
+    setLineItems([]);
+    setCurrentLineItem({
+      line_number: 1,
+      product_name: '',
+      batch_code: '',
+      quantity: 0,
+      unit_price: 0,
+      total_amount: 0,
+      manufacturing_date: '',
+      expiry_date: '',
+    });
+    setSelectedProductOption(null);
+    setSelectedBatchOption(null);
     
     // Reset dependent dropdown data but keep brands
     setDropdownData(prev => ({
@@ -710,89 +843,227 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
               </FormControl>
             </Stack>
 
-            {/* Product Selection */}
+            {/* Order Line Items */}
             <Divider>
               <Typography variant="subtitle1" color="text.secondary">
-                Product Selection
+                Order Line Items
               </Typography>
             </Divider>
 
-            <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-              <FormControl fullWidth>
-                <Autocomplete
-                  options={dropdownData.products}
-                  getOptionLabel={(option) => option.Value}
-                  isOptionEqualToValue={(option, value) => option.Key === value.Key}
-                  value={formData.product}
-                  onChange={(_, newValue) => handleProductChange(newValue)}
-                  onInputChange={(_, newInputValue) => handleProductSearch(newInputValue)}
-                  loading={loading.products}
-                  disabled={!formData.brand || !formData.city}
-                  filterOptions={(x) => x} // Don't filter client-side, use server search
-                  renderOption={(props, option) => (
-                    <Box component="li" {...props} key={option.Key}>
-                      <Box>
-                        <Typography variant="body2">{option.Value}</Typography>
-                        {option.SKUCode && (
-                          <Typography variant="caption" color="text.secondary">
-                            SKU: {option.SKUCode}
-                          </Typography>
-                        )}
+            {/* Current Line Item Form */}
+            <Paper sx={{ p: 2, bgcolor: 'grey.50' }}>
+              <Typography variant="subtitle2" sx={{ mb: 2 }}>Add New Item</Typography>
+              
+              {/* Product Selection */}
+              <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
+                <FormControl fullWidth>
+                  <Autocomplete
+                    options={dropdownData.products}
+                    getOptionLabel={(option) => option.Value}
+                    isOptionEqualToValue={(option, value) => option.Key === value.Key}
+                    value={selectedProductOption}
+                    onChange={(_, newValue) => {
+                      setSelectedProductOption(newValue);
+                      setCurrentLineItem(prev => ({
+                        ...prev,
+                        product_name: newValue?.Value || '',
+                        product_id: newValue?.ProductSKUMapIID
+                      }));
+                      // Clear batch when product changes
+                      setSelectedBatchOption(null);
+                      setCurrentLineItem(prev => ({ ...prev, batch_code: '' }));
+                    }}
+                    onInputChange={(_, newInputValue) => handleProductSearch(newInputValue)}
+                    loading={loading.products}
+                    disabled={!formData.brand || !formData.city}
+                    filterOptions={(x) => x}
+                    renderOption={(props, option) => (
+                      <Box component="li" {...props} key={option.Key}>
+                        <Box>
+                          <Typography variant="body2">{option.Value}</Typography>
+                          {option.SKUCode && (
+                            <Typography variant="caption" color="text.secondary">
+                              SKU: {option.SKUCode}
+                            </Typography>
+                          )}
+                        </Box>
                       </Box>
-                    </Box>
-                  )}
-                  renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      label="Product *"
-                      InputProps={{
-                        ...params.InputProps,
-                        endAdornment: (
-                          <>
-                            {loading.products ? <CircularProgress color="inherit" size={20} /> : null}
-                            {params.InputProps.endAdornment}
-                          </>
-                        ),
-                      }}
-                    />
-                  )}
-                />
-              </FormControl>
+                    )}
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        label="Product *"
+                        InputProps={{
+                          ...params.InputProps,
+                          endAdornment: (
+                            <>
+                              {loading.products ? <CircularProgress color="inherit" size={20} /> : null}
+                              {params.InputProps.endAdornment}
+                            </>
+                          ),
+                        }}
+                      />
+                    )}
+                  />
+                </FormControl>
 
-              <FormControl fullWidth>
-                <Autocomplete
-                  options={dropdownData.batches}
-                  getOptionLabel={(option) => option.Value}
-                  isOptionEqualToValue={(option, value) => option.Key === value.Key}
-                  value={formData.batchCode}
-                  onChange={(_, newValue) => handleBatchCodeChange(newValue)}
-                  loading={loading.batches}
-                  disabled={!formData.product}
-                  renderOption={(props, option) => (
-                    <Box component="li" {...props} key={option.Key}>
-                      {option.Value}
-                    </Box>
-                  )}
-                  renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      label="Batch Code"
-                      InputProps={{
-                        ...params.InputProps,
-                        endAdornment: (
-                          <>
-                            {loading.batches ? <CircularProgress color="inherit" size={20} /> : null}
-                            {params.InputProps.endAdornment}
-                          </>
-                        ),
-                      }}
-                    />
-                  )}
-                />
-              </FormControl>
-            </Stack>
+                <FormControl fullWidth>
+                  <Autocomplete
+                    options={dropdownData.batches}
+                    getOptionLabel={(option) => option.Value}
+                    isOptionEqualToValue={(option, value) => option.Key === value.Key}
+                    value={selectedBatchOption}
+                    onChange={(_, newValue) => {
+                      setSelectedBatchOption(newValue);
+                      setCurrentLineItem(prev => ({
+                        ...prev,
+                        batch_code: newValue?.Value || ''
+                      }));
+                    }}
+                    loading={loading.batches}
+                    disabled={!selectedProductOption}
+                    renderOption={(props, option) => (
+                      <Box component="li" {...props} key={option.Key}>
+                        {option.Value}
+                      </Box>
+                    )}
+                    renderInput={(params) => (
+                      <TextField
+                        {...params}
+                        label="Batch Code"
+                        InputProps={{
+                          ...params.InputProps,
+                          endAdornment: (
+                            <>
+                              {loading.batches ? <CircularProgress color="inherit" size={20} /> : null}
+                              {params.InputProps.endAdornment}
+                            </>
+                          ),
+                        }}
+                      />
+                    )}
+                  />
+                </FormControl>
+              </Stack>
 
-            {/* Order Details */}
+              {/* Line Item Details */}
+              <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
+                <TextField
+                  fullWidth
+                  label="Quantity *"
+                  type="number"
+                  value={currentLineItem.quantity}
+                  onChange={(e) => setCurrentLineItem(prev => ({ ...prev, quantity: parseFloat(e.target.value) || 0 }))}
+                  inputProps={{ min: 0, step: 1 }}
+                />
+
+                <TextField
+                  fullWidth
+                  label="Unit Price"
+                  type="number"
+                  value={currentLineItem.unit_price}
+                  onChange={(e) => setCurrentLineItem(prev => ({ ...prev, unit_price: parseFloat(e.target.value) || 0 }))}
+                  inputProps={{ min: 0, step: 0.01 }}
+                />
+
+                <TextField
+                  fullWidth
+                  label="Total Amount"
+                  type="number"
+                  value={(currentLineItem.total_amount || 0).toFixed(2)}
+                  disabled
+                  InputProps={{ readOnly: true }}
+                />
+              </Stack>
+
+              {/* Manufacturing and Expiry Dates */}
+              <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ mb: 2 }}>
+                <TextField
+                  fullWidth
+                  label="Manufacturing Date"
+                  type="date"
+                  value={currentLineItem.manufacturing_date}
+                  onChange={(e) => setCurrentLineItem(prev => ({ ...prev, manufacturing_date: e.target.value }))}
+                  InputLabelProps={{ shrink: true }}
+                />
+
+                <TextField
+                  fullWidth
+                  label="Expiry Date"
+                  type="date"
+                  value={currentLineItem.expiry_date}
+                  onChange={(e) => setCurrentLineItem(prev => ({ ...prev, expiry_date: e.target.value }))}
+                  InputLabelProps={{ shrink: true }}
+                />
+
+                <Button
+                  variant="contained"
+                  onClick={addLineItem}
+                  startIcon={<AddIcon />}
+                  sx={{ minWidth: 120, height: 56 }}
+                >
+                  Add Item
+                </Button>
+              </Stack>
+            </Paper>
+
+            {/* Line Items Table */}
+            {lineItems.length > 0 && (
+              <Paper sx={{ p: 2 }}>
+                <Typography variant="subtitle2" sx={{ mb: 2 }}>Order Items ({lineItems.length})</Typography>
+                <Box sx={{ overflowX: 'auto' }}>
+                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#f5f5f5' }}>
+                        <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd' }}>#</th>
+                        <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd' }}>Product</th>
+                        <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd' }}>Batch</th>
+                        <th style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>Qty</th>
+                        <th style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>Unit Price</th>
+                        <th style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>Total</th>
+                        <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {lineItems.map((item, index) => (
+                        <tr key={index}>
+                          <td style={{ padding: '8px', border: '1px solid #ddd' }}>{item.line_number}</td>
+                          <td style={{ padding: '8px', border: '1px solid #ddd' }}>{item.product_name}</td>
+                          <td style={{ padding: '8px', border: '1px solid #ddd' }}>{item.batch_code || '-'}</td>
+                          <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.quantity}</td>
+                          <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.unit_price.toFixed(2)}</td>
+                          <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.total_amount.toFixed(2)}</td>
+                          <td style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>
+                            <Button
+                              size="small"
+                              color="error"
+                              onClick={() => removeLineItem(index)}
+                              startIcon={<ClearIcon />}
+                            >
+                              Remove
+                            </Button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </Box>
+
+                {/* Order Summary */}
+                <Box sx={{ mt: 2, p: 2, bgcolor: 'primary.main', color: 'white', borderRadius: 1 }}>
+                  <Stack direction="row" justifyContent="space-between">
+                    <Typography variant="subtitle2">
+                      Total Items: {lineItems.length} | Total Quantity: {calculateOrderTotals().totalQuantity}
+                    </Typography>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 'bold' }}>
+                      Total Amount: ₹{calculateOrderTotals().subtotal.toFixed(2)}
+                    </Typography>
+                  </Stack>
+                </Box>
+              </Paper>
+            )}
+
+            {/* Order Header Details */}
             <Divider>
               <Typography variant="subtitle1" color="text.secondary">
                 Order Details
@@ -800,33 +1071,6 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
             </Divider>
 
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-              <TextField
-                fullWidth
-                label="Quantity *"
-                type="number"
-                value={formData.quantity}
-                onChange={(e) => setFormData(prev => ({ ...prev, quantity: parseFloat(e.target.value) || 0 }))}
-                inputProps={{ min: 0, step: 1 }}
-              />
-
-              <TextField
-                fullWidth
-                label="Unit Price"
-                type="number"
-                value={formData.unitPrice}
-                onChange={(e) => setFormData(prev => ({ ...prev, unitPrice: parseFloat(e.target.value) || 0 }))}
-                inputProps={{ min: 0, step: 0.01 }}
-              />
-
-              <TextField
-                fullWidth
-                label="Total Amount"
-                type="number"
-                value={formData.totalAmount.toFixed(2)}
-                disabled
-                InputProps={{ readOnly: true }}
-              />
-
               <TextField
                 fullWidth
                 label="Delivery Date"

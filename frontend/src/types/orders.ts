@@ -17,6 +17,20 @@ export interface InventoryItem {
   comments?: string;
 }
 
+// Interface for line items (maps to secondaryorderdetails table)
+export interface SecondaryOrderDetail {
+  id?: number;
+  line_number: number;
+  product_id?: number;
+  product_name: string;
+  batch_code: string;
+  quantity: number;
+  unit_price: number;
+  total_amount: number;
+  manufacturing_date?: string;
+  expiry_date?: string;
+}
+
 export interface SecondaryOrder {
   id: number;
   order_no: number;
@@ -44,4 +58,6 @@ export interface SecondaryOrder {
   trip_assigned?: number;
   attachments?: File[];
   comments?: string;
+  // Line items array (for Head & Sub-list structure)
+  details?: SecondaryOrderDetail[];
 }
