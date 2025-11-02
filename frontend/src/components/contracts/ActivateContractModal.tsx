@@ -147,6 +147,11 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
       newErrors.discount_perc = 'Discount percentage must be between 0 and 100';
     }
     
+    // Validate city_id (critical for contracts)
+    if (!formData.city_id || formData.city_id <= 0) {
+      newErrors.city_id = 'City selection is required for contract activation';
+    }
+    
     setErrors(newErrors);
     return Object.keys(newErrors).length === 0;
   };
@@ -160,6 +165,15 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
         editMode: editMode, // Add edit mode flag
         contract_id: serviceData?.contract_id // Add contract ID for updates
       };
+
+      // Debug logging for contract activation
+      console.log('🔍 Contract activation data:', {
+        serviceData,
+        formData,
+        submissionData,
+        cityId: submissionData.city_id,
+        cityName: serviceData?.city_name
+      });
 
       // Smart date coordination: If contract starts before future discount, coordinate the dates
       if (existingDiscounts.future && formData.from_date) {
@@ -281,8 +295,13 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
           {editMode ? 'Edit Contract' : 'Activate Contract'}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-          {editMode ? 'Edit' : 'Activate'} contract for <strong>{serviceData?.service_name}</strong> with <strong>{serviceData?.brand_name}</strong>
+          {editMode ? 'Edit' : 'Activate'} contract for <strong>{serviceData?.service_name}</strong> with <strong>{serviceData?.brand_name}</strong> in <strong>{serviceData?.city_name}</strong>
         </Typography>
+        {errors.city_id && (
+          <Typography variant="caption" color="error" sx={{ display: 'block', mt: 0.5 }}>
+            ⚠️ {errors.city_id}
+          </Typography>
+        )}
       </DialogTitle>
       
       <DialogContent>

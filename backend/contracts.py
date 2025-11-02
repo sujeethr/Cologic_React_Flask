@@ -1003,6 +1003,9 @@ def activate_contract():
     """Activate a new contract with dual table inserts"""
     data = request.get_json()
     
+    # Debug logging for contract activation
+    print(f"🔍 Contract activation request data: {data}")
+    
     # Validate required fields
     required_fields = ['brand_id', 'service_item_id', 'from_date', 'to_date', 
                       'committed_rate', 'committed_qty']
@@ -1010,6 +1013,10 @@ def activate_contract():
     for field in required_fields:
         if field not in data or data[field] is None:
             return jsonify({'isSuccess': False, 'message': f'Missing required field: {field}'}), 400
+    
+    # Validate city_id specifically (contracts are city-specific)
+    if 'city_id' not in data or data['city_id'] is None or data['city_id'] <= 0:
+        return jsonify({'isSuccess': False, 'message': 'city_id is required for contracts and must be a positive integer'}), 400
     
     # Validate dates
     try:
