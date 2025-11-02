@@ -114,10 +114,10 @@ const BrandPriceList: React.FC<BrandPriceListProps> = ({ brandFilter, cityFilter
     setSelectedPrice(price);
     setIsEditMode(false); // Creating new contract
     
-    // Check if there's an existing global discount - if yes, make it read-only
+    // Check if there's an existing city-specific discount - if yes, make it read-only
     const hasExistingDiscount = (price.future_discount_perc && price.future_discount_perc > 0) || 
                                (price.discount_perc && price.discount_perc > 0);
-    setAllowDiscountEdit(!hasExistingDiscount); // Read-only if discount exists
+    setAllowDiscountEdit(!hasExistingDiscount); // Read-only if city-specific discount exists
     
     setActivateModalOpen(true);
   };

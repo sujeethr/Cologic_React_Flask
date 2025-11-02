@@ -274,7 +274,7 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
         )}
 
         <Alert severity="success" sx={{ mb: 2 }}>
-          💡 Brand discounts remain active indefinitely until manually updated. All future contracts for this brand+service will inherit this discount.
+          💡 City-specific brand discounts remain active indefinitely until manually updated. Future contracts in this city will use this discount.
         </Alert>
 
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>

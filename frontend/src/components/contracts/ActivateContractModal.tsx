@@ -92,8 +92,8 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
           contract_id: serviceData.contract_id
         });
       } else {
-        // Initialize for new contract creation - inherit existing global discount
-        const globalDiscountPerc = existingDiscounts.future?.discount_perc || existingDiscounts.current?.discount_perc || 0;
+        // Initialize for new contract creation - use city-specific discount data
+        const cityDiscountPerc = existingDiscounts.future?.discount_perc || existingDiscounts.current?.discount_perc || 0;
         
         setFormData({
           brand_id: serviceData.brand_id,
@@ -103,7 +103,7 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
           to_date: '',
           committed_rate: serviceData.city_rate,
           committed_qty: 1,
-          discount_perc: globalDiscountPerc, // Inherit existing global discount
+          discount_perc: cityDiscountPerc, // Use existing city-specific discount
           contract_reference: ''
         });
       }
@@ -175,28 +175,13 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
         cityName: serviceData?.city_name
       });
 
-      // Smart date coordination: If contract starts before future discount, coordinate the dates
-      if (existingDiscounts.future && formData.from_date) {
-        const contractStartDate = new Date(formData.from_date);
-        const futureDiscountDate = new Date(existingDiscounts.future.from_date || '');
-        
-        if (contractStartDate < futureDiscountDate) {
-          console.log('📅 Date coordination needed:', {
-            contractStart: formData.from_date,
-            currentFutureStart: existingDiscounts.future.from_date,
-            action: 'Moving brandpricelist transition earlier'
-          });
-          
-          // Add coordination data for backend to adjust brandpricelist dates
-          submissionData = {
-            ...submissionData,
-            // Signal backend to coordinate brandpricelist transition date
-            coordinate_discount_date: true,
-            new_discount_start_date: formData.from_date, // Move future discount to contract start
-            discount_perc: existingDiscounts.future.discount_perc // Use existing discount %
-          };
-        }
-      }
+      // Simple city-specific logic: Just pass the contract data as-is
+      console.log('✅ City-specific contract activation:', {
+        city: serviceData?.city_name,
+        brand: serviceData?.brand_name,
+        service: serviceData?.service_name,
+        discount: submissionData.discount_perc
+      });
       
       onSubmit(submissionData);
     }
@@ -256,13 +241,13 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
       // When discount editing is allowed, always use the form discount value
       discount = formData.discount_perc || 0;
     } else if (existingDiscounts.future) {
-      // Future discount exists - use it since contract will inherit this structure
+      // Future city-specific discount exists
       discount = existingDiscounts.future.discount_perc;
     } else if (existingDiscounts.current) {
-      // Only current discount exists
+      // Current city-specific discount exists
       discount = existingDiscounts.current.discount_perc;
     } else {
-      // No existing discounts
+      // No existing city-specific discounts
       discount = 0;
     }
     
@@ -384,8 +369,8 @@ const ActivateContractModal: React.FC<ActivateContractModalProps> = ({
               // Show existing discounts as read-only
               <Box>
                 <Alert severity="info" sx={{ mb: 2 }}>
-                  Existing discounts found for {serviceData?.brand_name} - {serviceData?.service_name}. 
-                  Contract will inherit this discount structure.
+                  City-specific discounts found for {serviceData?.brand_name} - {serviceData?.service_name} in {serviceData?.city_name}. 
+                  Contract will use this discount structure.
                 </Alert>
                 
                 {existingDiscounts.current && (

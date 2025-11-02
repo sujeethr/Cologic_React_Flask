@@ -1057,30 +1057,8 @@ def activate_contract():
                 'message': 'A contract already exists for this brand and service in this city'
             }), 400
             
-        # Check for existing global discount and coordinate dates if needed
-        global_discount_check = text("""
-            SELECT brand_price_list_id, discount_perc, from_date, to_date
-            FROM inventory.brandpricelist 
-            WHERE brand_id = :brand_id 
-              AND service_item_id = :service_item_id
-              AND to_date = '2030-03-31'
-            ORDER BY from_date ASC
-            LIMIT 1
-        """)
-        
-        global_result = db.session.execute(global_discount_check, {
-            'brand_id': data['brand_id'],
-            'service_item_id': data['service_item_id']
-        })
-        
-        existing_global_discount = global_result.fetchone()
-        
-        # If new contract starts before existing discount, coordinate the dates
-        should_coordinate_dates = False
-        if existing_global_discount and existing_global_discount.from_date > from_date:
-            print(f"🔄 New contract starts {from_date}, but existing discount starts {existing_global_discount.from_date}")
-            print(f"🔄 Will coordinate brandpricelist dates to align with new contract")
-            should_coordinate_dates = True
+        # City-specific approach: No cross-city coordination or inheritance
+        print(f"✅ Contract activation: City-specific logic for city_id={data['city_id']}")
         
         # Insert new contract record
         contract_query = text("""
@@ -1105,49 +1083,9 @@ def activate_contract():
         
         contract_id = contract_result.fetchone()[0]
         
-        # Handle discount logic for new contract activation based on temporal relationship
-        if existing_global_discount:
-            print(f"🔍 Existing global discount found: {existing_global_discount.discount_perc}% from {existing_global_discount.from_date}")
-            print(f"🔍 Contract starts: {from_date}")
-            
-            if should_coordinate_dates:
-                # CASE 1: Contract starts BEFORE existing discount - coordinate dates
-                print(f"🔄 Case 1: Contract starts BEFORE existing discount - coordinating dates")
-                _create_brand_discount(
-                    brand_id=data['brand_id'],
-                    service_item_id=data['service_item_id'],
-                    city_id=data['city_id'],
-                    discount_perc=existing_global_discount.discount_perc,
-                    from_date=from_date,  # Align discount with new contract start date
-                    contract_reference=f"Coordinated with Contract {contract_id}",
-                    session=db.session,
-                    edit_existing=True  # Use temporal awareness to update existing record
-                )
-            else:
-                # CASE 2: Contract starts AFTER or DURING existing discount - inherit existing discount
-                print(f"✅ Case 2: Contract starts AFTER/DURING existing discount - no brandpricelist changes needed")
-                print(f"✅ Contract will inherit existing global discount of {existing_global_discount.discount_perc}%")
-        elif data.get('coordinate_discount_date'):
-            # Legacy coordination logic for explicit coordination requests
-            print(f"🔄 Legacy coordination logic triggered")
-            coordinate_query = text("""
-                UPDATE inventory.brandpricelist 
-                SET from_date = :new_from_date
-                WHERE brand_id = :brand_id 
-                  AND service_item_id = :service_item_id 
-                  AND from_date > CURRENT_DATE
-                ORDER BY from_date ASC
-                LIMIT 1
-            """)
-            
-            db.session.execute(coordinate_query, {
-                'brand_id': data['brand_id'],
-                'service_item_id': data['service_item_id'],
-                'new_from_date': data.get('new_discount_start_date', from_date)
-            })
-        elif data.get('discount_perc') and float(data['discount_perc']) > 0:
-            # CASE 4: No existing discount - create new one
-            print(f"🆕 Case 4: No existing discount - creating new discount record: {data['discount_perc']}%")
+        # Simple city-specific logic: Create brandpricelist entry ONLY if discount provided
+        if data.get('discount_perc') and float(data['discount_perc']) > 0:
+            print(f"🆕 Creating city-specific brandpricelist entry: {data['discount_perc']}% for city_id={data['city_id']}")
             _create_brand_discount(
                 brand_id=data['brand_id'],
                 service_item_id=data['service_item_id'],
@@ -1157,11 +1095,10 @@ def activate_contract():
                 to_date=None,  # Will default to 2030-03-31 in _create_brand_discount
                 contract_reference=data.get('contract_reference', ''),
                 session=db.session,
-                edit_existing=False  # Create new since no existing discount found
+                edit_existing=True  # Use temporal management for city-specific records
             )
         else:
-            # CASE 5: No existing discount and no discount provided - contract only (no discount)
-            print(f"✅ Case 5: No discount needed - contract created without brandpricelist changes")
+            print(f"✅ Contract created without discount - no brandpricelist entry needed")
         
         db.session.commit()
         
@@ -1260,52 +1197,62 @@ def update_brand_contract(contract_id):
             'to_date': data['to_date']
         })
         
-        # Check if we need to update brandpricelist with temporal awareness
-        print(f"🔍 Contract edit temporal analysis:")
-        print(f"🔍 Current contract dates: {contract.from_date} to {contract.to_date}")
-        print(f"🔍 New contract dates: {data['from_date']} to {data['to_date']}")
-        print(f"🔍 Discount comparison: data_discount={data.get('discount_perc')}, contract_discount={contract.discount_perc}")
-        print(f"🔍 Types: data={type(data.get('discount_perc'))}, contract={type(contract.discount_perc)}")
+        # Clean city-specific brandpricelist update logic
+        print(f"� Contract update: Checking brandpricelist requirements")
+        print(f"� Contract: brand_id={contract.brand_id}, service_item_id={contract.service_item_id}, city_id={contract.city_id}")
+        print(f"🔧 New dates: {data['from_date']} to {data['to_date']}")
+        print(f"� Discount: {data.get('discount_perc', 0)}%")
         
-        discount_changed = 'discount_perc' in data and data['discount_perc'] != contract.discount_perc
-        has_existing_discount = contract.discount_perc is not None and contract.discount_perc > 0
-        contract_dates_changed = (str(contract.from_date) != data['from_date']) or (str(contract.to_date) != data['to_date'])
-        
-        print(f"🔍 Analysis results:")
-        print(f"   - discount_changed: {discount_changed}")
-        print(f"   - has_existing_discount: {has_existing_discount}")
-        print(f"   - contract_dates_changed: {contract_dates_changed}")
-        
-        # Update brandpricelist if: discount changes OR (existing discount AND dates change)
-        if discount_changed or (has_existing_discount and contract_dates_changed):
-            print(f"🔍 Updating brandpricelist with temporal awareness")
-            
-            if discount_changed:
-                print(f"🔍 Reason: Discount change detected: {contract.discount_perc} -> {data['discount_perc']}")
-            elif has_existing_discount and contract_dates_changed:
-                print(f"🔍 Reason: Contract dates changed - need to align existing discount dates")
-            
-            # Use existing discount percentage if not changing, otherwise use new percentage
-            effective_discount = data.get('discount_perc', contract.discount_perc)
-            print(f"🔍 Using effective discount: {effective_discount}%")
+        # Simple rule: If discount > 0, create/update city-specific brandpricelist entry
+        if data.get('discount_perc') and float(data['discount_perc']) > 0:
+            print(f"✅ Creating/updating city-specific brandpricelist entry: {data['discount_perc']}%")
             
             try:
                 result = _create_brand_discount(
                     brand_id=contract.brand_id,
                     service_item_id=contract.service_item_id,
                     city_id=contract.city_id,
-                    discount_perc=effective_discount,
+                    discount_perc=data['discount_perc'],
                     from_date=data['from_date'],
                     contract_reference=f"Contract Update - Contract ID: {contract_id}",
                     session=db.session,
-                    edit_existing=True  # Use temporal awareness to update existing scheduled discounts
+                    edit_existing=True  # Use temporal management for city-specific records
                 )
-                print(f"✅ _create_brand_discount completed successfully, returned ID: {result}")
+                print(f"✅ Brandpricelist updated successfully, ID: {result}")
             except Exception as discount_error:
-                print(f"❌ _create_brand_discount failed with error: {str(discount_error)}")
+                print(f"❌ Brandpricelist update failed: {str(discount_error)}")
                 raise discount_error
+        elif 'discount_perc' in data and (not data['discount_perc'] or float(data['discount_perc']) == 0):
+            print(f"�️ Discount removed - closing existing brandpricelist entries for this city")
+            
+            # Close existing active brandpricelist entries by setting to_date to contract start date - 1
+            try:
+                from datetime import datetime, timedelta
+                from_date_obj = datetime.strptime(data['from_date'], '%Y-%m-%d').date()
+                close_date = from_date_obj - timedelta(days=1)
+                
+                close_query = text("""
+                    UPDATE inventory.brandpricelist 
+                    SET to_date = :close_date, updated_at = CURRENT_TIMESTAMP
+                    WHERE brand_id = :brand_id 
+                      AND service_item_id = :service_item_id 
+                      AND city_id = :city_id
+                      AND to_date = '2030-03-31'
+                """)
+                
+                result = db.session.execute(close_query, {
+                    'brand_id': contract.brand_id,
+                    'service_item_id': contract.service_item_id,
+                    'city_id': contract.city_id,
+                    'close_date': close_date
+                })
+                
+                print(f"✅ Closed {result.rowcount} existing brandpricelist entries")
+            except Exception as close_error:
+                print(f"❌ Failed to close existing brandpricelist entries: {str(close_error)}")
+                # Don't raise - this is not critical for contract update
         else:
-            print(f"🔍 No brandpricelist updates needed")
+            print(f"🔍 No discount changes - contract updated without brandpricelist modifications")
         
         db.session.commit()
         
