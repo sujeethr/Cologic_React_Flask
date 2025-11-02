@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from models import db, SecondaryOrder, Inventory, CologicUser, Brand, Store, Product
+from models import db, SecondaryOrder, SecondaryOrderDetail, Inventory, CologicUser, Brand, Store, Product
 from sqlalchemy import text
 from datetime import datetime, UTC, timedelta
 import uuid
@@ -193,10 +193,30 @@ def debug_schema():
 @orders_bp.route('/secondary-orders', methods=['POST'])
 @jwt_required()
 def create_secondary_order():
-    """Create a new secondary order"""
+    """Create a new secondary order with line items (Head & Sub-list structure)"""
     try:
         current_user_id = get_jwt_identity()
         data = request.get_json()
+        
+        print(f"Received order data: {data}")
+        print(f"Current user ID: {current_user_id}")
+        
+        # Validate required fields
+        if not data.get('order_brand') or not data.get('store_id'):
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Brand and Store are required',
+                'errors': {'general': ['Brand and Store are required']}
+            }), 400
+        
+        # Validate line items
+        line_items = data.get('details', [])
+        if not line_items:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'At least one line item is required',
+                'errors': {'general': ['At least one line item is required']}
+            }), 400
         
         # Generate order number if not provided
         if not data.get('order_number'):
@@ -217,53 +237,150 @@ def create_secondary_order():
         else:
             order_number = data['order_number']
         
-        # Create new order
+        # Generate next order_no
+        last_order_no = SecondaryOrder.query.order_by(SecondaryOrder.order_no.desc()).first()
+        next_order_no = (last_order_no.order_no + 1) if last_order_no else 1000
+        
+        # Create new order (Header)
         new_order = SecondaryOrder(
+            order_no=next_order_no,
             order_number=order_number,
-            brand_name=data.get('brand_name'),
-            store_name=data.get('store_name'),
-            city=data.get('city'),
-            locality=data.get('locality'),
-            trip=data.get('trip'),
-            invoice_number=data.get('invoice_number'),
-            order_quantity=data.get('order_quantity', 0),
+            order_brand=data.get('order_brand'),
+            store_id=data.get('store_id'),
+            order_city=data.get('order_city', ''),
+            order_locality=data.get('order_locality', ''),
+            delivery_reqd_date=datetime.strptime(data['delivery_reqd_date'], '%Y-%m-%d').date() if data.get('delivery_reqd_date') else None,
+            order_qty=data.get('order_qty', 0),
             invoice_amount=data.get('invoice_amount', 0),
             cologic_charges=data.get('cologic_charges', 0),
-            driver=data.get('driver'),
-            order_date=datetime.strptime(data['order_date'], '%Y-%m-%d') if data.get('order_date') else datetime.now(),
-            status=data.get('status', 'Pending'),
-            comments=data.get('comments'),
-            created_by=current_user_id
+            booking_date=datetime.strptime(data['order_date'], '%Y-%m-%d') if data.get('order_date') else datetime.now(),
+            order_status=data.get('order_status', 'Pending'),
+            trip_number=data.get('trip_number', ''),
+            trip_assigned=data.get('trip_assigned'),
+            invoice_id=data.get('invoice_id', ''),
+            vehicle_id=data.get('vehicle_id', ''),
+            origin_warehouse_id=data.get('origin_warehouse_id'),
+            order_city_id=data.get('order_city_id')
         )
         
         db.session.add(new_order)
+        
+        # Create line items (Sub-list)
+        created_details = []
+        for line_number, item_data in enumerate(line_items, 1):
+            # Validate line item data
+            if not item_data.get('product_id') or not item_data.get('quantity'):
+                raise ValueError(f"Product and quantity are required for line items")
+            
+            # Generate next order_detail_no
+            last_detail = SecondaryOrderDetail.query.order_by(SecondaryOrderDetail.order_detail_no.desc()).first()
+            next_detail_no = (last_detail.order_detail_no + 1) if last_detail else 1
+            
+            # Parse dates
+            mfg_date = None
+            exp_date = None
+            if item_data.get('manufacturing_date'):
+                try:
+                    mfg_date = datetime.strptime(item_data['manufacturing_date'], '%Y-%m-%d').date()
+                except ValueError:
+                    pass  # Invalid date format, leave as None
+            
+            if item_data.get('expiry_date'):
+                try:
+                    exp_date = datetime.strptime(item_data['expiry_date'], '%Y-%m-%d').date()
+                except ValueError:
+                    pass  # Invalid date format, leave as None
+            
+            order_detail = SecondaryOrderDetail(
+                order_detail_no=next_detail_no,
+                order_no=next_order_no,
+                product_id=item_data.get('product_id'),
+                qty=item_data.get('quantity', 0),
+                unit_price=item_data.get('unit_price', 0),
+                batch_code=item_data.get('batch_code', ''),
+                mfg_date=mfg_date,
+                exp_date=exp_date,
+                actual_qty=item_data.get('quantity', 0)  # Default actual_qty to ordered qty
+            )
+            
+            db.session.add(order_detail)
+            created_details.append(order_detail)
+        
+        # Commit all changes
         db.session.commit()
+        
+        # Prepare response with order and line items
+        order_dict = new_order.to_dict(
+            brand_name=data.get('brand_name', ''),
+            store_name=data.get('store_name', '')
+        )
+        
+        # Add line items to response
+        order_dict['details'] = [detail.to_dict(
+            product_name=item_data.get('product_name', f'Product {detail.product_id}')
+        ) for detail, item_data in zip(created_details, line_items)]
         
         return jsonify({
             'isSuccess': True,
-            'data': new_order.to_dict(),
-            'message': 'Secondary order created successfully'
+            'data': order_dict,
+            'message': f'Secondary order created successfully with {len(created_details)} line items'
         }), 201
         
     except Exception as e:
         db.session.rollback()
+        import traceback
+        error_details = traceback.format_exc()
+        print(f"Error creating secondary order: {str(e)}")
+        print(f"Full traceback: {error_details}")
+        print(f"Request data: {data}")
+        
         return jsonify({
             'isSuccess': False,
             'message': f'Error creating secondary order: {str(e)}',
-            'errors': {'general': [str(e)]}
+            'errors': {'general': [str(e)]},
+            'debug': error_details
         }), 500
 
 @orders_bp.route('/secondary-orders/<int:order_id>', methods=['GET'])
 @jwt_required()
 def get_secondary_order(order_id):
-    """Get a specific secondary order"""
+    """Get a specific secondary order with line items"""
     try:
+        # Get order with relationships
         order = SecondaryOrder.query.get_or_404(order_id)
+        
+        # Get associated line items
+        order_details = SecondaryOrderDetail.query.filter_by(order_no=order.order_no).all()
+        
+        # Get brand and store names for display
+        brand_name = ''
+        store_name = ''
+        
+        if order.order_brand:
+            brand = Brand.query.get(order.order_brand)
+            brand_name = brand.brand_name if brand else f'Brand {order.order_brand}'
+            
+        if order.store_id:
+            store = Store.query.get(order.store_id)
+            store_name = store.store_name if store else f'Store {order.store_id}'
+        
+        # Prepare response
+        order_dict = order.to_dict(brand_name=brand_name, store_name=store_name)
+        
+        # Add line items with product names
+        order_dict['details'] = []
+        for detail in order_details:
+            product_name = f'Product {detail.product_id}'
+            if detail.product_id:
+                product = Product.query.get(detail.product_id)
+                product_name = product.product_name if product else product_name
+            
+            order_dict['details'].append(detail.to_dict(product_name=product_name))
         
         return jsonify({
             'isSuccess': True,
-            'data': order.to_dict(),
-            'message': 'Secondary order retrieved successfully'
+            'data': order_dict,
+            'message': f'Secondary order retrieved successfully with {len(order_details)} line items'
         })
         
     except Exception as e:

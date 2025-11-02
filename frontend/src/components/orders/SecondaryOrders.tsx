@@ -814,104 +814,18 @@ const SecondaryOrders: React.FC = () => {
       <Dialog 
         open={openDialog} 
         onClose={() => setOpenDialog(false)}
-        maxWidth="md"
+        maxWidth="lg"
         fullWidth
       >
-        <DialogTitle>
-          {isEditing ? 'Edit Secondary Order' : 'View Secondary Order'}
-        </DialogTitle>
-        <DialogContent>
-          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 2 }}>
-            <Box sx={{ display: 'flex', gap: 2 }}>
-              <TextField
-                fullWidth
-                label="Order Number"
-                value={selectedOrder?.order_number || ''}
-                disabled={!isEditing}
-              />
-              <TextField
-                fullWidth
-                label="Brand Name"
-                value={selectedOrder?.brand_name || ''}
-                disabled={!isEditing}
-              />
-            </Box>
-            <Box sx={{ display: 'flex', gap: 2 }}>
-              <TextField
-                fullWidth
-                label="Store Name"
-                value={selectedOrder?.store_name || ''}
-                disabled={!isEditing}
-              />
-              <TextField
-                fullWidth
-                label="City"
-                value={selectedOrder?.city || ''}
-                disabled={!isEditing}
-              />
-            </Box>
-            <Box sx={{ display: 'flex', gap: 2 }}>
-              <TextField
-                fullWidth
-                label="Locality"
-                value={selectedOrder?.locality || ''}
-                disabled={!isEditing}
-              />
-              <TextField
-                fullWidth
-                label="Trip"
-                value={selectedOrder?.trip || ''}
-                disabled={!isEditing}
-              />
-            </Box>
-            <Box sx={{ display: 'flex', gap: 2 }}>
-              <TextField
-                fullWidth
-                label="Invoice Number"
-                value={selectedOrder?.invoice_number || ''}
-                disabled={!isEditing}
-              />
-              <TextField
-                fullWidth
-                label="Order Quantity"
-                type="number"
-                value={selectedOrder?.order_quantity || ''}
-                disabled={!isEditing}
-              />
-            </Box>
-            <Box sx={{ display: 'flex', gap: 2 }}>
-              <TextField
-                fullWidth
-                label="Invoice Amount"
-                type="number"
-                value={selectedOrder?.invoice_amount || ''}
-                disabled={!isEditing}
-              />
-              <FormControl fullWidth>
-                <InputLabel>Status</InputLabel>
-                <Select
-                  value={selectedOrder?.status || 'Pending'}
-                  label="Status"
-                  disabled={!isEditing}
-                >
-                  <MenuItem value="Pending">Pending</MenuItem>
-                  <MenuItem value="Accepted">Accepted</MenuItem>
-                  <MenuItem value="In Progress">In Progress</MenuItem>
-                  <MenuItem value="Completed">Completed</MenuItem>
-                  <MenuItem value="Cancelled">Cancelled</MenuItem>
-                </Select>
-              </FormControl>
-            </Box>
-          </Box>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setOpenDialog(false)}>Cancel</Button>
-          {isEditing && (
-            <Button variant="contained" onClick={() => setOpenDialog(false)}>
-              Save
-            </Button>
-          )}
-        </DialogActions>
+        {/* Using SecondaryOrderForm for consistency */}
+        <SecondaryOrderForm 
+          editMode={true}
+          existingOrder={selectedOrder}
+          onClose={() => {
+            setOpenDialog(false);
+            loadOrders(); // Refresh the orders list after edit
+          }}
+        />
       </Dialog>
     </Box>
   );

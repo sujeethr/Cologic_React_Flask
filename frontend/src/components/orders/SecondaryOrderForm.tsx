@@ -72,9 +72,11 @@ interface SecondaryOrderFormData {
 
 interface SecondaryOrderFormProps {
   onClose?: () => void;
+  editMode?: boolean;
+  existingOrder?: any; // Using any for now since SecondaryOrder interface needs to match backend structure
 }
 
-const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
+const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose, editMode = false, existingOrder }) => {
   // Form state
   const [formData, setFormData] = useState<SecondaryOrderFormData>({
     brand: null,
@@ -142,9 +144,74 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
   // Load initial data
   useEffect(() => {
     loadBrands();
-    // Generate initial order number
-    setFormData(prev => ({ ...prev, orderNumber: generateOrderNumber() }));
-  }, []);
+    // Generate initial order number for new orders
+    if (!editMode) {
+      setFormData(prev => ({ ...prev, orderNumber: generateOrderNumber() }));
+    }
+  }, [editMode]);
+
+  // Populate form data when editing existing order
+  useEffect(() => {
+    if (editMode && existingOrder) {
+      // Pre-populate all form fields with existing order data
+      setFormData(prev => ({
+        ...prev,
+        orderNumber: existingOrder.order_number || '',
+        orderDate: existingOrder.order_date ? new Date(existingOrder.order_date) : new Date(),
+        deliveryDate: existingOrder.delivery_reqd_date ? new Date(existingOrder.delivery_reqd_date) : new Date(),
+        priority: existingOrder.status || 'Normal', // Using status as priority for now
+        // Pre-populate brand, city, warehouse, store based on existing data
+        brand: existingOrder.brand_name ? { 
+          Key: String(existingOrder.order_brand_id || existingOrder.brand_name), 
+          Value: existingOrder.brand_name 
+        } : null,
+        city: existingOrder.city ? { 
+          Key: String(existingOrder.order_city_id || existingOrder.city), 
+          Value: existingOrder.city 
+        } : null,
+        store: existingOrder.store_name ? { 
+          Key: String(existingOrder.store_id), 
+          Value: existingOrder.store_name 
+        } : null,
+        // Note: warehouse might need to be derived from origin_warehouse_id
+        warehouse: null, // Will need backend support to get warehouse name from ID
+      }));
+      
+      // Pre-populate line items if they exist
+      if (existingOrder.details && existingOrder.details.length > 0) {
+        setLineItems(existingOrder.details);
+      }
+
+      // Pre-populate dropdown options based on existing data to ensure they appear in selects
+      if (existingOrder.brand_name) {
+        setDropdownData(prev => ({
+          ...prev,
+          brands: [{ 
+            Key: String(existingOrder.order_brand_id || existingOrder.brand_name), 
+            Value: existingOrder.brand_name 
+          }]
+        }));
+      }
+      if (existingOrder.city) {
+        setDropdownData(prev => ({
+          ...prev,
+          cities: [{ 
+            Key: String(existingOrder.order_city_id || existingOrder.city), 
+            Value: existingOrder.city 
+          }]
+        }));
+      }
+      if (existingOrder.store_name) {
+        setDropdownData(prev => ({
+          ...prev,
+          stores: [{ 
+            Key: String(existingOrder.store_id), 
+            Value: existingOrder.store_name 
+          }]
+        }));
+      }
+    }
+  }, [editMode, existingOrder]);
 
   // Load brands - this is the starting point of the cascade
   const loadBrands = async () => {
@@ -530,27 +597,42 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
         })),
       };
 
-      const response = await ordersApiService.createSecondaryOrder(orderData);
+      let response;
+      if (editMode && existingOrder?.id) {
+        // Update existing order
+        response = await ordersApiService.updateSecondaryOrder(existingOrder.id, orderData);
+      } else {
+        // Create new order
+        response = await ordersApiService.createSecondaryOrder(orderData);
+      }
       
       if (response.isSuccess) {
-        setSuccess('Secondary order created successfully!');
-        // Reset form
-        setFormData({
-          brand: null,
-          city: null,
-          warehouse: null,
-          store: null,
-          product: null,
-          batchCode: null,
-          quantity: 0,
-          unitPrice: 0,
-          totalAmount: 0,
-          remarks: '',
-          orderNumber: '',
-          orderDate: new Date(),
-          deliveryDate: new Date(),
-          priority: 'Normal',
-        });
+        const successMessage = editMode ? 'Secondary order updated successfully!' : 'Secondary order created successfully!';
+        setSuccess(successMessage);
+        
+        // For edit mode, close the modal; for create mode, reset form
+        if (editMode) {
+          setTimeout(() => {
+            onClose?.();
+          }, 1500); // Give time to show success message
+        } else {
+          // Reset form for new order creation
+          setFormData({
+            brand: null,
+            city: null,
+            warehouse: null,
+            store: null,
+            product: null,
+            batchCode: null,
+            quantity: 0,
+            unitPrice: 0,
+            totalAmount: 0,
+            remarks: '',
+            orderNumber: '',
+            orderDate: new Date(),
+            deliveryDate: new Date(),
+            priority: 'Normal',
+          });
         
         // Reset line items
         setLineItems([]);
@@ -582,6 +664,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
           setTimeout(() => {
             onClose();
           }, 1500);
+        }
         }
       } else {
         setError(response.message || 'Failed to create order');
@@ -664,7 +747,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
     <Box sx={{ p: 3 }}>
       <Paper elevation={3} sx={{ p: 3 }}>
         <Typography variant="h5" gutterBottom>
-          Create Secondary Order
+          {editMode ? 'Edit Secondary Order' : 'Create Secondary Order'}
         </Typography>
         
         {error && (
@@ -1108,7 +1191,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose }) => {
                 disabled={loading.saving}
                 size="large"
               >
-                {loading.saving ? 'Creating...' : 'Create Order'}
+                {loading.saving ? (editMode ? 'Updating...' : 'Creating...') : (editMode ? 'Update Order' : 'Create Order')}
               </Button>
               
               <Button

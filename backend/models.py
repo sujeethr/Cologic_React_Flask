@@ -251,3 +251,46 @@ class SecondaryOrder(db.Model):
             'order_city_id': self.order_city_id,
             'trip_assigned': self.trip_assigned
         }
+
+
+class SecondaryOrderDetail(db.Model):
+    """Maps to existing inventory.secondaryorderdetails table in PostgreSQL"""
+    __tablename__ = 'secondaryorderdetails'
+    __table_args__ = {'schema': 'inventory'}
+    
+    # Primary key - auto-incrementing
+    order_detail_no = db.Column('order_detail_no', db.Integer, primary_key=True, autoincrement=True)
+    
+    # Foreign key to secondaryorders
+    order_no = db.Column('order_no', db.Integer, db.ForeignKey('inventory.secondaryorders.order_no'), nullable=False)
+    
+    # Product and quantity details
+    product_id = db.Column('product_id', db.Integer, db.ForeignKey('inventory.products.product_id'))
+    qty = db.Column('qty', db.Integer)
+    unit_price = db.Column('unit_price', db.Numeric(10, 0))
+    actual_qty = db.Column('actual_qty', db.Integer)
+    
+    # Batch and date information
+    batch_code = db.Column('batch_code', db.String(45), default='0')
+    mfg_date = db.Column('mfg_date', db.Date)
+    exp_date = db.Column('exp_date', db.Date)
+    
+    # Relationships
+    order = db.relationship('SecondaryOrder', backref=db.backref('details', lazy=True))
+    
+    def to_dict(self, product_name=None):
+        return {
+            'id': self.order_detail_no,
+            'order_detail_no': self.order_detail_no,
+            'order_no': self.order_no,
+            'line_number': self.order_detail_no,  # Frontend expects line_number
+            'product_id': self.product_id,
+            'product_name': product_name or f'Product {self.product_id}',
+            'batch_code': self.batch_code or '',
+            'quantity': self.qty or 0,
+            'unit_price': float(self.unit_price) if self.unit_price else 0.0,
+            'total_amount': float(self.unit_price * self.qty) if self.unit_price and self.qty else 0.0,
+            'actual_qty': self.actual_qty or 0,
+            'manufacturing_date': self.mfg_date.strftime('%Y-%m-%d') if self.mfg_date else '',
+            'expiry_date': self.exp_date.strftime('%Y-%m-%d') if self.exp_date else ''
+        }

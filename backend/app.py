@@ -59,7 +59,7 @@ def handle_preflight():
         return response
 
 # Import models and initialize db
-from models import db, CologicUser, UserSession, SecondaryOrder, Inventory, Brand, Store, Product
+from models import db, CologicUser, UserSession, SecondaryOrder, SecondaryOrderDetail, Inventory, Brand, Store, Product
 db.init_app(app)
 
 # Import and register blueprints
