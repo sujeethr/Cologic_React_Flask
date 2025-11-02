@@ -4,9 +4,9 @@ from models import db
 from sqlalchemy import text
 from datetime import datetime, date, timedelta
 
-def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, to_date=None, contract_reference='', session=None, edit_existing=True):
+def _create_brand_discount(brand_id, service_item_id, city_id, discount_perc, from_date, to_date=None, contract_reference='', session=None, edit_existing=True):
     """
-    Internal function to create brand discount record with temporal data management
+    Internal function to create city-specific brand discount record with temporal data management
     
     Logic:
     1. Close existing active record (set to_date = new from_date)  
@@ -14,7 +14,8 @@ def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, 
     
     Args:
         brand_id: Brand ID
-        service_item_id: Service item ID  
+        service_item_id: Service item ID
+        city_id: City ID (for city-specific discounts)
         discount_perc: Discount percentage (0-100)
         from_date: Start date for new discount
         to_date: End date (defaults to 2030-03-31 if None)
@@ -33,7 +34,7 @@ def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, 
     db_session = session or db.session
     
     # Validation
-    if not all([brand_id, service_item_id]) or discount_perc < 0 or discount_perc > 100:
+    if not all([brand_id, service_item_id, city_id]) or discount_perc < 0 or discount_perc > 100:
         raise ValueError("Invalid parameters")
     
     # Parse dates
@@ -50,20 +51,21 @@ def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, 
         # STEP 0: Check for existing scheduled discount (future record with to_date = 2030-03-31)
         if edit_existing:
             print(f"🔍 _create_brand_discount: Looking for existing scheduled discount")
-            print(f"🔍 Parameters: brand_id={brand_id}, service_item_id={service_item_id}, from_date={from_date}")
+            print(f"🔍 Parameters: brand_id={brand_id}, service_item_id={service_item_id}, city_id={city_id}, from_date={from_date}")
             
             # Debug: Show ALL brandpricelist records for this combination
             debug_query = text("""
                 SELECT brand_price_list_id, from_date, to_date, discount_perc
                 FROM inventory.brandpricelist 
-                WHERE brand_id = :brand_id AND service_item_id = :service_item_id
+                WHERE brand_id = :brand_id AND service_item_id = :service_item_id AND city_id = :city_id
                 ORDER BY from_date ASC
             """)
             debug_result = db_session.execute(debug_query, {
                 'brand_id': brand_id,
-                'service_item_id': service_item_id
+                'service_item_id': service_item_id,
+                'city_id': city_id
             })
-            print(f"🔍 ALL brandpricelist records for brand={brand_id}, service={service_item_id}:")
+            print(f"🔍 ALL brandpricelist records for brand={brand_id}, service={service_item_id}, city={city_id}:")
             for record in debug_result:
                 print(f"    ID: {record.brand_price_list_id}, from: {record.from_date}, to: {record.to_date}, discount: {record.discount_perc}%")
             
@@ -74,6 +76,7 @@ def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, 
                 FROM inventory.brandpricelist 
                 WHERE brand_id = :brand_id 
                   AND service_item_id = :service_item_id 
+                  AND city_id = :city_id
                   AND to_date = '2030-03-31'
                 ORDER BY 
                     CASE 
@@ -86,7 +89,8 @@ def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, 
             
             scheduled_record = db_session.execute(scheduled_query, {
                 'brand_id': brand_id,
-                'service_item_id': service_item_id
+                'service_item_id': service_item_id,
+                'city_id': city_id
             }).fetchone()
             
             print(f"🔍 Found scheduled record: {scheduled_record}")
@@ -120,6 +124,7 @@ def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, 
                     SET to_date = :new_to_date
                     WHERE brand_id = :brand_id 
                       AND service_item_id = :service_item_id 
+                      AND city_id = :city_id
                       AND from_date < :from_date
                       AND (to_date IS NULL OR to_date >= :from_date)
                       AND brand_price_list_id != :excluded_id
@@ -128,6 +133,7 @@ def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, 
                 db_session.execute(close_previous_query, {
                     'brand_id': brand_id,
                     'service_item_id': service_item_id,
+                    'city_id': city_id,
                     'from_date': from_date,
                     'new_to_date': previous_to_date,
                     'excluded_id': scheduled_record.brand_price_list_id
@@ -144,13 +150,15 @@ def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, 
             SET to_date = :new_to_date
             WHERE brand_id = :brand_id 
               AND service_item_id = :service_item_id 
+              AND city_id = :city_id
               AND (to_date IS NULL OR to_date >= CURRENT_DATE)
               AND from_date < :from_date
         """)
         
         db_session.execute(close_existing_query, {
             'brand_id': brand_id,
-            'service_item_id': service_item_id, 
+            'service_item_id': service_item_id,
+            'city_id': city_id,
             'from_date': from_date,
             'new_to_date': previous_to_date
         })
@@ -162,9 +170,9 @@ def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, 
         # STEP 3: Create new active record
         insert_query = text("""
             INSERT INTO inventory.brandpricelist 
-            (brand_price_list_id, brand_id, service_item_id, discount_perc, 
+            (brand_price_list_id, brand_id, service_item_id, city_id, discount_perc, 
              from_date, to_date, contract_reference)
-            VALUES (:brand_price_list_id, :brand_id, :service_item_id, :discount_perc,
+            VALUES (:brand_price_list_id, :brand_id, :service_item_id, :city_id, :discount_perc,
                     :from_date, :to_date, :contract_reference)
         """)
         
@@ -172,6 +180,7 @@ def _create_brand_discount(brand_id, service_item_id, discount_perc, from_date, 
             'brand_price_list_id': next_id,
             'brand_id': brand_id,
             'service_item_id': service_item_id,
+            'city_id': city_id,
             'discount_perc': float(discount_perc),
             'from_date': from_date,
             'to_date': to_date,
@@ -330,6 +339,7 @@ def get_brand_prices():
         LEFT JOIN inventory.brandpricelist bp ON (
             bp.service_item_id = cp.service_item_id 
             AND bp.brand_id = b.brand_id
+            AND bp.city_id = cp.city_id
             AND bp.from_date <= CURRENT_DATE
             AND (bp.to_date IS NULL OR bp.to_date >= CURRENT_DATE)
         )
@@ -338,6 +348,7 @@ def get_brand_prices():
             FROM inventory.brandpricelist bp_fut
             WHERE bp_fut.service_item_id = cp.service_item_id
               AND bp_fut.brand_id = b.brand_id
+              AND bp_fut.city_id = cp.city_id
               AND bp_fut.from_date > CURRENT_DATE
             ORDER BY bp_fut.from_date ASC
             LIMIT 1
@@ -701,7 +712,7 @@ def create_brand_price():
         data = request.get_json()
         
         # Validate required fields
-        required_fields = ['brand_id', 'service_item_id', 'discount_perc', 'from_date']
+        required_fields = ['brand_id', 'service_item_id', 'city_id', 'discount_perc', 'from_date']
         for field in required_fields:
             if field not in data or data[field] is None:
                 return jsonify({
@@ -713,6 +724,7 @@ def create_brand_price():
         discount_id = _create_brand_discount(
             brand_id=data['brand_id'],
             service_item_id=data['service_item_id'],
+            city_id=data['city_id'],
             discount_perc=data['discount_perc'], 
             from_date=data['from_date'],
             to_date=data.get('to_date'),  # Defaults to 2030-03-31 if None
@@ -740,11 +752,16 @@ def update_brand_price(price_id):
     try:
         data = request.get_json()
         
-        # Get existing record to extract brand_id and service_item_id
+        # Get existing record with city information for editing
         existing_query = text("""
-            SELECT brand_id, service_item_id, discount_perc, from_date, to_date, contract_reference
-            FROM inventory.brandpricelist 
-            WHERE brand_price_list_id = :price_id
+            SELECT bpl.brand_id, bpl.service_item_id, bpl.city_id, bpl.discount_perc, 
+                   bpl.from_date, bpl.to_date, bpl.contract_reference,
+                   c.city_name, b.brand_name, si.service_item_name
+            FROM inventory.brandpricelist bpl
+            JOIN inventory.cities c ON bpl.city_id = c.city_id
+            JOIN inventory.brands b ON bpl.brand_id = b.brand_id  
+            JOIN inventory.serviceitems si ON bpl.service_item_id = si.service_item_id
+            WHERE bpl.brand_price_list_id = :price_id
         """)
         
         existing_record = db.session.execute(existing_query, {'price_id': price_id}).fetchone()
@@ -792,6 +809,7 @@ def update_brand_price(price_id):
                 SET to_date = :new_to_date
                 WHERE brand_id = :brand_id 
                   AND service_item_id = :service_item_id 
+                  AND city_id = :city_id
                   AND from_date < :from_date
                   AND (to_date IS NULL OR to_date >= :from_date)
                   AND brand_price_list_id != :excluded_id
@@ -800,6 +818,7 @@ def update_brand_price(price_id):
             db.session.execute(close_previous_query, {
                 'brand_id': existing_record.brand_id,
                 'service_item_id': existing_record.service_item_id,
+                'city_id': existing_record.city_id,
                 'from_date': data['from_date'],
                 'new_to_date': previous_to_date,
                 'excluded_id': data['scheduledDiscountId']
@@ -811,6 +830,7 @@ def update_brand_price(price_id):
             new_discount_id = _create_brand_discount(
                 brand_id=existing_record.brand_id,
                 service_item_id=existing_record.service_item_id,
+                city_id=existing_record.city_id,
                 discount_perc=data['discount_perc'], 
                 from_date=data['from_date'],
                 to_date=data.get('to_date'),  # Defaults to 2030-03-31 if None
@@ -916,6 +936,7 @@ def create_brand_contract():
                 discount_id = _create_brand_discount(
                     brand_id=data['brand_id'],
                     service_item_id=data['service_item_id'],
+                    city_id=data['city_id'],
                     discount_perc=data['discount_perc'],
                     from_date=data['from_date'],
                     to_date=data['to_date'],
@@ -1088,6 +1109,7 @@ def activate_contract():
                 _create_brand_discount(
                     brand_id=data['brand_id'],
                     service_item_id=data['service_item_id'],
+                    city_id=data['city_id'],
                     discount_perc=existing_global_discount.discount_perc,
                     from_date=from_date,  # Align discount with new contract start date
                     contract_reference=f"Coordinated with Contract {contract_id}",
@@ -1121,7 +1143,8 @@ def activate_contract():
             print(f"🆕 Case 4: No existing discount - creating new discount record: {data['discount_perc']}%")
             _create_brand_discount(
                 brand_id=data['brand_id'],
-                service_item_id=data['service_item_id'], 
+                service_item_id=data['service_item_id'],
+                city_id=data['city_id'],
                 discount_perc=data['discount_perc'],
                 from_date=from_date,
                 to_date=None,  # Will default to 2030-03-31 in _create_brand_discount
@@ -1199,6 +1222,7 @@ def update_brand_contract(contract_id):
             FROM inventory.brand_contracts bc
             LEFT JOIN inventory.brandpricelist bpl ON bc.brand_id = bpl.brand_id 
                 AND bc.service_item_id = bpl.service_item_id 
+                AND bc.city_id = bpl.city_id
                 AND bpl.to_date = '2030-03-31'
             WHERE bc.contract_id = :contract_id
         """)
@@ -1262,6 +1286,7 @@ def update_brand_contract(contract_id):
                 result = _create_brand_discount(
                     brand_id=contract.brand_id,
                     service_item_id=contract.service_item_id,
+                    city_id=contract.city_id,
                     discount_perc=effective_discount,
                     from_date=data['from_date'],
                     contract_reference=f"Contract Update - Contract ID: {contract_id}",

@@ -31,6 +31,8 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
     service_item_id: 0,
     service_item_name: '',
     category: '',
+    city_id: 0,
+    city_name: '',
     city_rate: 0,
     discount_perc: 0,
     effective_price: 0,
@@ -116,6 +118,8 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
           service_item_id: priceData.service_item_id,
           service_item_name: priceData.service_name,
           category: priceData.category,
+          city_id: priceData.city_id || 0,
+          city_name: priceData.city_name || '',
           city_rate: priceData.city_rate,
           discount_perc: discountContext.discount_perc,
           effective_price: Math.round(calculatedEffectivePrice * 100) / 100,
@@ -143,6 +147,8 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
         service_item_id: 0,
         service_item_name: '',
         category: '',
+        city_id: 0,
+        city_name: '',
         city_rate: 0,
         discount_perc: 0,
         effective_price: 0,
@@ -217,6 +223,7 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
     onSubmit({
       brand_id: formData.brand_id,
       service_item_id: formData.service_item_id,
+      city_id: formData.city_id,
       discount_perc: formData.discount_perc,
       from_date: formData.from_date,
       to_date: formData.to_date || null,
@@ -235,8 +242,9 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
   return (
     <Dialog open={open} onClose={handleClose} maxWidth="md" fullWidth>
       <DialogTitle>
-        {formData.isEditingScheduled ? 'Edit Scheduled Discount' : 
-         mode === 'edit' ? 'Edit Brand Discount' : 'Duplicate Brand Discount'}
+        {formData.isEditingScheduled ? `Edit Scheduled Discount${formData.city_name ? ` for ${formData.city_name}` : ''}` : 
+         mode === 'edit' ? `Edit Brand Discount${formData.city_name ? ` for ${formData.city_name}` : ''}` : 
+         `Duplicate Brand Discount${formData.city_name ? ` from ${formData.city_name}` : ''}`}
       </DialogTitle>
       
       <DialogContent>
@@ -277,7 +285,7 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
                 <TextField
                   fullWidth
                   label="Brand"
-                  value={formData.brand_name}
+                  value={formData.brand_name || ''}
                   disabled
                   variant="outlined"
                 />
@@ -308,18 +316,26 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
               <TextField
                 fullWidth
                 label="Service Item"
-                value={formData.service_item_name}
+                value={formData.service_item_name || ''}
                 disabled
                 variant="outlined"
               />
             </Box>
           </Box>
 
-          {/* Second Row - Category and City Rate */}
+          {/* Second Row - Category, City, and City Rate */}
           <Box sx={{ display: 'flex', gap: 2 }}>
             <TextField
               label="Category"
-              value={formData.category}
+              value={formData.category || ''}
+              disabled
+              variant="outlined"
+              sx={{ flex: 1 }}
+            />
+
+            <TextField
+              label="City"
+              value={formData.city_name || ''}
               disabled
               variant="outlined"
               sx={{ flex: 1 }}
@@ -337,13 +353,21 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
           {/* Third Row - Discount and Effective Price (Dual Input) */}
           <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
             <TextField
-              label="Discount % *"
-              type="number"
-              value={formData.discount_perc}
-              onChange={(e) => handleDiscountChange(parseFloat(e.target.value) || 0)}
+              label="Discount *"
+              type="text"
+              value={formData.discount_perc || ''}
+              onChange={(e) => {
+                const value = e.target.value;
+                // Allow empty string, numbers, and decimal points
+                if (value === '' || /^\d*\.?\d*$/.test(value)) {
+                  handleDiscountChange(value === '' ? 0 : parseFloat(value) || 0);
+                }
+              }}
               variant="outlined"
               sx={{ flex: 1 }}
-              inputProps={{ step: 0.1, min: 0, max: 100 }}
+              InputProps={{
+                endAdornment: <span style={{ marginLeft: '8px', color: '#666' }}>%</span>
+              }}
             />
             
             <Typography variant="h6" sx={{ mx: 1 }}>⟷</Typography>
@@ -363,7 +387,7 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
           <TextField
             label="From Date *"
             type="date"
-            value={formData.from_date}
+            value={formData.from_date || ''}
             onChange={(e) => setFormData(prev => ({
               ...prev,
               from_date: e.target.value
@@ -376,7 +400,7 @@ const BrandPriceModal: React.FC<BrandPriceModalProps> = ({
           <TextField
             fullWidth
             label="Contract Reference"
-            value={formData.contract_reference}
+            value={formData.contract_reference || ''}
             onChange={(e) => setFormData(prev => ({
               ...prev,
               contract_reference: e.target.value
