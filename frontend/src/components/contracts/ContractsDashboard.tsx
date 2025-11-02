@@ -15,6 +15,8 @@ import {
   Button,
 } from "@mui/material";
 import { Refresh as RefreshIcon } from '@mui/icons-material';
+import ServiceCategoriesList from './ServiceCategoriesList';
+import ServiceItemsList from './ServiceItemsList';
 import CityPriceList from './CityPriceList';
 import BrandPriceList from './BrandPriceList';
 import ContractsView from './ContractsView';
@@ -57,13 +59,13 @@ const ContractsDashboard: React.FC = () => {
       }
 
       // Load service categories for all tabs
-      const categoriesResponse: any = await apiService.get('/contracts/dropdown/service-categories');
+      const categoriesResponse: any = await apiService.get('/contracts/service-categories?format=dropdown');
       if (categoriesResponse.isSuccess) {
         setCategories(categoriesResponse.data || []);
       }
 
-      // Load brands for Brand Price List tab
-      if (activeTab === 1) {
+      // Load brands for Brand Price List tab (now tab index 3)
+      if (activeTab === 3) {
         const brandsResponse: any = await apiService.get('/orders/dropdown/brands');
         if (brandsResponse.isSuccess) {
           setBrands(brandsResponse.data || []);
@@ -85,6 +87,8 @@ const ContractsDashboard: React.FC = () => {
       {/* Aligned Tabs and Filters */}
       <Box display="flex" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
         <Tabs value={activeTab} onChange={handleTabChange}>
+          <Tab label="Service Categories" />
+          <Tab label="Service Items" />
           <Tab label="City Price List" />
           <Tab label="Brand Price List" />
           <Tab label="Contracts" />
@@ -93,7 +97,7 @@ const ContractsDashboard: React.FC = () => {
         {/* Filters based on active tab */}
         <Box display="flex" gap={1.5} alignItems="center">
           {/* Brand filter - only show for Brand Price List */}
-          {activeTab === 1 && (
+          {activeTab === 3 && (
             <Autocomplete
               multiple
               size="small"
@@ -125,31 +129,35 @@ const ContractsDashboard: React.FC = () => {
             />
           )}
 
-          {/* City filter - show for all tabs */}
-          <Autocomplete
-            size="small"
-            options={cities}
-            getOptionLabel={(option) => option.Value}
-            value={cityFilter}
-            onChange={(_, newValue) => setCityFilter(newValue)}
-            sx={{ minWidth: 160 }}
-            renderInput={(params) => (
-              <TextField {...params} label="City" variant="outlined" />
-            )}
-          />
+          {/* City filter - show for City Price List and Brand Price List tabs */}
+          {(activeTab === 2 || activeTab === 3) && (
+            <Autocomplete
+              size="small"
+              options={cities}
+              getOptionLabel={(option) => option.Value}
+              value={cityFilter}
+              onChange={(_, newValue) => setCityFilter(newValue)}
+              sx={{ minWidth: 160 }}
+              renderInput={(params) => (
+                <TextField {...params} label="City" variant="outlined" />
+              )}
+            />
+          )}
 
-          {/* Category filter - show for all tabs */}
-          <Autocomplete
-            size="small"
-            options={categories}
-            getOptionLabel={(option) => option.Value}
-            value={categoryFilter}
-            onChange={(_, newValue) => setCategoryFilter(newValue)}
-            sx={{ minWidth: 160 }}
-            renderInput={(params) => (
-              <TextField {...params} label="Category" variant="outlined" />
-            )}
-          />
+          {/* Category filter - show for Service Items, City Price List, and Brand Price List */}
+          {(activeTab === 1 || activeTab === 2 || activeTab === 3) && (
+            <Autocomplete
+              size="small"
+              options={categories}
+              getOptionLabel={(option) => option.Value}
+              value={categoryFilter}
+              onChange={(_, newValue) => setCategoryFilter(newValue)}
+              sx={{ minWidth: 160 }}
+              renderInput={(params) => (
+                <TextField {...params} label="Category" variant="outlined" />
+              )}
+            />
+          )}
           
           <Button
             variant="outlined"
@@ -167,20 +175,26 @@ const ContractsDashboard: React.FC = () => {
       </Box>
 
       {/* Tab Content */}
-      {activeTab === 0 && (
+      {activeTab === 0 && <ServiceCategoriesList />}
+      {activeTab === 1 && (
+        <ServiceItemsList 
+          categoryFilter={categoryFilter}
+        />
+      )}
+      {activeTab === 2 && (
         <CityPriceList 
           cityFilter={cityFilter}
           categoryFilter={categoryFilter}
         />
       )}
-      {activeTab === 1 && (
+      {activeTab === 3 && (
         <BrandPriceList 
           brandFilter={brandFilter}
           cityFilter={cityFilter}
           categoryFilter={categoryFilter}
         />
       )}
-      {activeTab === 2 && <ContractsView />}
+      {activeTab === 4 && <ContractsView />}
     </Box>
   );
 };

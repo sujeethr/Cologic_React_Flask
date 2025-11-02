@@ -63,3 +63,22 @@ export interface Contract {
   approval_status: string;
   contract_reference: string | null;
 }
+
+export interface ServiceCategory {
+  id: number;
+  name: string;
+  description: string;
+  is_active: boolean;
+  created_at: string | null;
+}
+
+export interface ServiceItem {
+  id: number;
+  name: string;
+  category_id: number;
+  category_name: string;
+  rate_agmt_reqd: boolean;
+  qty_agmt_reqd: boolean;
+  is_active: boolean;
+  created_at: string | null;
+}

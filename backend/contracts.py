@@ -483,10 +483,70 @@ def get_contracts():
     except Exception as e:
         return jsonify({'isSuccess': False, 'message': str(e)}), 500
 
-@contracts_bp.route('/dropdown/service-categories', methods=['GET'])
+@contracts_bp.route('/service-categories', methods=['GET'])
 @jwt_required()
 def get_service_categories():
-    """Get service categories for dropdown selection"""
+    """Get service categories - supports both dropdown and full data formats"""
+    try:
+        # Check if this is a dropdown request
+        format_type = request.args.get('format', 'full')
+        
+        if format_type == 'dropdown':
+            # Dropdown format for filters
+            query = text("""
+                SELECT 
+                    service_cat_id as "Key",
+                    service_cat_name as "Value"
+                FROM inventory.servicecategories
+                WHERE is_active = true
+                ORDER BY service_cat_name
+            """)
+            
+            result = db.session.execute(query)
+            categories = []
+            for row in result:
+                categories.append({
+                    'Key': str(row.Key),
+                    'Value': row.Value
+                })
+        else:
+            # Full format for management UI
+            query = text("""
+                SELECT 
+                    service_cat_id as id,
+                    service_cat_name as name,
+                    description,
+                    is_active,
+                    created_at
+                FROM inventory.servicecategories 
+                WHERE is_active = true
+                ORDER BY service_cat_name
+            """)
+            
+            result = db.session.execute(query)
+            categories = []
+            for row in result:
+                categories.append({
+                    'id': row.id,
+                    'name': row.name,
+                    'description': row.description,
+                    'is_active': row.is_active,
+                    'created_at': row.created_at.isoformat() if row.created_at else None
+                })
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': categories,
+            'count': len(categories)
+        })
+    except Exception as e:
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+# Maintain backward compatibility for dropdown endpoint
+@contracts_bp.route('/dropdown/service-categories', methods=['GET'])
+@jwt_required()
+def get_service_categories_dropdown_compat():
+    """Backward compatibility endpoint for dropdown selection"""
     try:
         query = text("""
             SELECT 
@@ -1260,6 +1320,321 @@ def update_brand_contract(contract_id):
             'isSuccess': True,
             'message': 'Contract updated successfully',
             'data': {'contract_id': contract_id}
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+# Service Categories Management Endpoints
+
+@contracts_bp.route('/service-categories', methods=['POST'])
+@jwt_required()
+def create_service_category():
+    """Create new service category"""
+    try:
+        data = request.get_json()
+        
+        # Validate required fields
+        if not data.get('name'):
+            return jsonify({
+                'isSuccess': False, 
+                'message': 'Category name is required'
+            }), 400
+        
+        # Insert new service category
+        insert_query = text("""
+            INSERT INTO inventory.servicecategories 
+            (service_cat_name, description, is_active, created_at)
+            VALUES (:name, :description, :is_active, CURRENT_TIMESTAMP)
+            RETURNING service_cat_id
+        """)
+        
+        params = {
+            'name': data['name'],
+            'description': data.get('description', ''),
+            'is_active': data.get('is_active', True)
+        }
+        
+        result = db.session.execute(insert_query, params)
+        new_id = result.fetchone()[0]
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Service category created successfully',
+            'data': {'id': new_id}
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/service-categories/<int:category_id>', methods=['PUT'])
+@jwt_required()
+def update_service_category(category_id):
+    """Update existing service category"""
+    try:
+        data = request.get_json()
+        
+        # Validate required fields
+        if not data.get('name'):
+            return jsonify({
+                'isSuccess': False, 
+                'message': 'Category name is required'
+            }), 400
+        
+        # Update service category
+        update_query = text("""
+            UPDATE inventory.servicecategories 
+            SET service_cat_name = :name,
+                description = :description,
+                is_active = :is_active
+            WHERE service_cat_id = :category_id
+        """)
+        
+        params = {
+            'name': data['name'],
+            'description': data.get('description', ''),
+            'is_active': data.get('is_active', True),
+            'category_id': category_id
+        }
+        
+        db.session.execute(update_query, params)
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Service category updated successfully'
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/service-categories/<int:category_id>', methods=['DELETE'])
+@jwt_required()
+def delete_service_category(category_id):
+    """Soft delete service category (set is_active = false)"""
+    try:
+        # Check if category has associated service items
+        check_query = text("""
+            SELECT COUNT(*) as count
+            FROM inventory.serviceitems 
+            WHERE service_cat_id = :category_id AND is_active = true
+        """)
+        
+        result = db.session.execute(check_query, {'category_id': category_id})
+        count = result.fetchone().count
+        
+        if count > 0:
+            return jsonify({
+                'isSuccess': False,
+                'message': f'Cannot delete category. {count} active service items are associated with this category.'
+            }), 400
+        
+        # Soft delete the category
+        delete_query = text("""
+            UPDATE inventory.servicecategories 
+            SET is_active = false
+            WHERE service_cat_id = :category_id
+        """)
+        
+        db.session.execute(delete_query, {'category_id': category_id})
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Service category deleted successfully'
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+# Service Items Management Endpoints
+@contracts_bp.route('/service-items', methods=['GET'])
+@jwt_required()
+def get_service_items():
+    """Get all service items with category information"""
+    category_id = request.args.get('category_id')
+    
+    base_query = """
+        SELECT 
+            si.service_item_id as id,
+            si.service_item_name as name,
+            si.service_cat_id as category_id,
+            sc.service_cat_name as category_name,
+            si.rate_agmt_reqd,
+            si.qty_agmt_reqd,
+            si.is_active,
+            si.created_at
+        FROM inventory.serviceitems si
+        LEFT JOIN inventory.servicecategories sc ON si.service_cat_id = sc.service_cat_id
+        WHERE si.is_active = true
+    """
+    
+    params = {}
+    if category_id:
+        base_query += " AND si.service_cat_id = :category_id"
+        params['category_id'] = category_id
+    
+    base_query += " ORDER BY sc.service_cat_name, si.service_item_name"
+    
+    query = text(base_query)
+    
+    try:
+        result = db.session.execute(query, params)
+        items = []
+        for row in result:
+            items.append({
+                'id': row.id,
+                'name': row.name,
+                'category_id': row.category_id,
+                'category_name': row.category_name,
+                'rate_agmt_reqd': row.rate_agmt_reqd,
+                'qty_agmt_reqd': row.qty_agmt_reqd,
+                'is_active': row.is_active,
+                'created_at': row.created_at.isoformat() if row.created_at else None
+            })
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': items,
+            'count': len(items)
+        })
+    except Exception as e:
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/service-items', methods=['POST'])
+@jwt_required()
+def create_service_item():
+    """Create new service item"""
+    try:
+        data = request.get_json()
+        
+        # Validate required fields
+        required_fields = ['name', 'category_id']
+        for field in required_fields:
+            if not data.get(field):
+                return jsonify({
+                    'isSuccess': False, 
+                    'message': f'Missing required field: {field}'
+                }), 400
+        
+        # Insert new service item
+        insert_query = text("""
+            INSERT INTO inventory.serviceitems 
+            (service_item_name, service_cat_id, rate_agmt_reqd, qty_agmt_reqd, is_active, created_at)
+            VALUES (:name, :category_id, :rate_agmt_reqd, :qty_agmt_reqd, :is_active, CURRENT_TIMESTAMP)
+            RETURNING service_item_id
+        """)
+        
+        params = {
+            'name': data['name'],
+            'category_id': data['category_id'],
+            'rate_agmt_reqd': data.get('rate_agmt_reqd', False),
+            'qty_agmt_reqd': data.get('qty_agmt_reqd', False),
+            'is_active': data.get('is_active', True)
+        }
+        
+        result = db.session.execute(insert_query, params)
+        new_id = result.fetchone()[0]
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Service item created successfully',
+            'data': {'id': new_id}
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/service-items/<int:item_id>', methods=['PUT'])
+@jwt_required()
+def update_service_item(item_id):
+    """Update existing service item"""
+    try:
+        data = request.get_json()
+        
+        # Validate required fields
+        required_fields = ['name', 'category_id']
+        for field in required_fields:
+            if not data.get(field):
+                return jsonify({
+                    'isSuccess': False, 
+                    'message': f'Missing required field: {field}'
+                }), 400
+        
+        # Update service item
+        update_query = text("""
+            UPDATE inventory.serviceitems 
+            SET service_item_name = :name,
+                service_cat_id = :category_id,
+                rate_agmt_reqd = :rate_agmt_reqd,
+                qty_agmt_reqd = :qty_agmt_reqd,
+                is_active = :is_active
+            WHERE service_item_id = :item_id
+        """)
+        
+        params = {
+            'name': data['name'],
+            'category_id': data['category_id'],
+            'rate_agmt_reqd': data.get('rate_agmt_reqd', False),
+            'qty_agmt_reqd': data.get('qty_agmt_reqd', False),
+            'is_active': data.get('is_active', True),
+            'item_id': item_id
+        }
+        
+        db.session.execute(update_query, params)
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Service item updated successfully'
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+@contracts_bp.route('/service-items/<int:item_id>', methods=['DELETE'])
+@jwt_required()
+def delete_service_item(item_id):
+    """Soft delete service item (set is_active = false)"""
+    try:
+        # Check if item is used in any price lists or contracts
+        check_queries = [
+            ("city pricelists", "SELECT COUNT(*) as count FROM inventory.citypricelist WHERE service_item_id = :item_id AND is_active = true"),
+            ("brand pricelists", "SELECT COUNT(*) as count FROM inventory.brandpricelist WHERE service_item_id = :item_id"),
+            ("contracts", "SELECT COUNT(*) as count FROM inventory.brandcontracts WHERE service_item_id = :item_id AND is_active = true")
+        ]
+        
+        for check_name, check_sql in check_queries:
+            result = db.session.execute(text(check_sql), {'item_id': item_id})
+            count = result.fetchone().count
+            
+            if count > 0:
+                return jsonify({
+                    'isSuccess': False,
+                    'message': f'Cannot delete service item. It is referenced in {count} {check_name}.'
+                }), 400
+        
+        # Soft delete the service item
+        delete_query = text("""
+            UPDATE inventory.serviceitems 
+            SET is_active = false
+            WHERE service_item_id = :item_id
+        """)
+        
+        db.session.execute(delete_query, {'item_id': item_id})
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Service item deleted successfully'
         })
         
     except Exception as e:
