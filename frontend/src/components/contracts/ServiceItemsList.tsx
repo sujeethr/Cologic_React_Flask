@@ -136,10 +136,11 @@ const ServiceItemsList: React.FC<ServiceItemsListProps> = ({ categoryFilter }) =
   
   // Compact column widths for tighter layout
   const [columnWidths, setColumnWidths] = useState<{[key: string]: number}>({
-    name: 250,
-    category: 180,
-    agreements: 180,
-    status: 120,
+    name: 220,
+    category: 160,
+    rate_agreement: 130,
+    qty_agreement: 130,
+    status: 100,
     actions: 120
   });
 
@@ -407,10 +408,22 @@ const ServiceItemsList: React.FC<ServiceItemsListProps> = ({ categoryFilter }) =
                     Category
                   </ResizableTableCell>
                   <ResizableTableCell
-                    width={columnWidths.agreements}
-                    onResize={(width) => handleColumnResize('agreements', width)}
+                    width={columnWidths.rate_agreement}
+                    onResize={(width) => handleColumnResize('rate_agreement', width)}
+                    sortable
+                    sortDirection={sortBy === 'rate_agmt_reqd' ? sortOrder : undefined}
+                    onSort={() => handleSort('rate_agmt_reqd')}
                   >
-                    Agreements
+                    Rate Agreement
+                  </ResizableTableCell>
+                  <ResizableTableCell
+                    width={columnWidths.qty_agreement}
+                    onResize={(width) => handleColumnResize('qty_agreement', width)}
+                    sortable
+                    sortDirection={sortBy === 'qty_agmt_reqd' ? sortOrder : undefined}
+                    onSort={() => handleSort('qty_agmt_reqd')}
+                  >
+                    Qty Agreement
                   </ResizableTableCell>
                   <ResizableTableCell
                     width={columnWidths.status}
@@ -432,7 +445,7 @@ const ServiceItemsList: React.FC<ServiceItemsListProps> = ({ categoryFilter }) =
               <TableBody>
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={5} align="center" sx={{ py: 4 }}>
+                    <TableCell colSpan={6} align="center" sx={{ py: 4 }}>
                       <CircularProgress size={32} />
                       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                         Loading items...
@@ -441,7 +454,7 @@ const ServiceItemsList: React.FC<ServiceItemsListProps> = ({ categoryFilter }) =
                   </TableRow>
                 ) : sortedItems.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={5} align="center" sx={{ py: 4 }}>
+                    <TableCell colSpan={6} align="center" sx={{ py: 4 }}>
                       <Typography variant="body2" color="text.secondary">
                         No service items found
                       </Typography>
@@ -462,18 +475,60 @@ const ServiceItemsList: React.FC<ServiceItemsListProps> = ({ categoryFilter }) =
                     >
                       <TableCell sx={{ fontSize: '0.75rem', py: 0.5 }}>
                         {item.name}
-                        {item.qty_agmt_reqd && <span style={{ color: 'primary.main' }}> *</span>}
                       </TableCell>
                       <TableCell sx={{ fontSize: '0.75rem', py: 0.5 }}>{item.category_name}</TableCell>
-                      <TableCell sx={{ fontSize: '0.75rem', py: 0.5 }}>
-                        <Box display="flex" flexDirection="column" gap={0.2}>
-                          {item.rate_agmt_reqd && (
-                            <Chip label="Rate" size="small" color="primary" variant="outlined" sx={{ fontSize: '0.6rem', height: 16 }} />
+                      <TableCell align="center" sx={{ fontSize: '0.75rem', py: 0.5 }}>
+                        <Box display="flex" alignItems="center" justifyContent="center">
+                          {item.rate_agmt_reqd ? (
+                            <Box sx={{ 
+                              color: 'success.main', 
+                              fontWeight: 'bold', 
+                              fontSize: '1.1rem',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}>
+                              ✓
+                            </Box>
+                          ) : (
+                            <Box sx={{ 
+                              color: 'error.main', 
+                              fontWeight: 'bold', 
+                              fontSize: '1.1rem',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}>
+                              ✗
+                            </Box>
                           )}
-                          {item.qty_agmt_reqd && (
-                            <Chip label="Qty" size="small" color="secondary" variant="outlined" sx={{ fontSize: '0.6rem', height: 16 }} />
+                        </Box>
+                      </TableCell>
+                      <TableCell align="center" sx={{ fontSize: '0.75rem', py: 0.5 }}>
+                        <Box display="flex" alignItems="center" justifyContent="center">
+                          {item.qty_agmt_reqd ? (
+                            <Box sx={{ 
+                              color: 'success.main', 
+                              fontWeight: 'bold', 
+                              fontSize: '1.1rem',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}>
+                              ✓
+                            </Box>
+                          ) : (
+                            <Box sx={{ 
+                              color: 'error.main', 
+                              fontWeight: 'bold', 
+                              fontSize: '1.1rem',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center'
+                            }}>
+                              ✗
+                            </Box>
                           )}
-                          {!item.rate_agmt_reqd && !item.qty_agmt_reqd && '-'}
                         </Box>
                       </TableCell>
                       <TableCell sx={{ fontSize: '0.75rem', py: 0.5 }}>

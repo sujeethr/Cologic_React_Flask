@@ -138,71 +138,77 @@ const ServiceItemModal: React.FC<ServiceItemModalProps> = ({
         {(submitLoading || loading) && <CircularProgress size={24} sx={{ color: 'white' }} />}
       </DialogTitle>
 
-      <DialogContent sx={{ pt: 3 }}>
+      <DialogContent sx={{ pt: 4, pb: 3, px: 4 }}>
         {error && (
-          <Alert severity="error" sx={{ mb: 2 }}>
+          <Alert severity="error" sx={{ mb: 3 }}>
             {error}
           </Alert>
         )}
 
         {successMessage && (
-          <Alert severity="success" sx={{ mb: 2 }}>
+          <Alert severity="success" sx={{ mb: 3 }}>
             {successMessage}
           </Alert>
         )}
 
-        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-          {/* First Row - Service Name and Category */}
-          <Box sx={{ display: 'flex', gap: 2 }}>
-            <TextField
-              fullWidth
-              label="Service Name *"
-              value={formData.name}
-              onChange={(e) => setFormData(prev => ({
-                ...prev,
-                name: e.target.value
-              }))}
-              variant="outlined"
-              disabled={submitLoading || loading}
-              sx={{ flex: 1.5 }}
-            />
-
-            <Autocomplete
-              fullWidth
-              options={categories}
-              getOptionLabel={(option) => option.name}
-              value={selectedCategory || null}
-              onChange={(_, newValue) => {
-                setFormData(prev => ({
+        <Box sx={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+          {/* Service Information Section */}
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+            <Typography variant="h6" sx={{ color: 'text.primary', fontWeight: 600, mb: 1 }}>
+              Service Information
+            </Typography>
+            
+            <Box sx={{ display: 'flex', gap: 3 }}>
+              <TextField
+                fullWidth
+                label="Service Name *"
+                value={formData.name}
+                onChange={(e) => setFormData(prev => ({
                   ...prev,
-                  category_id: newValue?.id || null
-                }));
-              }}
-              loading={loading}
-              disabled={submitLoading || loading}
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  label="Category *"
-                  variant="outlined"
-                />
-              )}
-              sx={{ flex: 1 }}
-            />
+                  name: e.target.value
+                }))}
+                variant="outlined"
+                disabled={submitLoading || loading}
+                sx={{ flex: 1.5 }}
+              />
+
+              <Autocomplete
+                fullWidth
+                options={categories}
+                getOptionLabel={(option) => option.name}
+                value={selectedCategory || null}
+                onChange={(_, newValue) => {
+                  setFormData(prev => ({
+                    ...prev,
+                    category_id: newValue?.id || null
+                  }));
+                }}
+                loading={loading}
+                disabled={submitLoading || loading}
+                renderInput={(params) => (
+                  <TextField
+                    {...params}
+                    label="Category *"
+                    variant="outlined"
+                  />
+                )}
+                sx={{ flex: 1 }}
+              />
+            </Box>
           </Box>
 
-          {/* Second Row - Agreement Requirements */}
+          {/* Agreement Requirements Section */}
           <Box sx={{ 
             bgcolor: 'grey.50', 
-            p: 2, 
-            borderRadius: 1,
+            p: 3, 
+            borderRadius: 2,
             border: '1px solid',
             borderColor: 'grey.300'
           }}>
-            <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>
+            <Typography variant="h6" sx={{ mb: 3, fontWeight: 600, color: 'text.primary' }}>
               Agreement Requirements
             </Typography>
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
               <FormControlLabel
                 control={
                   <Switch
@@ -214,7 +220,12 @@ const ServiceItemModal: React.FC<ServiceItemModalProps> = ({
                     disabled={submitLoading || loading}
                   />
                 }
-                label="Rate Agreement Required"
+                label={
+                  <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                    Rate Agreement Required
+                  </Typography>
+                }
+                sx={{ ml: 0, mb: 1 }}
               />
               <FormControlLabel
                 control={
@@ -227,7 +238,12 @@ const ServiceItemModal: React.FC<ServiceItemModalProps> = ({
                     disabled={submitLoading || loading}
                   />
                 }
-                label="Quantity Agreement Required"
+                label={
+                  <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                    Quantity Agreement Required
+                  </Typography>
+                }
+                sx={{ ml: 0 }}
               />
             </Box>
           </Box>
@@ -263,14 +279,26 @@ const ServiceItemModal: React.FC<ServiceItemModalProps> = ({
         </Box>
       </DialogContent>
 
-      <DialogActions>
-        <Button onClick={handleClose} disabled={submitLoading}>
+      <DialogActions sx={{ 
+        p: 3, 
+        gap: 2, 
+        borderTop: '1px solid', 
+        borderTopColor: 'grey.200',
+        justifyContent: 'flex-end'
+      }}>
+        <Button 
+          onClick={handleClose} 
+          disabled={submitLoading}
+          variant="outlined"
+          sx={{ minWidth: 100 }}
+        >
           Cancel
         </Button>
         <Button 
           onClick={handleSubmit} 
           variant="contained" 
           disabled={submitLoading || loading || !formData.name.trim() || !formData.category_id}
+          sx={{ minWidth: 100 }}
         >
           {submitLoading ? 'Saving...' : (mode === 'edit' ? 'Update' : 'Create')}
         </Button>
