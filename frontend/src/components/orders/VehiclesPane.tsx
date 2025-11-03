@@ -172,6 +172,7 @@ interface VehiclesPaneProps {
   onTripUnassignment: (tripId: number) => void;
   assignmentLoading: string | null;
   loading: boolean;
+  selectedCity: string;
 }
 
 const VehiclesPane: React.FC<VehiclesPaneProps> = ({
@@ -179,7 +180,8 @@ const VehiclesPane: React.FC<VehiclesPaneProps> = ({
   onTripAssignment,
   onTripUnassignment,
   assignmentLoading,
-  loading
+  loading,
+  selectedCity
 }) => {
   if (loading) {
     return (
@@ -193,10 +195,13 @@ const VehiclesPane: React.FC<VehiclesPaneProps> = ({
     return (
       <Box display="flex" flexDirection="column" alignItems="center" justifyContent="center" flex={1} p={3}>
         <Typography variant="h6" color="text.secondary" gutterBottom>
-          No Vehicles Available
+          {selectedCity === 'All' ? 'Select a City to Start Trip Planning' : 'No Vehicles Available'}
         </Typography>
         <Typography variant="body2" color="text.secondary" textAlign="center">
-          No vehicles found for the selected city.
+          {selectedCity === 'All' 
+            ? 'Choose a city from the dropdown above to view pending orders and available vehicles.'
+            : 'No vehicles found for the selected city.'
+          }
         </Typography>
       </Box>
     );

@@ -215,9 +215,10 @@ interface OrdersPaneProps {
   orders: (PendingOrder | BrandGroup)[];
   planningMode: 'brand' | 'invoice';
   loading: boolean;
+  selectedCity: string;
 }
 
-const OrdersPane: React.FC<OrdersPaneProps> = ({ orders, planningMode, loading }) => {
+const OrdersPane: React.FC<OrdersPaneProps> = ({ orders, planningMode, loading, selectedCity }) => {
   if (loading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" flex={1}>
@@ -230,10 +231,13 @@ const OrdersPane: React.FC<OrdersPaneProps> = ({ orders, planningMode, loading }
     return (
       <Box display="flex" flexDirection="column" alignItems="center" justifyContent="center" flex={1} p={3}>
         <Typography variant="h6" color="text.secondary" gutterBottom>
-          No Pending Orders
+          {selectedCity === 'All' ? 'Select a City to Start Trip Planning' : 'No Pending Orders'}
         </Typography>
         <Typography variant="body2" color="text.secondary" textAlign="center">
-          All orders for tomorrow have been assigned to trips, or there are no orders scheduled for delivery.
+          {selectedCity === 'All' 
+            ? 'Choose a city from the dropdown above to view pending orders and available vehicles.'
+            : 'All orders for tomorrow have been assigned to trips, or there are no orders scheduled for delivery.'
+          }
         </Typography>
       </Box>
     );

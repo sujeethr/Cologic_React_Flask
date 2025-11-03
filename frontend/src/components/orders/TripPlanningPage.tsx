@@ -24,8 +24,6 @@ import {
   useSensors,
 } from '@dnd-kit/core';
 import {
-  arrayMove,
-  SortableContext,
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
 import { RefreshOutlined, CalendarToday } from '@mui/icons-material';
@@ -234,94 +232,89 @@ const TripPlanningPage: React.FC = () => {
       <Box sx={{ padding: 3 }}>
         {/* Header Section */}
         <Paper sx={{ padding: 2, marginBottom: 3 }}>
-          <Box display="flex" alignItems="center" justifyContent="space-between" mb={2}>
+          {/* Top Row: Title + Controls */}
+          <Box display="flex" alignItems="center" justifyContent="space-between" mb={2} sx={{ flexWrap: 'wrap', gap: 2 }}>
             <Box display="flex" alignItems="center">
               <CalendarToday sx={{ mr: 1, color: 'primary.main' }} />
               <Typography variant="h4" component="h1">
                 Trip Planning
               </Typography>
+              <Typography variant="subtitle2" color="textSecondary" sx={{ ml: 2 }}>
+                Planning for {getTomorrowDate()}
+              </Typography>
             </Box>
-            <Button
-              variant="outlined"
-              startIcon={<RefreshOutlined />}
-              onClick={handleRefresh}
-              disabled={loading}
-            >
-              Refresh
-            </Button>
-          </Box>
-
-          <Typography variant="subtitle1" color="textSecondary" gutterBottom>
-            Planning delivery trips for {getTomorrowDate()}
-          </Typography>
-
-          {/* Controls */}
-          <Stack direction="row" spacing={3} alignItems="flex-start" sx={{ mt: 2, flexWrap: 'wrap', gap: 2 }}>
-            <Box sx={{ minWidth: 200 }}>
+            
+            <Box display="flex" alignItems="center" gap={2} sx={{ flexWrap: 'wrap' }}>
+              {/* Planning Mode Switch */}
               <FormControlLabel
                 control={
                   <Switch
                     checked={planningMode === 'brand'}
                     onChange={(e) => setPlanningMode(e.target.checked ? 'brand' : 'invoice')}
                     color="primary"
+                    size="small"
                   />
                 }
                 label={
-                  <Box>
-                    <Typography variant="body2" fontWeight="bold">
-                      {planningMode === 'brand' ? 'Brand Level' : 'Invoice Level'}
-                    </Typography>
-                    <Typography variant="caption" color="textSecondary">
-                      {planningMode === 'brand' ? 
-                        'Group orders by brand' : 
-                        'Individual order assignment'
-                      }
-                    </Typography>
-                  </Box>
+                  <Typography variant="body2" fontWeight="bold">
+                    {planningMode === 'brand' ? 'Brand Level' : 'Invoice Level'}
+                  </Typography>
                 }
-                sx={{ alignItems: 'flex-start' }}
               />
-            </Box>
 
-            <Box sx={{ minWidth: 150 }}>
-              <FormControl fullWidth size="small">
-                <InputLabel>City</InputLabel>
-                <Select
-                  value={selectedCity}
-                  onChange={(e) => setSelectedCity(e.target.value)}
-                  label="City"
-                >
-                  <MenuItem value="All">All Cities</MenuItem>
-                  {cities.map((city) => (
-                    <MenuItem key={city} value={city}>
-                      {city}
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Box>
+              {/* City Selection */}
+              <Box sx={{ minWidth: 150 }}>
+                <FormControl fullWidth size="small">
+                  <InputLabel>City</InputLabel>
+                  <Select
+                    value={selectedCity}
+                    onChange={(e) => setSelectedCity(e.target.value)}
+                    label="City"
+                  >
+                    <MenuItem value="All">Select City</MenuItem>
+                    {cities.map((city) => (
+                      <MenuItem key={city} value={city}>
+                        {city}
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+              </Box>
 
-            <Box display="flex" gap={1} alignItems="center" sx={{ flexGrow: 1 }}>
-              <Chip
-                label={`${getOrdersCount()} Orders`}
-                color="primary"
+              {/* Status Chips */}
+              <Box display="flex" gap={1} alignItems="center">
+                <Chip
+                  label={`${getOrdersCount()} Orders`}
+                  color="primary"
+                  variant="outlined"
+                  size="small"
+                />
+                <Chip
+                  label={`${availableVehicles.length} Vehicles`}
+                  color="secondary"
+                  variant="outlined"
+                  size="small"
+                />
+                <Chip
+                  label={`${availableVehicles.filter(v => v.is_assigned).length} Assigned`}
+                  color="success"
+                  variant="outlined"
+                  size="small"
+                />
+              </Box>
+
+              {/* Refresh Button */}
+              <Button
                 variant="outlined"
+                startIcon={<RefreshOutlined />}
+                onClick={handleRefresh}
+                disabled={loading}
                 size="small"
-              />
-              <Chip
-                label={`${availableVehicles.length} Vehicles`}
-                color="secondary"
-                variant="outlined"
-                size="small"
-              />
-              <Chip
-                label={`${availableVehicles.filter(v => v.is_assigned).length} Assigned`}
-                color="success"
-                variant="outlined"
-                size="small"
-              />
+              >
+                Refresh
+              </Button>
             </Box>
-          </Stack>
+          </Box>
         </Paper>
 
         {/* Error Alert */}
@@ -348,6 +341,7 @@ const TripPlanningPage: React.FC = () => {
               orders={pendingOrders}
               planningMode={planningMode}
               loading={loading}
+              selectedCity={selectedCity}
             />
           </Paper>
 
@@ -368,6 +362,7 @@ const TripPlanningPage: React.FC = () => {
               onTripUnassignment={handleTripUnassignment}
               assignmentLoading={assignmentLoading}
               loading={loading}
+              selectedCity={selectedCity}
             />
           </Paper>
         </Stack>
