@@ -1135,8 +1135,13 @@ def assign_orders_to_trip():
             trip = existing_trip
             print(f"📋 Using existing trip: {trip.trip_id}")
         else:
+            # Generate next trip_id manually since table doesn't have auto-increment
+            max_trip_id = db.session.query(db.func.max(Trip.trip_id)).scalar() or 0
+            next_trip_id = max_trip_id + 1
+            
             # Create new trip
             trip = Trip(
+                trip_id=next_trip_id,
                 trip_date=tomorrow,
                 trip_city=city or vehicle.city,
                 trip_type='Secondary Order Delivery',
@@ -1144,7 +1149,7 @@ def assign_orders_to_trip():
                 assigned_driver=None  # Driver will be assigned later
             )
             db.session.add(trip)
-            db.session.flush()  # Get trip_id
+            db.session.flush()  # Flush to ensure trip is persisted
             print(f"✨ Created new trip: {trip.trip_id}")
         
         # Get orders to assign based on mode

@@ -301,7 +301,7 @@ class Trip(db.Model):
     __tablename__ = 'trips'
     __table_args__ = {'schema': 'inventory'}
     
-    trip_id = db.Column('trip_id', db.Integer, primary_key=True, autoincrement=True)
+    trip_id = db.Column('trip_id', db.Integer, primary_key=True)
     trip_date = db.Column('trip_date', db.DateTime)
     trip_city = db.Column('trip_city', db.Text)
     trip_type = db.Column('trip_type', db.Text)
