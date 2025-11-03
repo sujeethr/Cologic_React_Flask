@@ -40,7 +40,7 @@ import VehiclesPane from './VehiclesPane';
 const TripPlanningPage: React.FC = () => {
   // State management
   const [planningMode, setPlanningMode] = useState<'brand' | 'invoice'>('brand');
-  const [selectedCity, setSelectedCity] = useState<string>('All');
+  const [selectedCity, setSelectedCity] = useState<string>('');
   const [planningDate, setPlanningDate] = useState<string>('');
   const [pendingOrders, setPendingOrders] = useState<(PendingOrder | BrandGroup)[]>([]);
   const [availableVehicles, setAvailableVehicles] = useState<Vehicle[]>([]);
@@ -63,23 +63,26 @@ const TripPlanningPage: React.FC = () => {
 
   // Load initial data
   const loadData = useCallback(async () => {
+    // Only load data if a specific city is selected
+    if (!selectedCity || selectedCity === '') {
+      setPendingOrders([]);
+      setAvailableVehicles([]);
+      setLoading(false);
+      return;
+    }
+    
     setLoading(true);
     setError(null);
 
     try {
-      // Load pending orders and vehicles in parallel
-      // Pass 'All' as empty string to backend to get global results
-      const cityParam = selectedCity === 'All' ? '' : selectedCity;
-      
-      const [ordersResult, vehiclesResult, citiesResult] = await Promise.all([
-        tripPlanningService.getPendingOrders(cityParam, undefined, planningMode), // No date filter
-        tripPlanningService.getAvailableVehicles(cityParam, undefined), // No date filter
-        tripPlanningService.getCities()
+      // Load pending orders and vehicles in parallel for the selected city
+      const [ordersResult, vehiclesResult] = await Promise.all([
+        tripPlanningService.getPendingOrders(selectedCity, undefined, planningMode), // No date filter
+        tripPlanningService.getAvailableVehicles(selectedCity, undefined) // No date filter
       ]);
 
       setPendingOrders(ordersResult.orders);
       setAvailableVehicles(vehiclesResult.vehicles);
-      setCities(citiesResult);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -95,6 +98,7 @@ const TripPlanningPage: React.FC = () => {
         setCities(citiesResult);
       } catch (err: any) {
         console.error('Error loading cities:', err);
+        setError(`Failed to load cities: ${err.message}`);
       }
     };
     loadCities();
@@ -123,7 +127,7 @@ const TripPlanningPage: React.FC = () => {
         orders: orderIds,
         mode: planningMode,
         planning_date: planningDate,
-        city: selectedCity === 'All' ? '' : selectedCity
+        city: selectedCity
       };
 
       const result = await tripPlanningService.assignOrdersToTrip(request);
@@ -245,7 +249,7 @@ const TripPlanningPage: React.FC = () => {
             orders: orderIds,
             mode: planningMode,
             planning_date: planningDate,
-            city: selectedCity === 'All' ? '' : selectedCity
+            city: selectedCity
           };
 
           const result = await tripPlanningService.assignOrdersToTrip(request);
@@ -312,6 +316,9 @@ const TripPlanningPage: React.FC = () => {
     );
   }
 
+  // Show city selection prompt when no city is selected
+  const showCitySelectionPrompt = !selectedCity || selectedCity === '';
+
   return (
     <DndContext
       sensors={sensors}
@@ -359,8 +366,9 @@ const TripPlanningPage: React.FC = () => {
                     value={selectedCity}
                     onChange={(e) => setSelectedCity(e.target.value)}
                     label="City"
+                    displayEmpty
                   >
-                    <MenuItem value="All">Select City</MenuItem>
+                    <MenuItem value="">Select City</MenuItem>
                     {cities.map((city) => (
                       <MenuItem key={city} value={city}>
                         {city}
@@ -370,38 +378,40 @@ const TripPlanningPage: React.FC = () => {
                 </FormControl>
               </Box>
 
-              {/* Status Chips */}
-              <Box display="flex" gap={1} alignItems="center">
-                <Chip
-                  label={`${getOrdersCount()} Orders`}
-                  color="primary"
-                  variant="outlined"
-                  size="small"
-                />
-                <Chip
-                  label={`${availableVehicles.length} Vehicles`}
-                  color="secondary"
-                  variant="outlined"
-                  size="small"
-                />
-                <Chip
-                  label={`${availableVehicles.filter(v => v.is_assigned).length} Assigned`}
-                  color="success"
-                  variant="outlined"
-                  size="small"
-                />
-                {hasChanges && (
+              {/* Status Chips - Only show when city is selected */}
+              {!showCitySelectionPrompt && (
+                <Box display="flex" gap={1} alignItems="center">
                   <Chip
-                    label={`${getStagedVehiclesCount()} Staged`}
+                    label={`${getOrdersCount()} Orders`}
                     color="primary"
-                    variant="filled"
+                    variant="outlined"
                     size="small"
                   />
-                )}
-              </Box>
+                  <Chip
+                    label={`${availableVehicles.length} Vehicles`}
+                    color="secondary"
+                    variant="outlined"
+                    size="small"
+                  />
+                  <Chip
+                    label={`${availableVehicles.filter(v => v.is_assigned).length} Assigned`}
+                    color="success"
+                    variant="outlined"
+                    size="small"
+                  />
+                  {hasChanges && (
+                    <Chip
+                      label={`${getStagedVehiclesCount()} Staged`}
+                      color="primary"
+                      variant="filled"
+                      size="small"
+                    />
+                  )}
+                </Box>
+              )}
 
-              {/* Staging Controls */}
-              {hasChanges && (
+              {/* Staging Controls - Only show when city is selected */}
+              {!showCitySelectionPrompt && hasChanges && (
                 <>
                   <Button
                     variant="outlined"
@@ -446,50 +456,64 @@ const TripPlanningPage: React.FC = () => {
         )}
 
         {/* Main Content */}
-        <Stack direction="row" spacing={3} sx={{ height: 'calc(100vh - 280px)' }}>
-          {/* Orders Pane - Left Side */}
-          <Paper sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-            <Box sx={{ p: 2, borderBottom: '1px solid #e0e0e0' }}>
-              <Typography variant="h6" component="h2">
-                📋 Pending Orders
-              </Typography>
-              <Typography variant="body2" color="textSecondary">
-                Drag orders to vehicles to create trips
-              </Typography>
-            </Box>
-            
-            <OrdersPane
-              orders={pendingOrders}
-              planningMode={planningMode}
-              loading={loading}
-              selectedCity={selectedCity}
-              stagedAssignments={stagedAssignments}
-              onRemoveStaging={handleRemoveStaging}
-            />
+        {showCitySelectionPrompt ? (
+          <Paper sx={{ p: 6, textAlign: 'center', minHeight: 400, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+            <Typography variant="h5" color="textSecondary" gutterBottom>
+              🏙️ Select a City to Start Trip Planning
+            </Typography>
+            <Typography variant="body1" color="textSecondary" sx={{ mb: 3 }}>
+              Trip planning must be done at city level. Please select a city from the dropdown above to view orders and vehicles.
+            </Typography>
+            <Typography variant="body2" color="textSecondary">
+              Available cities: {cities.length > 0 ? cities.join(', ') : 'Loading...'}
+            </Typography>
           </Paper>
+        ) : (
+          <Stack direction="row" spacing={3} sx={{ height: 'calc(100vh - 280px)' }}>
+            {/* Orders Pane - Left Side */}
+            <Paper sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+              <Box sx={{ p: 2, borderBottom: '1px solid #e0e0e0' }}>
+                <Typography variant="h6" component="h2">
+                  📋 Pending Orders
+                </Typography>
+                <Typography variant="body2" color="textSecondary">
+                  Drag orders to vehicles to create trips
+                </Typography>
+              </Box>
+              
+              <OrdersPane
+                orders={pendingOrders}
+                planningMode={planningMode}
+                loading={loading}
+                selectedCity={selectedCity}
+                stagedAssignments={stagedAssignments}
+                onRemoveStaging={handleRemoveStaging}
+              />
+            </Paper>
 
-          {/* Vehicles Pane - Right Side */}
-          <Paper sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-            <Box sx={{ p: 2, borderBottom: '1px solid #e0e0e0' }}>
-              <Typography variant="h6" component="h2">
-                🚛 Available Vehicles
-              </Typography>
-              <Typography variant="body2" color="textSecondary">
-                Drop orders here to assign trips
-              </Typography>
-            </Box>
-            
-            <VehiclesPane
-              vehicles={availableVehicles}
-              onTripAssignment={handleTripAssignment}
-              onTripUnassignment={handleTripUnassignment}
-              assignmentLoading={assignmentLoading}
-              loading={loading}
-              selectedCity={selectedCity}
-              stagedAssignments={stagedAssignments}
-            />
-          </Paper>
-        </Stack>
+            {/* Vehicles Pane - Right Side */}
+            <Paper sx={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
+              <Box sx={{ p: 2, borderBottom: '1px solid #e0e0e0' }}>
+                <Typography variant="h6" component="h2">
+                  🚛 Available Vehicles
+                </Typography>
+                <Typography variant="body2" color="textSecondary">
+                  Drop orders here to assign trips
+                </Typography>
+              </Box>
+              
+              <VehiclesPane
+                vehicles={availableVehicles}
+                onTripAssignment={handleTripAssignment}
+                onTripUnassignment={handleTripUnassignment}
+                assignmentLoading={assignmentLoading}
+                loading={loading}
+                selectedCity={selectedCity}
+                stagedAssignments={stagedAssignments}
+              />
+            </Paper>
+          </Stack>
+        )}
 
         {/* Instructions */}
         <Paper sx={{ p: 2, mt: 3, backgroundColor: '#f5f5f5' }}>

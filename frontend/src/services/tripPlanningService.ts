@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api/v1';
 
 export interface PendingOrder {
   order_no?: number;
@@ -91,7 +91,7 @@ class TripPlanningService {
       params.append('mode', mode);
 
       const response = await axios.get(
-        `${API_BASE_URL}/api/v1/orders/trip-planning/pending-orders?${params.toString()}`,
+        `${API_BASE_URL}/orders/trip-planning/pending-orders?${params.toString()}`,
         { headers: this.getAuthHeaders() }
       );
 
@@ -123,7 +123,7 @@ class TripPlanningService {
       if (planningDate) params.append('planning_date', planningDate);
 
       const response = await axios.get(
-        `${API_BASE_URL}/api/v1/orders/trip-planning/available-vehicles?${params.toString()}`,
+        `${API_BASE_URL}/orders/trip-planning/available-vehicles?${params.toString()}`,
         { headers: this.getAuthHeaders() }
       );
 
@@ -148,7 +148,7 @@ class TripPlanningService {
   async assignOrdersToTrip(request: TripAssignmentRequest): Promise<TripAssignmentResponse> {
     try {
       const response = await axios.post(
-        `${API_BASE_URL}/api/v1/orders/trip-planning/assign-trip`,
+        `${API_BASE_URL}/orders/trip-planning/assign-trip`,
         request,
         { headers: this.getAuthHeaders() }
       );
@@ -173,8 +173,8 @@ class TripPlanningService {
   ): Promise<TripAssignmentResponse> {
     try {
       const response = await axios.post(
-        `${API_BASE_URL}/api/v1/orders/trip-planning/unassign-trip`,
-        { trip_id: tripId, orders },
+        `${API_BASE_URL}/orders/trip-planning/unassign-trip`,
+        { trip_id: tripId },
         { headers: this.getAuthHeaders() }
       );
 
@@ -194,14 +194,13 @@ class TripPlanningService {
    */
   async getCities(): Promise<string[]> {
     try {
-      // Use the dropdown cities endpoint to get all available cities
-      const response = await axios.get('/api/v1/orders/dropdown/cities', {
+      // Use the simple cities endpoint to get all available cities
+      const response = await axios.get(`${API_BASE_URL}/orders/cities`, {
         headers: this.getAuthHeaders()
       });
       
       if (response.data.isSuccess && Array.isArray(response.data.data)) {
-        // Extract city names from the dropdown format
-        return response.data.data.map((item: any) => item.Value);
+        return response.data.data;
       }
       
       return [];
