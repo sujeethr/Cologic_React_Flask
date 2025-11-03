@@ -26,6 +26,7 @@ interface DroppableVehicleCardProps {
   onTripAssignment: (vehicleId: string, orderIds: string[]) => void;
   onTripUnassignment: (tripId: number) => void;
   isLoading: boolean;
+  stagedAssignments: Map<string, string>;
 }
 
 const DroppableVehicleCard: React.FC<DroppableVehicleCardProps> = ({
@@ -33,7 +34,12 @@ const DroppableVehicleCard: React.FC<DroppableVehicleCardProps> = ({
   onTripAssignment,
   onTripUnassignment,
   isLoading,
+  stagedAssignments,
 }) => {
+  // Calculate staged orders for this vehicle
+  const stagedOrdersForVehicle = Array.from(stagedAssignments.entries())
+    .filter(([orderKey, vehicleId]) => vehicleId === vehicle.vehicleid);
+  const stagedOrdersCount = stagedOrdersForVehicle.length;
   const { setNodeRef, isOver } = useDroppable({
     id: `vehicle-${vehicle.vehicleid}`,
     data: {
@@ -136,6 +142,7 @@ const DroppableVehicleCard: React.FC<DroppableVehicleCardProps> = ({
               {vehicle.city}
             </Typography>
 
+            {/* Existing committed trip */}
             {isAssigned && vehicle.trip_info && (
               <Box sx={{ mt: 1, p: 1, backgroundColor: 'rgba(76, 175, 80, 0.1)', borderRadius: 1 }}>
                 <Box display="flex" alignItems="center" justifyContent="space-between">
@@ -159,6 +166,18 @@ const DroppableVehicleCard: React.FC<DroppableVehicleCardProps> = ({
                 </Box>
               </Box>
             )}
+
+            {/* Staged assignments (not yet committed) */}
+            {stagedOrdersCount > 0 && (
+              <Box sx={{ mt: 1, p: 1, backgroundColor: 'rgba(33, 150, 243, 0.1)', borderRadius: 1, border: '1px dashed #2196f3' }}>
+                <Box display="flex" alignItems="center" gap={1}>
+                  <CheckCircleIcon sx={{ fontSize: 16, color: 'primary.main' }} />
+                  <Typography variant="body2" fontWeight="bold" color="primary.main">
+                    {stagedOrdersCount} staged order{stagedOrdersCount > 1 ? 's' : ''} (pending commit)
+                  </Typography>
+                </Box>
+              </Box>
+            )}
           </Stack>
         </CardContent>
       </Card>
@@ -173,6 +192,7 @@ interface VehiclesPaneProps {
   assignmentLoading: string | null;
   loading: boolean;
   selectedCity: string;
+  stagedAssignments: Map<string, string>;
 }
 
 const VehiclesPane: React.FC<VehiclesPaneProps> = ({
@@ -181,7 +201,8 @@ const VehiclesPane: React.FC<VehiclesPaneProps> = ({
   onTripUnassignment,
   assignmentLoading,
   loading,
-  selectedCity
+  selectedCity,
+  stagedAssignments
 }) => {
   if (loading) {
     return (
@@ -233,6 +254,7 @@ const VehiclesPane: React.FC<VehiclesPaneProps> = ({
               onTripAssignment={onTripAssignment}
               onTripUnassignment={onTripUnassignment}
               isLoading={assignmentLoading === vehicle.vehicleid}
+              stagedAssignments={stagedAssignments}
             />
           </ListItem>
         ))}

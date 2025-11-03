@@ -48,6 +48,11 @@ const TripPlanningPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [assignmentLoading, setAssignmentLoading] = useState<string | null>(null);
+  
+  // Staging system for trip assignments (before backend commit)
+  const [stagedAssignments, setStagedAssignments] = useState<Map<string, string>>(new Map()); // orderKey -> vehicleId
+  const [hasChanges, setHasChanges] = useState(false);
+  const [commitLoading, setCommitLoading] = useState(false);
 
   // Initialize planning date to tomorrow
   useEffect(() => {
@@ -58,22 +63,17 @@ const TripPlanningPage: React.FC = () => {
 
   // Load initial data
   const loadData = useCallback(async () => {
-    // Only load data if a specific city is selected (not "All")
-    if (selectedCity === 'All') {
-      setPendingOrders([]);
-      setAvailableVehicles([]);
-      setLoading(false);
-      return;
-    }
-    
     setLoading(true);
     setError(null);
 
     try {
       // Load pending orders and vehicles in parallel
+      // Pass 'All' as empty string to backend to get global results
+      const cityParam = selectedCity === 'All' ? '' : selectedCity;
+      
       const [ordersResult, vehiclesResult, citiesResult] = await Promise.all([
-        tripPlanningService.getPendingOrders(selectedCity, undefined, planningMode), // No date filter
-        tripPlanningService.getAvailableVehicles(selectedCity, undefined), // No date filter
+        tripPlanningService.getPendingOrders(cityParam, undefined, planningMode), // No date filter
+        tripPlanningService.getAvailableVehicles(cityParam, undefined), // No date filter
         tripPlanningService.getCities()
       ]);
 
@@ -144,7 +144,7 @@ const TripPlanningPage: React.FC = () => {
     }
   };
 
-  // Handle drag end event
+  // Handle drag end event (now stages assignments instead of immediate commit)
   const handleDragEnd = (event: any) => {
     const { active, over } = event;
 
@@ -158,18 +158,24 @@ const TripPlanningPage: React.FC = () => {
     const draggedData = active.data?.current;
     if (!draggedData) return;
 
-    let orderIds: string[] = [];
+    let orderKey: string = '';
     
     if (draggedData.type === 'order') {
       // Individual order
-      orderIds = [draggedData.order.order_no.toString()];
+      orderKey = `order_${draggedData.order.order_no}`;
     } else if (draggedData.type === 'brand_group') {
       // Brand group - use the group key
-      orderIds = [draggedData.group.group_key];
+      orderKey = `group_${draggedData.group.group_key}`;
     }
     
-    if (orderIds.length > 0) {
-      handleTripAssignment(vehicleData.vehicleid, orderIds);
+    if (orderKey) {
+      // Stage the assignment (don't commit to backend yet)
+      setStagedAssignments(prev => {
+        const newAssignments = new Map(prev);
+        newAssignments.set(orderKey, vehicleData.vehicleid);
+        return newAssignments;
+      });
+      setHasChanges(true);
     }
   };
 
@@ -194,6 +200,84 @@ const TripPlanningPage: React.FC = () => {
     loadData();
   };
 
+  // Handle removing staged assignment (unstage)
+  const handleRemoveStaging = (orderKey: string) => {
+    setStagedAssignments(prev => {
+      const newAssignments = new Map(prev);
+      newAssignments.delete(orderKey);
+      return newAssignments;
+    });
+    setHasChanges(stagedAssignments.size > 1);
+  };
+
+  // Handle clearing all staged assignments
+  const handleClearStaging = () => {
+    setStagedAssignments(new Map());
+    setHasChanges(false);
+  };
+
+  // Handle committing all staged assignments to backend
+  const handleCommitChanges = async () => {
+    if (stagedAssignments.size === 0) return;
+
+    setCommitLoading(true);
+    const errors: string[] = [];
+
+    try {
+      // Group assignments by vehicle for efficient processing
+      const vehicleAssignments = new Map<string, string[]>();
+      
+      stagedAssignments.forEach((vehicleId, orderKey) => {
+        if (!vehicleAssignments.has(vehicleId)) {
+          vehicleAssignments.set(vehicleId, []);
+        }
+        
+        // Extract the actual order identifier from the key
+        const orderIdentifier = orderKey.replace(/^(order_|group_)/, '');
+        vehicleAssignments.get(vehicleId)!.push(orderIdentifier);
+      });
+
+      // Process each vehicle's assignments
+      const assignmentPromises = Array.from(vehicleAssignments.entries()).map(async ([vehicleId, orderIds]) => {
+        try {
+          const request: TripAssignmentRequest = {
+            vehicle_id: vehicleId,
+            orders: orderIds,
+            mode: planningMode,
+            planning_date: planningDate,
+            city: selectedCity === 'All' ? '' : selectedCity
+          };
+
+          const result = await tripPlanningService.assignOrdersToTrip(request);
+
+          if (!result.isSuccess) {
+            return `Vehicle ${vehicleId}: ${result.message}`;
+          }
+          return null;
+        } catch (err: any) {
+          return `Vehicle ${vehicleId}: ${err.message}`;
+        }
+      });
+
+      const results = await Promise.all(assignmentPromises);
+      const failedAssignments = results.filter((error): error is string => error !== null);
+      errors.push(...failedAssignments);
+
+      if (errors.length > 0) {
+        setError(`Some assignments failed: ${errors.join('; ')}`);
+      } else {
+        // Clear staging and refresh data
+        setStagedAssignments(new Map());
+        setHasChanges(false);
+        await loadData();
+      }
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setCommitLoading(false);
+    }
+  };
+
   const getTomorrowDate = () => {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
@@ -210,6 +294,11 @@ const TripPlanningPage: React.FC = () => {
       return (pendingOrders as BrandGroup[]).reduce((sum, group) => sum + group.order_count, 0);
     }
     return pendingOrders.length;
+  };
+
+  const getStagedVehiclesCount = () => {
+    const stagedVehicles = new Set(Array.from(stagedAssignments.values()));
+    return stagedVehicles.size;
   };
 
   if (loading) {
@@ -301,14 +390,46 @@ const TripPlanningPage: React.FC = () => {
                   variant="outlined"
                   size="small"
                 />
+                {hasChanges && (
+                  <Chip
+                    label={`${getStagedVehiclesCount()} Staged`}
+                    color="primary"
+                    variant="filled"
+                    size="small"
+                  />
+                )}
               </Box>
+
+              {/* Staging Controls */}
+              {hasChanges && (
+                <>
+                  <Button
+                    variant="outlined"
+                    onClick={handleClearStaging}
+                    disabled={commitLoading}
+                    size="small"
+                    color="secondary"
+                  >
+                    Clear All
+                  </Button>
+                  <Button
+                    variant="contained"
+                    onClick={handleCommitChanges}
+                    disabled={commitLoading}
+                    size="small"
+                    color="primary"
+                  >
+                    {commitLoading ? 'Committing...' : `Commit ${stagedAssignments.size} Changes`}
+                  </Button>
+                </>
+              )}
 
               {/* Refresh Button */}
               <Button
                 variant="outlined"
                 startIcon={<RefreshOutlined />}
                 onClick={handleRefresh}
-                disabled={loading}
+                disabled={loading || commitLoading}
                 size="small"
               >
                 Refresh
@@ -342,6 +463,8 @@ const TripPlanningPage: React.FC = () => {
               planningMode={planningMode}
               loading={loading}
               selectedCity={selectedCity}
+              stagedAssignments={stagedAssignments}
+              onRemoveStaging={handleRemoveStaging}
             />
           </Paper>
 
@@ -363,6 +486,7 @@ const TripPlanningPage: React.FC = () => {
               assignmentLoading={assignmentLoading}
               loading={loading}
               selectedCity={selectedCity}
+              stagedAssignments={stagedAssignments}
             />
           </Paper>
         </Stack>

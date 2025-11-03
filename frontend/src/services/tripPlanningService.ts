@@ -194,13 +194,17 @@ class TripPlanningService {
    */
   async getCities(): Promise<string[]> {
     try {
-      // This endpoint might already exist in your orders service
-      // For now, we'll derive cities from pending orders
-      const { orders } = await this.getPendingOrders();
-      const cities = Array.from(new Set(orders.map(order => 
-        'city' in order ? order.city : ''
-      ))).filter(Boolean);
-      return cities;
+      // Use the dropdown cities endpoint to get all available cities
+      const response = await axios.get('/api/v1/orders/dropdown/cities', {
+        headers: this.getAuthHeaders()
+      });
+      
+      if (response.data.isSuccess && Array.isArray(response.data.data)) {
+        // Extract city names from the dropdown format
+        return response.data.data.map((item: any) => item.Value);
+      }
+      
+      return [];
     } catch (error) {
       console.error('Error fetching cities:', error);
       return [];

@@ -953,8 +953,9 @@ def get_pending_orders_for_trip_planning():
         ).outerjoin(
             Store, SecondaryOrder.store_id == Store.store_id
         ).filter(
-            SecondaryOrder.order_status != 'Trip Assigned',  # Exclude already assigned orders
-            SecondaryOrder.trip_assigned.is_(None)  # Ensure not already assigned to a trip
+            # Include all orders except truly completed ones
+            # Allow 'Pending', 'Trip Assigned', and other statuses except completed/delivered
+            SecondaryOrder.order_status.notin_(['Completed', 'Delivered', 'Closed', 'Cancelled'])
         )
         
         # Apply city filter if provided
@@ -1190,8 +1191,8 @@ def assign_orders_to_trip():
             for order_no in orders:
                 order = db.session.query(SecondaryOrder).filter(
                     SecondaryOrder.order_no == order_no,
-                    SecondaryOrder.order_status != 'Trip Assigned',
-                    SecondaryOrder.trip_assigned.is_(None)
+                    # Allow reassignment of orders - only exclude completed orders
+                    SecondaryOrder.order_status.notin_(['Completed', 'Delivered', 'Closed', 'Cancelled'])
                 ).first()
                 
                 if order:

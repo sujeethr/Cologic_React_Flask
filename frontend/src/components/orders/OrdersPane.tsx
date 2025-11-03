@@ -8,24 +8,31 @@ import {
   Stack,
   CircularProgress,
   List,
-  ListItem
+  ListItem,
+  Button,
+  IconButton
 } from '@mui/material';
 import {
   useDraggable
 } from '@dnd-kit/core';
-import { 
+import {
   LocalShipping, 
   Store, 
   Inventory,
-  BusinessCenter
+  BusinessCenter,
+  Clear as ClearIcon,
+  CheckCircle as CheckCircleIcon
 } from '@mui/icons-material';
 import { PendingOrder, BrandGroup } from '../../services/tripPlanningService';
 
 interface DraggableOrderCardProps {
   order: PendingOrder;
+  isStaged: boolean;
+  stagedVehicleId?: string;
+  onRemoveStaging: (orderKey: string) => void;
 }
 
-const DraggableOrderCard: React.FC<DraggableOrderCardProps> = ({ order }) => {
+const DraggableOrderCard: React.FC<DraggableOrderCardProps> = ({ order, isStaged, stagedVehicleId, onRemoveStaging }) => {
   const {
     attributes,
     listeners,
@@ -37,13 +44,14 @@ const DraggableOrderCard: React.FC<DraggableOrderCardProps> = ({ order }) => {
     data: {
       type: 'order',
       order
-    }
+    },
+    disabled: isStaged // Disable dragging if staged
   });
 
   const style = transform ? {
     transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`,
-    opacity: isDragging ? 0.5 : 1,
-  } : undefined;
+    opacity: isDragging ? 0.5 : (isStaged ? 0.6 : 1),
+  } : { opacity: isStaged ? 0.6 : 1 };
 
   return (
     <Card 
@@ -106,6 +114,26 @@ const DraggableOrderCard: React.FC<DraggableOrderCardProps> = ({ order }) => {
               </Typography>
             </Box>
           )}
+          
+          {/* Staging indicator and controls */}
+          {isStaged && (
+            <Box display="flex" justifyContent="space-between" alignItems="center" mt={1} 
+                 sx={{ backgroundColor: '#f0f8ff', p: 1, borderRadius: 1, border: '1px solid #e3f2fd' }}>
+              <Box display="flex" alignItems="center" gap={1}>
+                <CheckCircleIcon sx={{ fontSize: 16, color: 'success.main' }} />
+                <Typography variant="caption" color="success.main" fontWeight="bold">
+                  Assigned to {stagedVehicleId}
+                </Typography>
+              </Box>
+              <IconButton
+                size="small"
+                onClick={() => onRemoveStaging(`order_${order.order_no}`)}
+                sx={{ color: 'error.main' }}
+              >
+                <ClearIcon fontSize="small" />
+              </IconButton>
+            </Box>
+          )}
         </Stack>
       </CardContent>
     </Card>
@@ -114,9 +142,12 @@ const DraggableOrderCard: React.FC<DraggableOrderCardProps> = ({ order }) => {
 
 interface DraggableBrandGroupProps {
   group: BrandGroup;
+  isStaged: boolean;
+  stagedVehicleId?: string;
+  onRemoveStaging: (orderKey: string) => void;
 }
 
-const DraggableBrandGroup: React.FC<DraggableBrandGroupProps> = ({ group }) => {
+const DraggableBrandGroup: React.FC<DraggableBrandGroupProps> = ({ group, isStaged, stagedVehicleId, onRemoveStaging }) => {
   const {
     attributes,
     listeners,
@@ -128,13 +159,14 @@ const DraggableBrandGroup: React.FC<DraggableBrandGroupProps> = ({ group }) => {
     data: {
       type: 'brand_group',
       group
-    }
+    },
+    disabled: isStaged // Disable dragging if staged
   });
 
   const style = transform ? {
     transform: `translate3d(${transform.x}px, ${transform.y}px, 0)`,
-    opacity: isDragging ? 0.5 : 1,
-  } : undefined;
+    opacity: isDragging ? 0.5 : (isStaged ? 0.6 : 1),
+  } : { opacity: isStaged ? 0.6 : 1 };
 
   return (
     <Card 
@@ -205,6 +237,26 @@ const DraggableBrandGroup: React.FC<DraggableBrandGroupProps> = ({ group }) => {
               {group.order_numbers.length > 2 && ` +${group.order_numbers.length - 2} more`}
             </Typography>
           </Box>
+          
+          {/* Staging indicator and controls */}
+          {isStaged && (
+            <Box display="flex" justifyContent="space-between" alignItems="center" mt={2} 
+                 sx={{ backgroundColor: '#f0f8ff', p: 1.5, borderRadius: 1, border: '2px solid #e3f2fd' }}>
+              <Box display="flex" alignItems="center" gap={1}>
+                <CheckCircleIcon sx={{ fontSize: 18, color: 'success.main' }} />
+                <Typography variant="body2" color="success.main" fontWeight="bold">
+                  Brand assigned to {stagedVehicleId}
+                </Typography>
+              </Box>
+              <IconButton
+                size="small"
+                onClick={() => onRemoveStaging(`group_${group.group_key}`)}
+                sx={{ color: 'error.main' }}
+              >
+                <ClearIcon fontSize="small" />
+              </IconButton>
+            </Box>
+          )}
         </Stack>
       </CardContent>
     </Card>
@@ -216,9 +268,11 @@ interface OrdersPaneProps {
   planningMode: 'brand' | 'invoice';
   loading: boolean;
   selectedCity: string;
+  stagedAssignments: Map<string, string>;
+  onRemoveStaging: (orderKey: string) => void;
 }
 
-const OrdersPane: React.FC<OrdersPaneProps> = ({ orders, planningMode, loading, selectedCity }) => {
+const OrdersPane: React.FC<OrdersPaneProps> = ({ orders, planningMode, loading, selectedCity, stagedAssignments, onRemoveStaging }) => {
   if (loading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" flex={1}>
@@ -253,15 +307,34 @@ const OrdersPane: React.FC<OrdersPaneProps> = ({ orders, planningMode, loading, 
       </Typography>
       
       <List sx={{ p: 0 }}>
-        {orders.map((item, index) => (
-          <ListItem key={index} sx={{ p: 0, mb: 1 }}>
-            {planningMode === 'brand' ? (
-              <DraggableBrandGroup group={item as BrandGroup} />
-            ) : (
-              <DraggableOrderCard order={item as PendingOrder} />
-            )}
-          </ListItem>
-        ))}
+        {orders.map((item, index) => {
+          // Check if this item is staged
+          const orderKey = planningMode === 'brand' 
+            ? `group_${(item as BrandGroup).group_key}`
+            : `order_${(item as PendingOrder).order_no}`;
+          const isStaged = stagedAssignments.has(orderKey);
+          const stagedVehicleId = stagedAssignments.get(orderKey);
+          
+          return (
+            <ListItem key={index} sx={{ p: 0, mb: 1 }}>
+              {planningMode === 'brand' ? (
+                <DraggableBrandGroup 
+                  group={item as BrandGroup} 
+                  isStaged={isStaged}
+                  stagedVehicleId={stagedVehicleId}
+                  onRemoveStaging={onRemoveStaging}
+                />
+              ) : (
+                <DraggableOrderCard 
+                  order={item as PendingOrder} 
+                  isStaged={isStaged}
+                  stagedVehicleId={stagedVehicleId}
+                  onRemoveStaging={onRemoveStaging}
+                />
+              )}
+            </ListItem>
+          );
+        })}
       </List>
       
       <Box sx={{ mt: 2, p: 2, backgroundColor: '#f5f5f5', borderRadius: 1 }}>
