@@ -1093,12 +1093,15 @@ def assign_orders_to_trip():
     """Assign orders to a vehicle for trip planning"""
     try:
         data = request.get_json()
+        print(f"📥 Raw request data: {data}")
         
         vehicle_id = data.get('vehicle_id')
         orders = data.get('orders', [])  # List of order numbers or brand groups
         planning_mode = data.get('mode', 'brand')
         planning_date = data.get('planning_date')
         city = data.get('city')
+        
+        print(f"📋 Parsed request: vehicle_id={vehicle_id}, orders={orders}, mode={planning_mode}, city={city}")
         
         if not vehicle_id or not orders:
             return jsonify({
@@ -1156,27 +1159,30 @@ def assign_orders_to_trip():
         if planning_mode == 'brand':
             # orders contains brand group keys like "brand_id_city"
             order_updates = []
+            print(f"🔍 Processing brand mode assignment. Orders received: {orders}")
             for group_key in orders:
                 try:
+                    print(f"📋 Processing group_key: '{group_key}'")
                     brand_id, group_city = group_key.split('_', 1)
                     brand_id = int(brand_id)
+                    print(f"🎯 Parsed: brand_id={brand_id}, group_city='{group_city}'")
                     
-                    # Find all pending orders for this brand in this city for tomorrow
+                    # Find all pending orders for this brand in this city (relaxed filters for debugging)
                     brand_orders = db.session.query(SecondaryOrder).filter(
                         SecondaryOrder.order_brand == brand_id,
                         SecondaryOrder.order_city == group_city,
-                        SecondaryOrder.delivery_reqd_date == tomorrow.date(),
-                        SecondaryOrder.order_status != 'Trip Assigned',
-                        SecondaryOrder.trip_assigned.is_(None)
+                        SecondaryOrder.trip_assigned.is_(None)  # Only check if not already assigned
                     ).all()
                     
+                    print(f"🔎 Found {len(brand_orders)} orders for brand {brand_id} in {group_city}")
                     for order in brand_orders:
+                        print(f"📦 Assigning order {order.order_no} to trip {trip.trip_id}")
                         order.trip_assigned = trip.trip_id
                         order.order_status = 'Trip Assigned'
                         order_updates.append(order.order_no)
                         
-                except ValueError:
-                    print(f"⚠️  Invalid group key format: {group_key}")
+                except ValueError as e:
+                    print(f"⚠️  Invalid group key format: {group_key}, error: {e}")
                     continue
         else:
             # Invoice level - orders contains individual order numbers
