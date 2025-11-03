@@ -294,3 +294,65 @@ class SecondaryOrderDetail(db.Model):
             'manufacturing_date': self.mfg_date.strftime('%Y-%m-%d') if self.mfg_date else '',
             'expiry_date': self.exp_date.strftime('%Y-%m-%d') if self.exp_date else ''
         }
+
+
+class Trip(db.Model):
+    """Maps to existing inventory.trips table in PostgreSQL"""
+    __tablename__ = 'trips'
+    __table_args__ = {'schema': 'inventory'}
+    
+    trip_id = db.Column('trip_id', db.Integer, primary_key=True, autoincrement=True)
+    trip_date = db.Column('trip_date', db.DateTime)
+    trip_city = db.Column('trip_city', db.Text)
+    trip_type = db.Column('trip_type', db.Text)
+    trip_vehicle_id = db.Column('trip_vehicle_id', db.String(255))
+    assigned_driver = db.Column('assigned_driver', db.BigInteger)
+    
+    # Relationships
+    orders = db.relationship('SecondaryOrder', 
+                           foreign_keys=[SecondaryOrder.trip_assigned],
+                           primaryjoin='Trip.trip_id == SecondaryOrder.trip_assigned',
+                           backref='assigned_trip')
+    
+    def to_dict(self):
+        return {
+            'trip_id': self.trip_id,
+            'trip_date': self.trip_date.isoformat() if self.trip_date else None,
+            'trip_city': self.trip_city,
+            'trip_type': self.trip_type,
+            'trip_vehicle_id': self.trip_vehicle_id,
+            'assigned_driver': self.assigned_driver,
+            'orders_count': len(self.orders) if self.orders else 0
+        }
+
+
+class Vehicle(db.Model):
+    """Maps to existing inventory.vehicles table in PostgreSQL"""
+    __tablename__ = 'vehicles'
+    __table_args__ = {'schema': 'inventory'}
+    
+    vehicleiid = db.Column('vehicleiid', db.Integer, primary_key=True)
+    vehicleid = db.Column('vehicleid', db.String(255), nullable=False)
+    vehiclename = db.Column('vehiclename', db.Text)
+    vehicletype = db.Column('vehicletype', db.Text)
+    vehiclecapacity = db.Column('vehiclecapacity', db.Integer)
+    vehicleownership = db.Column('vehicleownership', db.Text)
+    city = db.Column('city', db.Text)
+    city_id = db.Column('city_id', db.Integer)
+    warehouse_id = db.Column('warehouse_id', db.Integer)
+    
+    def to_dict(self, trip_info=None):
+        return {
+            'vehicleiid': self.vehicleiid,
+            'vehicleid': self.vehicleid,
+            'vehiclename': self.vehiclename,
+            'vehicletype': self.vehicletype,
+            'vehiclecapacity': self.vehiclecapacity or 0,
+            'vehicleownership': self.vehicleownership,
+            'city': self.city,
+            'city_id': self.city_id,
+            'warehouse_id': self.warehouse_id,
+            'trip_info': trip_info,
+            'is_assigned': trip_info is not None,
+            'display_name': f"{self.vehiclename} ({self.vehicleid})" if self.vehiclename else self.vehicleid
+        }

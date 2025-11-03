@@ -42,6 +42,7 @@ import { User } from '../../types/auth';
 import SecondaryOrders from '../orders/SecondaryOrders';
 import PrimaryOrders from '../orders/PrimaryOrders';
 import WarehouseOrders from '../orders/WarehouseOrders';
+import TripPlanningPage from '../orders/TripPlanningPage';
 import ContractsDashboard from '../contracts/ContractsDashboard';
 
 const drawerWidth = 280;
@@ -110,6 +111,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <PrimaryOrders />;
       case 'warehouse-orders':
         return <WarehouseOrders />;
+      case 'trip-planning':
+        return <TripPlanningPage />;
       case 'contracts':
         return <ContractsDashboard />;
       default:
@@ -235,11 +238,15 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         </ListItem>
         <Collapse in={menuState.tripPlanning && sidebarExpanded} timeout="auto" unmountOnExit>
           <List component="div" disablePadding>
-            <ListItemButton sx={{ pl: 4 }}>
+            <ListItemButton 
+              sx={{ pl: 4 }} 
+              onClick={() => handleMenuItemClick('trip-planning')}
+              selected={activeView === 'trip-planning'}
+            >
               <ListItemIcon>
                 <LocalShipping />
               </ListItemIcon>
-              <ListItemText primary="Route Planning" />
+              <ListItemText primary="Trip Planning" />
             </ListItemButton>
           </List>
         </Collapse>

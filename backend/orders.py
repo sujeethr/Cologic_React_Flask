@@ -1,8 +1,8 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from models import db, SecondaryOrder, SecondaryOrderDetail, Inventory, CologicUser, Brand, Store, Product
-from sqlalchemy import text
-from datetime import datetime, UTC, timedelta
+from models import db, SecondaryOrder, SecondaryOrderDetail, Inventory, CologicUser, Brand, Store, Product, Trip, Vehicle
+from sqlalchemy import text, func
+from datetime import datetime, UTC, timedelta, date
 import uuid
 
 orders_bp = Blueprint('orders', __name__)
@@ -926,4 +926,358 @@ def get_product_batches(sku_id):
             'message': f'Database error prevented batch retrieval: {error_message}',
             'errors': {'database': [error_message]},
             'errorType': 'DATABASE_ERROR'
+        }), 500
+
+
+# ==================== TRIP PLANNING ENDPOINTS ====================
+
+@orders_bp.route('/trip-planning/pending-orders', methods=['GET'])
+@jwt_required()
+def get_pending_orders_for_trip_planning():
+    """Get pending secondary orders for trip planning (next day delivery)"""
+    try:
+        # Get query parameters
+        city = request.args.get('city', '', type=str)
+        planning_date = request.args.get('planning_date', '', type=str)
+        planning_mode = request.args.get('mode', 'brand', type=str)  # 'brand' or 'invoice'
+        
+        print(f"🚚 Getting pending orders for trip planning: city='{city}', mode={planning_mode}")
+        
+        # Base query for ALL pending orders (no date filter)
+        query = db.session.query(
+            SecondaryOrder,
+            Brand.brand_name,
+            Store.store_name
+        ).outerjoin(
+            Brand, SecondaryOrder.order_brand == Brand.brand_id
+        ).outerjoin(
+            Store, SecondaryOrder.store_id == Store.store_id
+        ).filter(
+            SecondaryOrder.order_status != 'Trip Assigned',  # Exclude already assigned orders
+            SecondaryOrder.trip_assigned.is_(None)  # Ensure not already assigned to a trip
+        )
+        
+        # Apply city filter if provided
+        if city and city != 'All':
+            query = query.filter(SecondaryOrder.order_city == city)
+        
+        # Execute query
+        results = query.all()
+        
+        if planning_mode == 'brand':
+            # Group by brand and city, return aggregated data
+            brand_groups = {}
+            for order, brand_name, store_name in results:
+                key = f"{order.order_brand}_{order.order_city}"
+                if key not in brand_groups:
+                    brand_groups[key] = {
+                        'group_key': key,
+                        'brand_id': order.order_brand,
+                        'brand_name': brand_name or 'Unknown Brand',
+                        'city': order.order_city,
+                        'order_count': 0,
+                        'total_quantity': 0,
+                        'order_numbers': [],
+                        'store_count': 0,
+                        'stores': set()
+                    }
+                
+                brand_groups[key]['order_count'] += 1
+                brand_groups[key]['total_quantity'] += (order.order_qty or 0)
+                brand_groups[key]['order_numbers'].append(order.order_number or f'ORD-{order.order_no}')
+                brand_groups[key]['stores'].add(store_name or 'Unknown Store')
+            
+            # Convert to list and calculate store counts
+            pending_orders = []
+            for group in brand_groups.values():
+                group['store_count'] = len(group['stores'])
+                group['stores'] = list(group['stores'])  # Convert set to list for JSON serialization
+                pending_orders.append(group)
+        else:
+            # Invoice level - return individual orders
+            pending_orders = []
+            for order, brand_name, store_name in results:
+                pending_orders.append({
+                    'order_no': order.order_no,
+                    'order_number': order.order_number or f'ORD-{order.order_no}',
+                    'brand_id': order.order_brand,
+                    'brand_name': brand_name or 'Unknown Brand',
+                    'store_id': order.store_id,
+                    'store_name': store_name or 'Unknown Store',
+                    'city': order.order_city,
+                    'locality': order.order_locality,
+                    'quantity': order.order_qty or 0,
+                    'delivery_date': order.delivery_reqd_date.strftime('%Y-%m-%d') if order.delivery_reqd_date else '',
+                    'invoice_id': order.invoice_id or '',
+                    'invoice_amount': float(order.invoice_amount) if order.invoice_amount else 0.0
+                })
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': pending_orders,
+            'count': len(pending_orders),
+            'planning_mode': planning_mode
+        })
+        
+    except Exception as e:
+        print(f"❌ Error getting pending orders for trip planning: {str(e)}")
+        return jsonify({
+            'isSuccess': False,
+            'message': 'Failed to fetch pending orders for trip planning',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+
+@orders_bp.route('/trip-planning/available-vehicles', methods=['GET'])
+@jwt_required()
+def get_available_vehicles():
+    """Get available vehicles for trip planning in a specific city"""
+    try:
+        city = request.args.get('city', '', type=str)
+        planning_date = request.args.get('planning_date', '', type=str)
+        
+        print(f"🚛 Getting available vehicles for city='{city}'")
+        
+        # Get all vehicles in the city
+        vehicles_query = db.session.query(Vehicle)
+        
+        if city and city != 'All':
+            vehicles_query = vehicles_query.filter(Vehicle.city == city)
+        
+        vehicles = vehicles_query.all()
+        
+        # Get all existing trips with orders (no date filter)
+        existing_trips_query = db.session.query(
+            Trip.trip_vehicle_id,
+            Trip.trip_id,
+            func.count(SecondaryOrder.order_no).label('orders_count')
+        ).outerjoin(
+            SecondaryOrder, Trip.trip_id == SecondaryOrder.trip_assigned
+        )
+        
+        if city and city != 'All':
+            existing_trips_query = existing_trips_query.filter(Trip.trip_city == city)
+        
+        existing_trips = existing_trips_query.group_by(Trip.trip_vehicle_id, Trip.trip_id).all()
+        
+        # Create lookup for trip info
+        trip_lookup = {trip.trip_vehicle_id: {'trip_id': trip.trip_id, 'orders_count': trip.orders_count} 
+                      for trip in existing_trips}
+        
+        # Prepare vehicle data
+        available_vehicles = []
+        for vehicle in vehicles:
+            trip_info = trip_lookup.get(vehicle.vehicleid)
+            vehicle_data = vehicle.to_dict(trip_info)
+            available_vehicles.append(vehicle_data)
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': available_vehicles,
+            'count': len(available_vehicles),
+            'city': city
+        })
+        
+    except Exception as e:
+        print(f"❌ Error getting available vehicles: {str(e)}")
+        return jsonify({
+            'isSuccess': False,
+            'message': 'Failed to fetch available vehicles',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+
+@orders_bp.route('/trip-planning/assign-trip', methods=['POST'])
+@jwt_required()
+def assign_orders_to_trip():
+    """Assign orders to a vehicle for trip planning"""
+    try:
+        data = request.get_json()
+        
+        vehicle_id = data.get('vehicle_id')
+        orders = data.get('orders', [])  # List of order numbers or brand groups
+        planning_mode = data.get('mode', 'brand')
+        planning_date = data.get('planning_date')
+        city = data.get('city')
+        
+        if not vehicle_id or not orders:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Vehicle ID and orders are required',
+                'errors': {'validation': ['Missing required fields']}
+            }), 400
+        
+        # Default to tomorrow if no date provided
+        if not planning_date:
+            tomorrow = (datetime.now() + timedelta(days=1))
+        else:
+            tomorrow = datetime.strptime(f"{planning_date} 08:00:00", '%Y-%m-%d %H:%M:%S')
+        
+        print(f"🎯 Assigning trip: vehicle={vehicle_id}, mode={planning_mode}, orders={len(orders)}, date={tomorrow}")
+        
+        # Check if vehicle exists
+        vehicle = db.session.query(Vehicle).filter(Vehicle.vehicleid == vehicle_id).first()
+        if not vehicle:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Vehicle not found',
+                'errors': {'vehicle': ['Invalid vehicle ID']}
+            }), 404
+        
+        # Check if vehicle already has a trip for this date
+        existing_trip = db.session.query(Trip).filter(
+            Trip.trip_vehicle_id == vehicle_id,
+            func.date(Trip.trip_date) == tomorrow.date()
+        ).first()
+        
+        if existing_trip:
+            # Use existing trip
+            trip = existing_trip
+            print(f"📋 Using existing trip: {trip.trip_id}")
+        else:
+            # Create new trip
+            trip = Trip(
+                trip_date=tomorrow,
+                trip_city=city or vehicle.city,
+                trip_type='Secondary Order Delivery',
+                trip_vehicle_id=vehicle_id,
+                assigned_driver=None  # Driver will be assigned later
+            )
+            db.session.add(trip)
+            db.session.flush()  # Get trip_id
+            print(f"✨ Created new trip: {trip.trip_id}")
+        
+        # Get orders to assign based on mode
+        if planning_mode == 'brand':
+            # orders contains brand group keys like "brand_id_city"
+            order_updates = []
+            for group_key in orders:
+                try:
+                    brand_id, group_city = group_key.split('_', 1)
+                    brand_id = int(brand_id)
+                    
+                    # Find all pending orders for this brand in this city for tomorrow
+                    brand_orders = db.session.query(SecondaryOrder).filter(
+                        SecondaryOrder.order_brand == brand_id,
+                        SecondaryOrder.order_city == group_city,
+                        SecondaryOrder.delivery_reqd_date == tomorrow.date(),
+                        SecondaryOrder.order_status != 'Trip Assigned',
+                        SecondaryOrder.trip_assigned.is_(None)
+                    ).all()
+                    
+                    for order in brand_orders:
+                        order.trip_assigned = trip.trip_id
+                        order.order_status = 'Trip Assigned'
+                        order_updates.append(order.order_no)
+                        
+                except ValueError:
+                    print(f"⚠️  Invalid group key format: {group_key}")
+                    continue
+        else:
+            # Invoice level - orders contains individual order numbers
+            order_updates = []
+            for order_no in orders:
+                order = db.session.query(SecondaryOrder).filter(
+                    SecondaryOrder.order_no == order_no,
+                    SecondaryOrder.order_status != 'Trip Assigned',
+                    SecondaryOrder.trip_assigned.is_(None)
+                ).first()
+                
+                if order:
+                    order.trip_assigned = trip.trip_id
+                    order.order_status = 'Trip Assigned'
+                    order_updates.append(order.order_no)
+        
+        # Commit all changes
+        db.session.commit()
+        
+        print(f"✅ Successfully assigned {len(order_updates)} orders to trip {trip.trip_id}")
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': f'Successfully assigned {len(order_updates)} orders to trip',
+            'data': {
+                'trip_id': trip.trip_id,
+                'vehicle_id': vehicle_id,
+                'orders_assigned': order_updates,
+                'assignment_count': len(order_updates)
+            }
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        print(f"❌ Error assigning trip: {str(e)}")
+        return jsonify({
+            'isSuccess': False,
+            'message': 'Failed to assign orders to trip',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+
+@orders_bp.route('/trip-planning/unassign-trip', methods=['POST'])
+@jwt_required()
+def unassign_orders_from_trip():
+    """Remove orders from a trip assignment"""
+    try:
+        data = request.get_json()
+        
+        trip_id = data.get('trip_id')
+        orders = data.get('orders', [])  # Optional: specific orders to unassign
+        
+        if not trip_id:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Trip ID is required',
+                'errors': {'validation': ['Missing trip_id']}
+            }), 400
+        
+        print(f"🔄 Unassigning orders from trip {trip_id}")
+        
+        # Find orders to unassign
+        query = db.session.query(SecondaryOrder).filter(
+            SecondaryOrder.trip_assigned == trip_id
+        )
+        
+        if orders:
+            # Unassign specific orders
+            query = query.filter(SecondaryOrder.order_no.in_(orders))
+        
+        orders_to_unassign = query.all()
+        
+        # Update orders
+        for order in orders_to_unassign:
+            order.trip_assigned = None
+            order.order_status = 'Pending'  # Reset to pending status
+        
+        # If no more orders assigned to this trip, optionally delete the trip
+        remaining_orders = db.session.query(SecondaryOrder).filter(
+            SecondaryOrder.trip_assigned == trip_id
+        ).count()
+        
+        if remaining_orders == 0:
+            # Delete the empty trip
+            trip = db.session.query(Trip).filter(Trip.trip_id == trip_id).first()
+            if trip:
+                db.session.delete(trip)
+                print(f"🗑️  Deleted empty trip {trip_id}")
+        
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': f'Successfully unassigned {len(orders_to_unassign)} orders from trip',
+            'data': {
+                'trip_id': trip_id,
+                'orders_unassigned': [o.order_no for o in orders_to_unassign],
+                'trip_deleted': remaining_orders == 0
+            }
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        print(f"❌ Error unassigning trip: {str(e)}")
+        return jsonify({
+            'isSuccess': False,
+            'message': 'Failed to unassign orders from trip',
+            'errors': {'general': [str(e)]}
         }), 500

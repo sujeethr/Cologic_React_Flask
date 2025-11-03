@@ -1,0 +1,211 @@
+import axios from 'axios';
+
+const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+
+export interface PendingOrder {
+  order_no?: number;
+  order_number: string;
+  brand_id: number;
+  brand_name: string;
+  store_id?: number;
+  store_name?: string;
+  city: string;
+  locality?: string;
+  quantity: number;
+  delivery_date: string;
+  invoice_id?: string;
+  invoice_amount?: number;
+}
+
+export interface BrandGroup {
+  group_key: string;
+  brand_id: number;
+  brand_name: string;
+  city: string;
+  order_count: number;
+  total_quantity: number;
+  order_numbers: string[];
+  store_count: number;
+  stores: string[];
+}
+
+export interface Vehicle {
+  vehicleiid: number;
+  vehicleid: string;
+  vehiclename: string;
+  vehicletype: string;
+  vehiclecapacity: number;
+  vehicleownership: string;
+  city: string;
+  city_id: number;
+  warehouse_id: number;
+  trip_info?: {
+    trip_id: number;
+    orders_count: number;
+  };
+  is_assigned: boolean;
+  display_name: string;
+}
+
+export interface TripAssignmentRequest {
+  vehicle_id: string;
+  orders: string[] | number[]; // Brand group keys or order numbers
+  mode: 'brand' | 'invoice';
+  planning_date: string;
+  city: string;
+}
+
+export interface TripAssignmentResponse {
+  isSuccess: boolean;
+  message: string;
+  data?: {
+    trip_id: number;
+    vehicle_id: string;
+    orders_assigned: number[];
+    assignment_count: number;
+  };
+  errors?: any;
+}
+
+class TripPlanningService {
+  private getAuthHeaders() {
+    const token = localStorage.getItem('access_token');
+    return {
+      'Authorization': `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    };
+  }
+
+  /**
+   * Get pending orders for trip planning (next day delivery)
+   */
+  async getPendingOrders(
+    city?: string, 
+    planningDate?: string, 
+    mode: 'brand' | 'invoice' = 'brand'
+  ): Promise<{ orders: (PendingOrder | BrandGroup)[], count: number, planning_date: string }> {
+    try {
+      const params = new URLSearchParams();
+      if (city && city !== 'All') params.append('city', city);
+      if (planningDate) params.append('planning_date', planningDate);
+      params.append('mode', mode);
+
+      const response = await axios.get(
+        `${API_BASE_URL}/api/v1/orders/trip-planning/pending-orders?${params.toString()}`,
+        { headers: this.getAuthHeaders() }
+      );
+
+      if (response.data.isSuccess) {
+        return {
+          orders: response.data.data,
+          count: response.data.count,
+          planning_date: new Date().toISOString().split('T')[0] // Use current date
+        };
+      } else {
+        throw new Error(response.data.message || 'Failed to fetch pending orders');
+      }
+    } catch (error: any) {
+      console.error('Error fetching pending orders:', error);
+      throw new Error(error.response?.data?.message || 'Failed to fetch pending orders');
+    }
+  }
+
+  /**
+   * Get available vehicles for trip planning
+   */
+  async getAvailableVehicles(
+    city?: string, 
+    planningDate?: string
+  ): Promise<{ vehicles: Vehicle[], count: number, planning_date: string }> {
+    try {
+      const params = new URLSearchParams();
+      if (city && city !== 'All') params.append('city', city);
+      if (planningDate) params.append('planning_date', planningDate);
+
+      const response = await axios.get(
+        `${API_BASE_URL}/api/v1/orders/trip-planning/available-vehicles?${params.toString()}`,
+        { headers: this.getAuthHeaders() }
+      );
+
+      if (response.data.isSuccess) {
+        return {
+          vehicles: response.data.data,
+          count: response.data.count,
+          planning_date: new Date().toISOString().split('T')[0] // Use current date
+        };
+      } else {
+        throw new Error(response.data.message || 'Failed to fetch available vehicles');
+      }
+    } catch (error: any) {
+      console.error('Error fetching available vehicles:', error);
+      throw new Error(error.response?.data?.message || 'Failed to fetch available vehicles');
+    }
+  }
+
+  /**
+   * Assign orders to a vehicle for trip planning
+   */
+  async assignOrdersToTrip(request: TripAssignmentRequest): Promise<TripAssignmentResponse> {
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/api/v1/orders/trip-planning/assign-trip`,
+        request,
+        { headers: this.getAuthHeaders() }
+      );
+
+      return response.data;
+    } catch (error: any) {
+      console.error('Error assigning orders to trip:', error);
+      return {
+        isSuccess: false,
+        message: error.response?.data?.message || 'Failed to assign orders to trip',
+        errors: error.response?.data?.errors
+      };
+    }
+  }
+
+  /**
+   * Remove orders from trip assignment
+   */
+  async unassignOrdersFromTrip(
+    tripId: number, 
+    orders?: number[]
+  ): Promise<TripAssignmentResponse> {
+    try {
+      const response = await axios.post(
+        `${API_BASE_URL}/api/v1/orders/trip-planning/unassign-trip`,
+        { trip_id: tripId, orders },
+        { headers: this.getAuthHeaders() }
+      );
+
+      return response.data;
+    } catch (error: any) {
+      console.error('Error unassigning orders from trip:', error);
+      return {
+        isSuccess: false,
+        message: error.response?.data?.message || 'Failed to unassign orders from trip',
+        errors: error.response?.data?.errors
+      };
+    }
+  }
+
+  /**
+   * Get list of cities for filtering
+   */
+  async getCities(): Promise<string[]> {
+    try {
+      // This endpoint might already exist in your orders service
+      // For now, we'll derive cities from pending orders
+      const { orders } = await this.getPendingOrders();
+      const cities = Array.from(new Set(orders.map(order => 
+        'city' in order ? order.city : ''
+      ))).filter(Boolean);
+      return cities;
+    } catch (error) {
+      console.error('Error fetching cities:', error);
+      return [];
+    }
+  }
+}
+
+export const tripPlanningService = new TripPlanningService();
