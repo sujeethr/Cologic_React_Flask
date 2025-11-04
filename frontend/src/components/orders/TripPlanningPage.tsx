@@ -47,6 +47,7 @@ const TripPlanningPage: React.FC = () => {
   const [cities, setCities] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
   const [assignmentLoading, setAssignmentLoading] = useState<string | null>(null);
   
   // Staging system for trip assignments (before backend commit)
@@ -146,13 +147,23 @@ const TripPlanningPage: React.FC = () => {
       const result = await tripPlanningService.assignOrdersToTrip(request);
 
       if (result.isSuccess) {
+        // Clear any previous errors
+        setError(null);
+        
+        // Check for warehouse order warnings
+        if (result.data?.warehouse_warnings && result.data.warehouse_warnings.length > 0) {
+          setWarning(`Trip assigned successfully, but warehouse order issues: ${result.data.warehouse_warnings.join('; ')}`);
+        } else {
+          setWarning(null);
+        }
+        
         // Refresh data to show updated assignments
         await loadData();
         
-        // Show success message could be added here
         console.log(`Successfully assigned ${result.data?.assignment_count} orders to trip`);
       } else {
         setError(result.message);
+        setWarning(null);
       }
     } catch (err: any) {
       setError(err.message);
@@ -239,6 +250,7 @@ const TripPlanningPage: React.FC = () => {
 
     setCommitLoading(true);
     const errors: string[] = [];
+    const warnings: string[] = [];
 
     try {
       // Group assignments by vehicle for efficient processing
@@ -268,17 +280,29 @@ const TripPlanningPage: React.FC = () => {
           const result = await tripPlanningService.assignOrdersToTrip(request);
 
           if (!result.isSuccess) {
-            return `Vehicle ${vehicleId}: ${result.message}`;
+            return { error: `Vehicle ${vehicleId}: ${result.message}`, warnings: [] };
           }
-          return null;
+          
+          // Collect warehouse warnings if any
+          const vehicleWarnings = result.data?.warehouse_warnings || [];
+          const formattedWarnings = vehicleWarnings.map((warning: string) => 
+            `Vehicle ${vehicleId}: ${warning}`
+          );
+          
+          return { error: null, warnings: formattedWarnings };
         } catch (err: any) {
-          return `Vehicle ${vehicleId}: ${err.message}`;
+          return { error: `Vehicle ${vehicleId}: ${err.message}`, warnings: [] };
         }
       });
 
       const results = await Promise.all(assignmentPromises);
-      const failedAssignments = results.filter((error): error is string => error !== null);
+      const failedAssignments = results
+        .filter(result => result.error !== null)
+        .map(result => result.error!);
+      const allWarnings = results.flatMap(result => result.warnings);
+      
       errors.push(...failedAssignments);
+      warnings.push(...allWarnings);
 
       if (errors.length > 0) {
         setError(`Some assignments failed: ${errors.join('; ')}`);
@@ -287,6 +311,11 @@ const TripPlanningPage: React.FC = () => {
         setStagedAssignments(new Map());
         setHasChanges(false);
         await loadData();
+      }
+
+      // Set warnings regardless of errors
+      if (warnings.length > 0) {
+        setWarning(warnings.join('; '));
       }
     } catch (err: any) {
       setError(err.message);
@@ -465,6 +494,13 @@ const TripPlanningPage: React.FC = () => {
         {error && (
           <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
             {error}
+          </Alert>
+        )}
+
+        {/* Warning Alert */}
+        {warning && (
+          <Alert severity="warning" sx={{ mb: 2 }} onClose={() => setWarning(null)}>
+            {warning}
           </Alert>
         )}
 

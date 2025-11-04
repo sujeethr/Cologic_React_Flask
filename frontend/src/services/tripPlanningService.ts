@@ -63,6 +63,14 @@ export interface TripAssignmentResponse {
     vehicle_id: string;
     orders_assigned: number[];
     assignment_count: number;
+    warehouse_order?: {
+      warehouse_order_id: number;
+      total_products: number;
+      total_quantity: number;
+      status: string;
+    };
+    warehouse_warnings?: string[];
+    warehouse_order_result?: any;
   };
   errors?: any;
 }

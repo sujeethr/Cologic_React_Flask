@@ -66,9 +66,11 @@ db.init_app(app)
 from auth import auth_bp
 from orders import orders_bp
 from contracts import contracts_bp
+from warehouse_orders_api import warehouse_orders_bp
 app.register_blueprint(auth_bp, url_prefix='/api/v1/auth')
 app.register_blueprint(orders_bp, url_prefix='/api/v1/orders')
 app.register_blueprint(contracts_bp, url_prefix='/api/v1/contracts')
+app.register_blueprint(warehouse_orders_bp, url_prefix='/api/v1')
 
 # Swagger documentation setup
 swagger_enabled = False
@@ -134,7 +136,9 @@ def root():
             'dropdown_warehouses': '/api/v1/orders/dropdown/warehouses',
             'dropdown_cities': '/api/v1/orders/dropdown/cities',
             'product_search': '/api/v1/orders/dropdown/products/search',
-            'product_batches': '/api/v1/orders/dropdown/products/{sku_id}/batches'
+            'product_batches': '/api/v1/orders/dropdown/products/{sku_id}/batches',
+            'warehouse_orders': '/api/v1/warehouse-orders',
+            'generate_warehouse_order': '/api/v1/warehouse-orders/generate-from-trip'
         }
     })
 
@@ -174,6 +178,16 @@ def api_documentation():
                 'GET /api/v1/orders/inventory': 'Get inventory items',
                 'GET /api/v1/orders/cities': 'Get unique cities',
                 'GET /api/v1/orders/brands': 'Get unique brands'
+            },
+            'Warehouse Orders': {
+                'POST /api/v1/warehouse-orders/generate-from-trip': 'Generate warehouse order from trip',
+                'GET /api/v1/warehouse-orders/{id}': 'Get warehouse order details',
+                'PATCH /api/v1/warehouse-orders/{id}/status': 'Update warehouse order status',
+                'POST /api/v1/warehouse-orders/create': 'Create warehouse order directly',
+                'GET /api/v1/warehouse-orders/trip/{trip_id}/preview': 'Preview trip warehouse order',
+                'GET /api/v1/warehouse-orders/by-trip/{trip_id}': 'Get warehouse orders by trip',
+                'POST /api/v1/warehouse-orders/trip/{trip_id}/update': 'Update warehouse orders for trip changes',
+                'DELETE /api/v1/warehouse-orders/trip/{trip_id}/delete': 'Delete all warehouse orders for trip'
             }
         }
     })

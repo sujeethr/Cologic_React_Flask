@@ -1205,14 +1205,71 @@ def assign_orders_to_trip():
         
         print(f"✅ Successfully assigned {len(order_updates)} orders to trip {trip.trip_id}")
         
+        # Generate warehouse order automatically for the trip
+        warehouse_result = None
+        warehouse_warnings = []
+        
+        try:
+            from warehouse_orders import generate_warehouse_order_from_trip
+            
+            # For secondary orders, we need warehouse_id and vehicle_id  
+            # Using vehicle.warehouse_id as origin (physical warehouse) and vehicle.vehicleiid as destination
+            origin_wh_id = vehicle.warehouse_id if vehicle.warehouse_id else 1  # Default warehouse if not set
+            destination_wh_id = vehicle.vehicleiid  # Use vehicle's integer ID as destination warehouse
+            
+            # Validate warehouse IDs
+            if not origin_wh_id or not destination_wh_id:
+                error_msg = f"Missing warehouse IDs (origin={origin_wh_id}, destination={destination_wh_id})"
+                print(f"⚠️  Skipping warehouse order generation: {error_msg}")
+                warehouse_warnings.append(f"Warehouse order not created: {error_msg}")
+                warehouse_result = {
+                    'success': False,
+                    'error': error_msg,
+                    'skipped': True
+                }
+            else:
+                print(f"🏭 Generating warehouse order: origin_wh={origin_wh_id}, destination_wh={destination_wh_id}, vehicle='{vehicle_id}'")
+                
+                warehouse_result = generate_warehouse_order_from_trip(
+                    trip_id=trip.trip_id,
+                    origin_wh_id=origin_wh_id,
+                    destination_wh_id=destination_wh_id,
+                    movement_reference=f"TRIP-{trip.trip_id}-{tomorrow.strftime('%Y%m%d')}"
+                )
+                
+                if warehouse_result['success']:
+                    print(f"✅ Generated warehouse order {warehouse_result['warehouse_order_id']} for trip {trip.trip_id}")
+                else:
+                    error_msg = warehouse_result.get('error', 'Unknown error')
+                    print(f"⚠️  Warning: Failed to generate warehouse order: {error_msg}")
+                    warehouse_warnings.append(f"Warehouse order creation failed: {error_msg}")
+                
+        except Exception as wh_error:
+            error_msg = str(wh_error)
+            print(f"⚠️  Warning: Error generating warehouse order: {error_msg}")
+            warehouse_warnings.append(f"Warehouse order creation error: {error_msg}")
+            warehouse_result = {
+                'success': False,
+                'error': error_msg
+            }
+        
+        # Prepare response message
+        base_message = f'Successfully assigned {len(order_updates)} orders to trip'
+        if warehouse_warnings:
+            response_message = f'{base_message}. Note: {"; ".join(warehouse_warnings)}'
+        else:
+            response_message = base_message
+        
         return jsonify({
             'isSuccess': True,
-            'message': f'Successfully assigned {len(order_updates)} orders to trip',
+            'message': response_message,
             'data': {
                 'trip_id': trip.trip_id,
                 'vehicle_id': vehicle_id,
                 'orders_assigned': order_updates,
-                'assignment_count': len(order_updates)
+                'assignment_count': len(order_updates),
+                'warehouse_order': warehouse_result if warehouse_result and warehouse_result.get('success') else None,
+                'warehouse_warnings': warehouse_warnings if warehouse_warnings else None
             }
         })
         
@@ -1275,13 +1332,53 @@ def unassign_orders_from_trip():
         
         db.session.commit()
         
+        # Handle warehouse order updates
+        warehouse_result = None
+        warehouse_warnings = []
+        
+        try:
+            from warehouse_orders import update_warehouse_orders_for_trip_changes, delete_warehouse_orders_for_trip
+            
+            if remaining_orders == 0:
+                # Delete all warehouse orders for this trip since no orders remain
+                warehouse_result = delete_warehouse_orders_for_trip(trip_id)
+                if warehouse_result['success']:
+                    print(f"✅ Deleted {warehouse_result['deleted_count']} warehouse orders for empty trip {trip_id}")
+                else:
+                    error_msg = warehouse_result.get('error', 'Unknown error')
+                    print(f"⚠️  Warning: Failed to delete warehouse orders: {error_msg}")
+                    warehouse_warnings.append(f"Failed to delete warehouse orders: {error_msg}")
+            else:
+                # Update warehouse orders to reflect remaining products
+                warehouse_result = update_warehouse_orders_for_trip_changes(trip_id)
+                if warehouse_result['success']:
+                    print(f"✅ Updated {len(warehouse_result['updated_orders'])} warehouse orders for trip {trip_id}")
+                else:
+                    error_msg = warehouse_result.get('error', 'Unknown error')
+                    print(f"⚠️  Warning: Failed to update warehouse orders: {error_msg}")
+                    warehouse_warnings.append(f"Failed to update warehouse orders: {error_msg}")
+                    
+        except Exception as wh_error:
+            error_msg = str(wh_error)
+            print(f"⚠️  Warning: Error handling warehouse orders: {error_msg}")
+            warehouse_warnings.append(f"Warehouse order handling error: {error_msg}")
+        
+        # Prepare response message
+        base_message = f'Successfully unassigned {len(orders_to_unassign)} orders from trip'
+        if warehouse_warnings:
+            response_message = f'{base_message}. Note: {"; ".join(warehouse_warnings)}'
+        else:
+            response_message = base_message
+        
         return jsonify({
             'isSuccess': True,
-            'message': f'Successfully unassigned {len(orders_to_unassign)} orders from trip',
+            'message': response_message,
             'data': {
                 'trip_id': trip_id,
                 'orders_unassigned': [o.order_no for o in orders_to_unassign],
-                'trip_deleted': remaining_orders == 0
+                'trip_deleted': remaining_orders == 0,
+                'warehouse_order_result': warehouse_result if warehouse_result and warehouse_result.get('success') else None,
+                'warehouse_warnings': warehouse_warnings if warehouse_warnings else None
             }
         })
         
