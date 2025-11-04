@@ -223,8 +223,10 @@ const DraggableBrandGroup: React.FC<DraggableBrandGroupProps> = ({ group, isStag
               Stores:
             </Typography>
             <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 0.5 }}>
-              {group.stores.slice(0, 3).join(', ')}
-              {group.stores.length > 3 && ` +${group.stores.length - 3} more`}
+              {group.stores && group.stores.length > 0 
+                ? `${group.stores.slice(0, 3).join(', ')}${group.stores.length > 3 ? ` +${group.stores.length - 3} more` : ''}`
+                : 'No stores listed'
+              }
             </Typography>
           </Box>
           
@@ -233,8 +235,10 @@ const DraggableBrandGroup: React.FC<DraggableBrandGroupProps> = ({ group, isStag
               Sample Orders:
             </Typography>
             <Typography variant="caption" display="block" color="text.secondary" sx={{ mt: 0.5 }}>
-              {group.order_numbers.slice(0, 2).join(', ')}
-              {group.order_numbers.length > 2 && ` +${group.order_numbers.length - 2} more`}
+              {group.order_numbers && group.order_numbers.length > 0 
+                ? `${group.order_numbers.slice(0, 2).join(', ')}${group.order_numbers.length > 2 ? ` +${group.order_numbers.length - 2} more` : ''}`
+                : 'No orders listed'
+              }
             </Typography>
           </Box>
           

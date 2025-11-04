@@ -24,9 +24,9 @@ export interface BrandGroup {
   city: string;
   order_count: number;
   total_quantity: number;
-  order_numbers: string[];
+  order_numbers?: string[];
   store_count: number;
-  stores: string[];
+  stores?: string[];
 }
 
 export interface Vehicle {

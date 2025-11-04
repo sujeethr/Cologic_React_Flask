@@ -81,7 +81,20 @@ const TripPlanningPage: React.FC = () => {
         tripPlanningService.getAvailableVehicles(selectedCity, undefined) // No date filter
       ]);
 
-      setPendingOrders(ordersResult.orders);
+      // Ensure brand groups have proper array initialization
+      const sanitizedOrders = ordersResult.orders.map((order: any) => {
+        if ('order_numbers' in order) {
+          // This is a brand group
+          return {
+            ...order,
+            order_numbers: order.order_numbers || [],
+            stores: order.stores || []
+          };
+        }
+        return order;
+      });
+
+      setPendingOrders(sanitizedOrders);
       setAvailableVehicles(vehiclesResult.vehicles);
     } catch (err: any) {
       setError(err.message);
