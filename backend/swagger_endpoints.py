@@ -9,6 +9,7 @@ def add_swagger_endpoints(api, namespaces, models):
     ns_dropdown = namespaces['ns_dropdown']
     ns_inventory = namespaces['ns_inventory']
     ns_contracts = namespaces['ns_contracts']
+    ns_loadout = namespaces['ns_loadout']
     ns_system = namespaces['ns_system']
     
     # Get models
@@ -22,6 +23,14 @@ def add_swagger_endpoints(api, namespaces, models):
     error_response = models['error_response']
     activate_contract_request = models['activate_contract_request']
     activate_contract_response = models['activate_contract_response']
+    
+    # Loadout models
+    city_option = models['city_option']
+    warehouse_option = models['warehouse_option']
+    warehouse_order = models['warehouse_order']
+    loadout_cities_response = models['loadout_cities_response']
+    loadout_warehouses_response = models['loadout_warehouses_response']
+    loadout_orders_response = models['loadout_orders_response']
     
     # ============================================================================
     # AUTHENTICATION ENDPOINTS
@@ -509,6 +518,180 @@ def add_swagger_endpoints(api, namespaces, models):
             Development endpoint for debugging database schema alignment.
             
             **⚠️ Development Only** - Remove in production.
+            """
+            pass
+
+    # ============================================================================
+    # WAREHOUSE LOADOUT ENDPOINTS
+    # ============================================================================
+
+    @ns_loadout.route('/cities')
+    class LoadoutCities(Resource):
+        @ns_loadout.doc('get_loadout_cities')
+        @ns_loadout.marshal_with(loadout_cities_response, code=200)
+        @ns_loadout.response(500, 'Internal server error', error_response)
+        def get(self):
+            """🏙️ **Get Cities for Loadout**
+            
+            Retrieve all cities that have warehouses with loadout operations.
+            
+            **Returns:**
+            List of cities where warehouse loadouts can be performed.
+            
+            **Usage:**
+            ```javascript
+            const response = await fetch('/api/v1/loadout/cities');
+            const data = await response.json();
+            console.log('Available cities:', data.cities);
+            ```
+            """
+            pass
+
+    @ns_loadout.route('/warehouses')
+    class LoadoutWarehouses(Resource):
+        @ns_loadout.doc('get_loadout_warehouses')
+        @ns_loadout.param('city', 'Filter warehouses by city name', type=str)
+        @ns_loadout.marshal_with(loadout_warehouses_response, code=200)
+        @ns_loadout.response(500, 'Internal server error', error_response)
+        def get(self):
+            """🏭 **Get Warehouses for Loadout**
+            
+            Retrieve warehouses filtered by city for loadout operations.
+            
+            **Query Parameters:**
+            - `city` (optional): Filter warehouses by city name
+            
+            **Returns:**
+            List of warehouses available for loadout operations.
+            
+            **Usage:**
+            ```javascript
+            const response = await fetch('/api/v1/loadout/warehouses?city=Mumbai');
+            const data = await response.json();
+            console.log('Mumbai warehouses:', data.warehouses);
+            ```
+            """
+            pass
+
+    @ns_loadout.route('/warehouse-orders')
+    class LoadoutWarehouseOrders(Resource):
+        @ns_loadout.doc('get_warehouse_orders')
+        @ns_loadout.param('warehouse_id', 'Filter by warehouse ID', type=int)
+        @ns_loadout.param('city', 'Filter by city name', type=str)
+        @ns_loadout.param('status', 'Order status filter (default: planned)', type=str)
+        @ns_loadout.marshal_with(loadout_orders_response, code=200)
+        @ns_loadout.response(500, 'Internal server error', error_response)
+        def get(self):
+            """📦 **Get Warehouse Orders for Loadout**
+            
+            Retrieve warehouse orders ready for loadout execution with trip and vehicle details.
+            
+            **Query Parameters:**
+            - `warehouse_id` (optional): Filter by warehouse ID
+            - `city` (optional): Filter by city name
+            - `status` (optional): Order status filter (default: 'planned')
+            
+            **Returns:**
+            List of warehouse orders with complete trip, vehicle, and warehouse information.
+            
+            **Order Statuses:**
+            - `planned`: Orders ready for loadout
+            - `in_progress`: Currently being loaded
+            - `completed`: Loadout finished
+            - `partially_loaded`: Partial completion
+            
+            **Usage:**
+            ```javascript
+            const response = await fetch('/api/v1/loadout/warehouse-orders?warehouse_id=1&status=planned');
+            const data = await response.json();
+            console.log('Orders ready for loadout:', data.warehouse_orders);
+            ```
+            
+            **Troubleshooting:**
+            - If no orders appear, check that orders have status='planned'
+            - Verify warehouse_id matches the selected warehouse
+            - Check that wh_movement_type is 'Loadout' in database
+            """
+            pass
+
+    @ns_loadout.route('/warehouse-order-details/<int:wh_order_id>')
+    class LoadoutWarehouseOrderDetails(Resource):
+        @ns_loadout.doc('get_warehouse_order_details')
+        @ns_loadout.marshal_with(success_response, code=200)
+        @ns_loadout.response(404, 'Warehouse order not found', error_response)
+        @ns_loadout.response(500, 'Internal server error', error_response)
+        def get(self, wh_order_id):
+            """📋 **Get Warehouse Order Details with Batches**
+            
+            Retrieve detailed warehouse order information including available inventory batches for loadout execution.
+            
+            **Path Parameters:**
+            - `wh_order_id`: Warehouse order ID
+            
+            **Returns:**
+            Complete order details including:
+            - Order header information
+            - Product list with planned quantities
+            - Available inventory batches (FEFO sorted)
+            - Batch-level details (mfg date, exp date, quantities)
+            
+            **Usage:**
+            ```javascript
+            const response = await fetch('/api/v1/loadout/warehouse-order-details/2156');
+            const data = await response.json();
+            console.log('Order details:', data.warehouse_order_details);
+            ```
+            """
+            pass
+
+    @ns_loadout.route('/execute-loadout')
+    class ExecuteLoadout(Resource):
+        @ns_loadout.doc('execute_loadout')
+        @ns_loadout.doc(security='Bearer')
+        @ns_loadout.expect(success_response)  # TODO: Create proper loadout execution model
+        @ns_loadout.marshal_with(success_response, code=200)
+        @ns_loadout.response(400, 'Invalid loadout data', error_response)
+        @ns_loadout.response(404, 'Warehouse order not found', error_response)
+        @ns_loadout.response(500, 'Internal server error', error_response)
+        def post(self):
+            """🚛 **Execute Warehouse Loadout**
+            
+            Execute warehouse loadout with batch tracking and inventory updates.
+            
+            **Process:**
+            1. Validate loadout details and batch selections
+            2. Update inventory quantities (reduce available stock)
+            3. Create loadout transaction records
+            4. Update warehouse order status
+            5. Generate trip execution records
+            
+            **Request Body:**
+            ```json
+            {
+              "wh_order_id": 2156,
+              "loadout_details": [
+                {
+                  "product_id": 123,
+                  "planned_qty": 10,
+                  "batches": [
+                    {
+                      "inventory_id": 456,
+                      "selected_qty": 5,
+                      "batch_code": "BATCH001"
+                    }
+                  ]
+                }
+              ],
+              "user_id": "user123",
+              "notes": "Loadout completed successfully"
+            }
+            ```
+            
+            **Returns:**
+            Execution result with updated inventory and transaction IDs.
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
             """
             pass
     

@@ -67,6 +67,9 @@ def create_swagger_docs():
     ns_contracts = api.namespace('contracts', 
                                 description='📋 **Brand Contracts & Pricing**\n\nContract management and brand pricing')
     
+    ns_loadout = api.namespace('loadout', 
+                              description='🚛 **Warehouse Loadout Operations**\n\nManage warehouse loadouts and trip execution')
+    
     ns_system = api.namespace('system', 
                              description='⚙️ **System & Health**\n\nHealth checks and system information')
     
@@ -189,6 +192,60 @@ def create_swagger_docs():
         'contract_id': fields.Integer(description='Created contract ID', example=123),
         'discount_id': fields.Integer(description='Created discount ID (if discount applied)', example=456)
     })
+
+    # Loadout Models
+    city_option = api.model('CityOption', {
+        'city_name': fields.String(description='City name', example='Mumbai')
+    })
+
+    warehouse_option = api.model('WarehouseOption', {
+        'warehouse_id': fields.Integer(description='Warehouse ID', example=1),
+        'warehouse_name': fields.String(description='Warehouse name', example='WH_Mum 01'),
+        'warehouse_parent_city': fields.String(description='Parent city', example='Mumbai')
+    })
+
+    warehouse_order = api.model('WarehouseOrder', {
+        'wh_order_id': fields.Integer(description='Warehouse order ID', example=2156),
+        'origin_wh_id': fields.Integer(description='Origin warehouse ID', example=1),
+        'destination_wh_id': fields.Integer(description='Destination warehouse ID', example=11),
+        'planned_date': fields.String(description='Planned date (ISO format)', example='2025-11-05T08:00:00'),
+        'total_qty': fields.Integer(description='Total quantity', example=111),
+        'status': fields.String(description='Order status', example='planned'),
+        'movement_reference': fields.String(description='Movement reference', example='TRIP-171-20251105'),
+        'trip_id': fields.Integer(description='Trip ID', example=171),
+        'order_type': fields.String(description='Order type', example='secondary'),
+        'wh_order_type': fields.String(description='Warehouse order type', example='Load-out'),
+        'trip_date': fields.String(description='Trip date (ISO format)', example='2025-11-05T00:00:00'),
+        'trip_city': fields.String(description='Trip city', example='Mumbai'),
+        'trip_vehicle_id': fields.Integer(description='Vehicle ID', example=1),
+        'vehicle_code': fields.String(description='Vehicle code', example='VEH001'),
+        'vehicle_name': fields.String(description='Vehicle name', example='Truck-01'),
+        'vehicle_type': fields.String(description='Vehicle type', example='Truck'),
+        'vehicle_capacity': fields.Float(description='Vehicle capacity', example=1000.0),
+        'origin_warehouse_name': fields.String(description='Origin warehouse name', example='WH_Mum 01'),
+        'origin_city': fields.String(description='Origin city', example='Mumbai'),
+        'destination_warehouse_name': fields.String(description='Destination warehouse name', example='Vehicle-11')
+    })
+
+    loadout_cities_response = api.model('LoadoutCitiesResponse', {
+        'success': fields.Boolean(description='Request success status', example=True),
+        'cities': fields.List(fields.Nested(city_option), description='List of cities'),
+        'count': fields.Integer(description='Number of cities', example=5)
+    })
+
+    loadout_warehouses_response = api.model('LoadoutWarehousesResponse', {
+        'success': fields.Boolean(description='Request success status', example=True),
+        'warehouses': fields.List(fields.Nested(warehouse_option), description='List of warehouses'),
+        'count': fields.Integer(description='Number of warehouses', example=3),
+        'filters': fields.Raw(description='Applied filters')
+    })
+
+    loadout_orders_response = api.model('LoadoutOrdersResponse', {
+        'success': fields.Boolean(description='Request success status', example=True),
+        'warehouse_orders': fields.List(fields.Nested(warehouse_order), description='List of warehouse orders'),
+        'count': fields.Integer(description='Number of orders', example=1),
+        'filters': fields.Raw(description='Applied filters')
+    })
     
     # Add the endpoint documentation
     try:
@@ -199,6 +256,7 @@ def create_swagger_docs():
             'ns_dropdown': ns_dropdown,
             'ns_inventory': ns_inventory,
             'ns_contracts': ns_contracts,
+            'ns_loadout': ns_loadout,
             'ns_system': ns_system,
         }, {
             'login_request': login_request,
@@ -211,7 +269,13 @@ def create_swagger_docs():
             'error_response': error_response,
             'pagination_info': pagination_info,
             'activate_contract_request': activate_contract_request,
-            'activate_contract_response': activate_contract_response
+            'activate_contract_response': activate_contract_response,
+            'city_option': city_option,
+            'warehouse_option': warehouse_option,
+            'warehouse_order': warehouse_order,
+            'loadout_cities_response': loadout_cities_response,
+            'loadout_warehouses_response': loadout_warehouses_response,
+            'loadout_orders_response': loadout_orders_response
         })
     except ImportError as e:
         print(f"⚠️  Could not load Swagger endpoints documentation: {e}")
@@ -222,6 +286,7 @@ def create_swagger_docs():
         'ns_dropdown': ns_dropdown,
         'ns_inventory': ns_inventory,
         'ns_contracts': ns_contracts,
+        'ns_loadout': ns_loadout,
         'ns_system': ns_system,
         'models': {
             'login_request': login_request,

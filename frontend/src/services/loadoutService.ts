@@ -186,11 +186,10 @@ class LoadoutService {
   /**
    * Get warehouse orders ready for loadout
    */
-  async getWarehouseOrders(warehouseId?: number, city?: string, status: string = 'pending'): Promise<WarehouseOrder[]> {
+  async getWarehouseOrders(warehouseId?: number, status: string = 'planned'): Promise<WarehouseOrder[]> {
     try {
       const params: any = { status };
       if (warehouseId) params.warehouse_id = warehouseId;
-      if (city) params.city = city;
       
       const response = await axios.get(`${API_BASE_URL}/loadout/warehouse-orders`, {
         headers: this.getAuthHeaders(),

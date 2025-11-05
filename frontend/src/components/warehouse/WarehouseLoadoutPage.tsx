@@ -100,7 +100,7 @@ const WarehouseLoadoutPage: React.FC = () => {
 
   useEffect(() => {
     if (selectedWarehouse) {
-      loadWarehouseOrders(selectedWarehouse, selectedCity);
+      loadWarehouseOrders(selectedWarehouse);
     } else {
       setWarehouseOrders([]);
       setSelectedOrderId(null);
@@ -135,10 +135,10 @@ const WarehouseLoadoutPage: React.FC = () => {
     }
   };
 
-  const loadWarehouseOrders = async (warehouseId: number, city: string) => {
+  const loadWarehouseOrders = async (warehouseId: number) => {
     try {
       setLoading(true);
-      const orderData = await loadoutService.getWarehouseOrders(warehouseId, city, 'pending');
+      const orderData = await loadoutService.getWarehouseOrders(warehouseId, 'planned');
       setWarehouseOrders(orderData);
     } catch (err) {
       setError('Failed to load warehouse orders');
@@ -174,14 +174,33 @@ const WarehouseLoadoutPage: React.FC = () => {
   const handleCityChange = (event: SelectChangeEvent<string>) => {
     setSelectedCity(event.target.value);
     setError(null);
+    
+    // Clear all dependent state when city changes
+    setWarehouses([]);
+    setSelectedWarehouse('');
+    setWarehouseOrders([]);
+    setSelectedOrderId(null);
+    setOrderDetails(null);
+    setExpandedProducts(new Set());
   };
 
   const handleWarehouseChange = (event: SelectChangeEvent<number | ''>) => {
     setSelectedWarehouse(event.target.value as number);
     setError(null);
+    
+    // Clear order-related state when warehouse changes
+    setWarehouseOrders([]);
+    setSelectedOrderId(null);
+    setOrderDetails(null);
+    setExpandedProducts(new Set());
   };
 
   const handleSelectOrder = (whOrderId: number) => {
+    // Clear previous order details when selecting a new order
+    setOrderDetails(null);
+    setExpandedProducts(new Set());
+    setSelectedOrderId(whOrderId);
+    
     loadOrderDetails(whOrderId);
   };
 
@@ -282,7 +301,7 @@ const WarehouseLoadoutPage: React.FC = () => {
         
         // Refresh warehouse orders list
         if (selectedWarehouse) {
-          loadWarehouseOrders(selectedWarehouse, selectedCity);
+          loadWarehouseOrders(selectedWarehouse);
         }
         
         // Clear selected order
@@ -392,7 +411,7 @@ const WarehouseLoadoutPage: React.FC = () => {
       {warehouseOrders.length > 0 && (
         <Paper sx={{ p: 3, mb: 3 }}>
           <Typography variant="h6" gutterBottom>
-            Pending Warehouse Orders ({warehouseOrders.length})
+            Planned Warehouse Orders ({warehouseOrders.length})
           </Typography>
           
           <Box sx={{ 
@@ -438,7 +457,7 @@ const WarehouseLoadoutPage: React.FC = () => {
                     <Chip 
                       label={order.status}
                       size="small"
-                      color={order.status === 'pending' ? 'warning' : 'default'}
+                      color={order.status === 'planned' ? 'warning' : 'default'}
                       sx={{ mt: 1 }}
                     />
                   </CardContent>
@@ -461,7 +480,7 @@ const WarehouseLoadoutPage: React.FC = () => {
         <Paper sx={{ p: 3, textAlign: 'center' }}>
           <InventoryIcon sx={{ fontSize: 64, color: 'text.secondary', mb: 2 }} />
           <Typography variant="h6" color="text.secondary">
-            No pending warehouse orders found
+            No planned warehouse orders found
           </Typography>
           <Typography variant="body2" color="text.secondary">
             All orders for this warehouse may have been completed already.
