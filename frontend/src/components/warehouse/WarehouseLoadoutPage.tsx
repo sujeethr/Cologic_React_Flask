@@ -2,9 +2,10 @@
  * Warehouse Loadout Page
  * 
  * Provides interface for warehouse loadout operations:
- * - City and warehouse selection  
- * - Warehouse order listing in single table format
+ * - City selection with auto-warehouse detection (default) or manual warehouse selection
+ * - Warehouse order listing in card format with detailed view
  * - Inline batch allocation and loadout execution
+ * - Toggle between auto-detection and manual warehouse selection modes
  */
 
 import React, { useState, useEffect } from 'react';
@@ -58,6 +59,7 @@ const WarehouseLoadoutPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [autoWarehouseSelection, setAutoWarehouseSelection] = useState(true);
 
   // Load initial data
   useEffect(() => {
@@ -66,17 +68,24 @@ const WarehouseLoadoutPage: React.FC = () => {
 
   useEffect(() => {
     if (selectedCity) {
-      loadWarehouses(selectedCity);
+      if (autoWarehouseSelection) {
+        // Auto-load warehouse orders directly from city selection
+        loadWarehouseOrdersByCity(selectedCity);
+      } else {
+        // Load warehouses for manual selection
+        loadWarehouses(selectedCity);
+      }
     } else {
       setWarehouses([]);
       setSelectedWarehouse('');
+      setWarehouseOrders([]);
     }
-  }, [selectedCity]);
+  }, [selectedCity, autoWarehouseSelection]);
 
   useEffect(() => {
-    if (selectedWarehouse) {
+    if (selectedWarehouse && !autoWarehouseSelection) {
       loadWarehouseOrders(selectedWarehouse);
-    } else {
+    } else if (!autoWarehouseSelection) {
       setWarehouseOrders([]);
     }
   }, [selectedWarehouse]);
@@ -121,6 +130,19 @@ const WarehouseLoadoutPage: React.FC = () => {
     }
   };
 
+  const loadWarehouseOrdersByCity = async (city: string) => {
+    try {
+      setLoading(true);
+      const orderData = await loadoutService.getWarehouseOrdersByCity(city, 'planned');
+      setWarehouseOrders(orderData);
+    } catch (err) {
+      setError('Failed to load warehouse orders');
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const loadOrderDetails = async (whOrderId: number) => {
     try {
       setLoading(true);
@@ -141,13 +163,19 @@ const WarehouseLoadoutPage: React.FC = () => {
   };
 
   const handleCityChange = (event: SelectChangeEvent<string>) => {
-    setSelectedCity(event.target.value);
+    const newCity = event.target.value;
+    setSelectedCity(newCity);
     setSelectedWarehouse('');
     setWarehouseOrders([]);
     setSelectedOrderId(null);
     setOrderDetails(null);
     setError(null);
     setSuccess(null);
+    
+    // Clear warehouses if switching to auto mode or if no city selected
+    if (autoWarehouseSelection || !newCity) {
+      setWarehouses([]);
+    }
   };
 
   const handleWarehouseChange = (event: SelectChangeEvent<number | ''>) => {
@@ -204,7 +232,7 @@ const WarehouseLoadoutPage: React.FC = () => {
           Select Location
         </Typography>
         
-        <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+        <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
           <Box sx={{ flex: 1, minWidth: 200 }}>
             <FormControl fullWidth>
               <InputLabel>City</InputLabel>
@@ -224,32 +252,70 @@ const WarehouseLoadoutPage: React.FC = () => {
             </FormControl>
           </Box>
           
-          <Box sx={{ flex: 1, minWidth: 200 }}>
-            <FormControl fullWidth>
-              <InputLabel>Warehouse</InputLabel>
-              <Select
-                value={selectedWarehouse}
-                onChange={handleWarehouseChange}
-                label="Warehouse"
-                disabled={loading || !selectedCity}
-              >
-                <MenuItem value="">Select Warehouse</MenuItem>
-                {warehouses.map((warehouse) => (
-                  <MenuItem key={warehouse.warehouse_id} value={warehouse.warehouse_id}>
-                    {warehouse.warehouse_name}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          </Box>
+          {!autoWarehouseSelection && (
+            <Box sx={{ flex: 1, minWidth: 200 }}>
+              <FormControl fullWidth>
+                <InputLabel>Warehouse</InputLabel>
+                <Select
+                  value={selectedWarehouse}
+                  onChange={handleWarehouseChange}
+                  label="Warehouse"
+                  disabled={loading || !selectedCity}
+                >
+                  <MenuItem value="">Select Warehouse</MenuItem>
+                  {warehouses.map((warehouse) => (
+                    <MenuItem key={warehouse.warehouse_id} value={warehouse.warehouse_id}>
+                      {warehouse.warehouse_name}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Box>
+          )}
+
+          {autoWarehouseSelection && selectedCity && warehouseOrders.length > 0 && (
+            <Box sx={{ 
+              flex: 1, 
+              minWidth: 200, 
+              p: 2, 
+              bgcolor: 'success.light', 
+              borderRadius: 1,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 1
+            }}>
+              <CheckIcon sx={{ color: 'success.dark' }} />
+              <Typography variant="body2" color="success.dark">
+                Auto-detected warehouse for {selectedCity}
+              </Typography>
+            </Box>
+          )}
+
+          <Button
+            onClick={() => setAutoWarehouseSelection(!autoWarehouseSelection)}
+            variant="outlined"
+            size="small"
+            startIcon={<AutoIcon />}
+            sx={{ minWidth: 160 }}
+          >
+            {autoWarehouseSelection ? 'Manual Select' : 'Auto Detect'}
+          </Button>
         </Box>
       </Paper>
 
       {/* Warehouse Orders List - Clickable Cards */}
-      {warehouseOrders.length > 0 && (
+      {warehouseOrders.length > 0 && (autoWarehouseSelection ? selectedCity : selectedWarehouse) && (
         <Paper sx={{ p: 3, mb: 3 }}>
           <Typography variant="h6" gutterBottom>
             Planned Warehouse Orders ({warehouseOrders.length})
+            {autoWarehouseSelection && (
+              <Chip 
+                label="Auto-detected" 
+                size="small" 
+                color="success" 
+                sx={{ ml: 1 }} 
+              />
+            )}
           </Typography>
           
           <Box sx={{ 
@@ -302,6 +368,41 @@ const WarehouseLoadoutPage: React.FC = () => {
               </Card>
             ))}
           </Box>
+        </Paper>
+      )}
+
+      {/* No Orders Message */}
+      {selectedCity && autoWarehouseSelection && warehouseOrders.length === 0 && !loading && (
+        <Paper sx={{ p: 3, mb: 3, textAlign: 'center' }}>
+          <Typography variant="h6" color="text.secondary" gutterBottom>
+            No Warehouse Orders Found
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            No planned warehouse orders found for <strong>{selectedCity}</strong>.
+            Orders may already be completed or no trips are scheduled for this location.
+          </Typography>
+        </Paper>
+      )}
+
+      {!autoWarehouseSelection && selectedCity && !selectedWarehouse && warehouses.length === 0 && !loading && (
+        <Paper sx={{ p: 3, mb: 3, textAlign: 'center' }}>
+          <Typography variant="h6" color="text.secondary" gutterBottom>
+            No Warehouses Found
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            No warehouses found for <strong>{selectedCity}</strong>.
+          </Typography>
+        </Paper>
+      )}
+
+      {!autoWarehouseSelection && selectedWarehouse && warehouseOrders.length === 0 && !loading && (
+        <Paper sx={{ p: 3, mb: 3, textAlign: 'center' }}>
+          <Typography variant="h6" color="text.secondary" gutterBottom>
+            No Warehouse Orders Found
+          </Typography>
+          <Typography variant="body2" color="text.secondary">
+            No planned warehouse orders found for the selected warehouse.
+          </Typography>
         </Paper>
       )}
 

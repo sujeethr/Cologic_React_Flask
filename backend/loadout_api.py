@@ -648,9 +648,23 @@ def get_warehouse_orders():
     """Get warehouse orders ready for loadout"""
     print("🚀 DEBUG: warehouse-orders endpoint called")
     try:
+        # Support both city-based (preferred) and direct warehouse_id selection
+        city = request.args.get('city', type=str)
         warehouse_id = request.args.get('warehouse_id', type=int)
         status = request.args.get('status', 'planned')
-        print(f"🚀 DEBUG: Parsed parameters - warehouse_id={warehouse_id}, status={status}")
+        print(f"🚀 DEBUG: Parsed parameters - city={city}, warehouse_id={warehouse_id}, status={status}")
+        
+        # If city is provided, automatically determine warehouse_id
+        if city and city != 'All':
+            try:
+                warehouses = LoadoutService.get_warehouses_by_city(city)
+                if warehouses:
+                    warehouse_id = warehouses[0]['warehouse_id']
+                    print(f"🏭 Auto-determined warehouse_id={warehouse_id} ({warehouses[0]['warehouse_name']}) for city={city}")
+                else:
+                    print(f"⚠️  No warehouses found for city={city}")
+            except Exception as wh_error:
+                print(f"⚠️  Error getting warehouse for city {city}: {wh_error}")
         
         print("🚀 DEBUG: Calling LoadoutService.get_warehouse_orders...")
         orders = LoadoutService.get_warehouse_orders(
@@ -664,6 +678,7 @@ def get_warehouse_orders():
             'warehouse_orders': orders,
             'count': len(orders),
             'filters': {
+                'city': city,
                 'warehouse_id': warehouse_id,
                 'status': status
             }

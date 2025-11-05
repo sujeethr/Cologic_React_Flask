@@ -2,8 +2,8 @@
  * Warehouse Loadout Service
  * 
  * Handles API calls for warehouse loadout operations including:
- * - City and warehouse selection
- * - Warehouse order management  
+ * - City and warehouse selection (with auto-detection capability)
+ * - Warehouse order management by warehouse ID or city name
  * - Batch selection and inventory tracking
  * - Loadout execution
  */
@@ -190,6 +190,29 @@ class LoadoutService {
     try {
       const params: any = { status };
       if (warehouseId) params.warehouse_id = warehouseId;
+      
+      const response = await axios.get(`${API_BASE_URL}/loadout/warehouse-orders`, {
+        headers: this.getAuthHeaders(),
+        params
+      });
+      
+      if (response.data.success) {
+        return response.data.warehouse_orders;
+      } else {
+        throw new Error(response.data.error || 'Failed to fetch warehouse orders');
+      }
+    } catch (error) {
+      console.error('Error fetching warehouse orders:', error);
+      throw error;
+    }
+  }
+
+  /**
+   * Get warehouse orders by city (auto-determines warehouse)
+   */
+  async getWarehouseOrdersByCity(city: string, status: string = 'planned'): Promise<WarehouseOrder[]> {
+    try {
+      const params: any = { status, city };
       
       const response = await axios.get(`${API_BASE_URL}/loadout/warehouse-orders`, {
         headers: this.getAuthHeaders(),

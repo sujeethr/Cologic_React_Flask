@@ -596,8 +596,8 @@ def add_swagger_endpoints(api, namespaces, models):
     @ns_loadout.route('/warehouse-orders')
     class LoadoutWarehouseOrders(Resource):
         @ns_loadout.doc('get_warehouse_orders')
-        @ns_loadout.param('warehouse_id', 'Filter by warehouse ID', type=int)
-        @ns_loadout.param('city', 'Filter by city name', type=str)
+        @ns_loadout.param('city', 'Filter by city name (auto-determines warehouse)', type=str, example='Mumbai')
+        @ns_loadout.param('warehouse_id', 'Filter by specific warehouse ID (optional)', type=int)
         @ns_loadout.param('status', 'Order status filter (default: planned)', type=str)
         @ns_loadout.marshal_with(loadout_orders_response, code=200)
         @ns_loadout.response(500, 'Internal server error', error_response)
@@ -605,10 +605,11 @@ def add_swagger_endpoints(api, namespaces, models):
             """📦 **Get Warehouse Orders for Loadout**
             
             Retrieve warehouse orders ready for loadout execution with trip and vehicle details.
+            **Primary usage: Filter by city** - system automatically determines the appropriate warehouse.
             
             **Query Parameters:**
-            - `warehouse_id` (optional): Filter by warehouse ID
-            - `city` (optional): Filter by city name
+            - `city` (recommended): Filter by city name - automatically determines warehouse from city
+            - `warehouse_id` (optional): Direct warehouse ID filter (use only for advanced cases)
             - `status` (optional): Order status filter (default: 'planned')
             
             **Returns:**
@@ -620,16 +621,21 @@ def add_swagger_endpoints(api, namespaces, models):
             - `completed`: Loadout finished
             - `partially_loaded`: Partial completion
             
-            **Usage:**
+            **Usage (Recommended - City-based):**
             ```javascript
-            const response = await fetch('/api/v1/loadout/warehouse-orders?warehouse_id=1&status=planned');
+            const response = await fetch('/api/v1/loadout/warehouse-orders?city=Mumbai&status=planned');
             const data = await response.json();
             console.log('Orders ready for loadout:', data.warehouse_orders);
             ```
             
+            **Usage (Advanced - Direct warehouse):**
+            ```javascript
+            const response = await fetch('/api/v1/loadout/warehouse-orders?warehouse_id=1&status=planned');
+            ```
+            
             **Troubleshooting:**
             - If no orders appear, check that orders have status='planned'
-            - Verify warehouse_id matches the selected warehouse
+            - Verify city has an associated warehouse (check `/loadout/warehouses?city=CityName`)
             - Check that wh_movement_type is 'Loadout' in database
             """
             pass
