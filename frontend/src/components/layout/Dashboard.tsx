@@ -44,6 +44,7 @@ import PrimaryOrders from '../orders/PrimaryOrders';
 import WarehouseOrders from '../orders/WarehouseOrders';
 import TripPlanningPage from '../orders/TripPlanningPage';
 import ContractsDashboard from '../contracts/ContractsDashboard';
+import WarehouseLoadoutPage from '../warehouse/WarehouseLoadoutPage';
 
 const drawerWidth = 280;
 const collapsedDrawerWidth = 72;
@@ -113,6 +114,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <WarehouseOrders />;
       case 'trip-planning':
         return <TripPlanningPage />;
+      case 'warehouse-loadout':
+        return <WarehouseLoadoutPage />;
       case 'contracts':
         return <ContractsDashboard />;
       default:
@@ -216,6 +219,16 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                 <Warehouse />
               </ListItemIcon>
               <ListItemText primary="Warehouse Orders" />
+            </ListItemButton>
+            <ListItemButton 
+              sx={{ pl: 4 }} 
+              onClick={() => handleMenuItemClick('warehouse-loadout')}
+              selected={activeView === 'warehouse-loadout'}
+            >
+              <ListItemIcon>
+                <LocalShipping />
+              </ListItemIcon>
+              <ListItemText primary="Warehouse Loadout" />
             </ListItemButton>
           </List>
         </Collapse>
