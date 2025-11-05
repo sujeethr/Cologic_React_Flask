@@ -10,6 +10,8 @@ def add_swagger_endpoints(api, namespaces, models):
     ns_inventory = namespaces['ns_inventory']
     ns_contracts = namespaces['ns_contracts']
     ns_loadout = namespaces['ns_loadout']
+    ns_warehouse_orders = namespaces['ns_warehouse_orders']
+    ns_trip_planning = namespaces['ns_trip_planning']
     ns_system = namespaces['ns_system']
     
     # Get models
@@ -31,6 +33,24 @@ def add_swagger_endpoints(api, namespaces, models):
     loadout_cities_response = models['loadout_cities_response']
     loadout_warehouses_response = models['loadout_warehouses_response']
     loadout_orders_response = models['loadout_orders_response']
+    
+    # Warehouse order management models
+    generate_warehouse_order_request = models['generate_warehouse_order_request']
+    warehouse_order_response = models['warehouse_order_response']
+    warehouse_order_status_update = models['warehouse_order_status_update']
+    warehouse_order_create_request = models['warehouse_order_create_request']
+    warehouse_order_details_response = models['warehouse_order_details_response']
+    warehouse_orders_by_trip_response = models['warehouse_orders_by_trip_response']
+    
+    # Trip planning models
+    trip_planning_brand_group = models['trip_planning_brand_group']
+    trip_planning_individual_order = models['trip_planning_individual_order']
+    trip_planning_pending_orders_response = models['trip_planning_pending_orders_response']
+    trip_planning_vehicle = models['trip_planning_vehicle']
+    trip_planning_vehicles_response = models['trip_planning_vehicles_response']
+    trip_assignment_request = models['trip_assignment_request']
+    trip_assignment_response = models['trip_assignment_response']
+    trip_unassignment_request = models['trip_unassignment_request']
     
     # ============================================================================
     # AUTHENTICATION ENDPOINTS
@@ -692,6 +712,533 @@ def add_swagger_endpoints(api, namespaces, models):
             
             **Headers Required:**
             - `Authorization: Bearer <access_token>`
+            """
+            pass
+
+    # ============================================================================
+    # TRIP PLANNING ENDPOINTS
+    # ============================================================================
+
+    @ns_trip_planning.route('/pending-orders')
+    class TripPlanningPendingOrders(Resource):
+        @ns_trip_planning.doc('get_pending_orders_for_trip_planning')
+        @ns_trip_planning.doc(security='Bearer')
+        @ns_trip_planning.param('city', 'Filter by city name (optional)', type=str, example='Mumbai')
+        @ns_trip_planning.param('planning_date', 'Planning date (YYYY-MM-DD) - currently not used', type=str, example='2025-11-06')
+        @ns_trip_planning.param('mode', 'Planning mode: brand (grouped) or invoice (individual)', type=str, default='brand', enum=['brand', 'invoice'])
+        @ns_trip_planning.marshal_with(trip_planning_pending_orders_response, code=200)
+        @ns_trip_planning.response(500, 'Internal server error', error_response)
+        def get(self):
+            """📋 **Get Pending Orders for Trip Planning**
+            
+            Retrieve secondary orders that are ready for trip assignment. Returns different data structures based on planning mode.
+            
+            **Planning Modes:**
+            - **`brand`**: Groups orders by brand and city for bulk assignment
+            - **`invoice`**: Returns individual orders for detailed planning
+            
+            **Query Parameters:**
+            - `city` (optional): Filter orders by delivery city
+            - `mode` (optional): Planning mode - 'brand' or 'invoice' (default: 'brand')
+            - `planning_date` (optional): Target planning date (currently not filtering by date)
+            
+            **Brand Mode Response:**
+            Returns grouped data with order counts, quantities, and store information per brand/city combination.
+            
+            **Invoice Mode Response:**
+            Returns individual order details including store information, quantities, and delivery requirements.
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
+            
+            **Usage Examples:**
+            ```javascript
+            // Get brand-grouped orders for Mumbai
+            const brandOrders = await fetch('/api/v1/trip-planning/pending-orders?city=Mumbai&mode=brand', {
+              headers: { 'Authorization': 'Bearer ' + token }
+            });
+            
+            // Get individual orders for detailed planning
+            const individualOrders = await fetch('/api/v1/trip-planning/pending-orders?mode=invoice', {
+              headers: { 'Authorization': 'Bearer ' + token }
+            });
+            ```
+            """
+            pass
+
+    @ns_trip_planning.route('/available-vehicles')
+    class TripPlanningAvailableVehicles(Resource):
+        @ns_trip_planning.doc('get_available_vehicles_for_trip_planning')
+        @ns_trip_planning.doc(security='Bearer')
+        @ns_trip_planning.param('city', 'Filter vehicles by city (optional)', type=str, example='Mumbai')
+        @ns_trip_planning.param('planning_date', 'Planning date (YYYY-MM-DD) - currently not used', type=str, example='2025-11-06')
+        @ns_trip_planning.marshal_with(trip_planning_vehicles_response, code=200)
+        @ns_trip_planning.response(500, 'Internal server error', error_response)
+        def get(self):
+            """🚛 **Get Available Vehicles for Trip Planning**
+            
+            Retrieve vehicles available for trip assignment, including their current status and capacity information.
+            
+            **Query Parameters:**
+            - `city` (optional): Filter vehicles by base city
+            - `planning_date` (optional): Target planning date (currently not used for filtering)
+            
+            **Returns:**
+            List of vehicles with current assignment status, capacity, and availability information.
+            
+            **Vehicle Status:**
+            - Shows current trip assignments and order counts
+            - Indicates availability for new assignments
+            - Includes capacity and ownership information
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
+            
+            **Usage:**
+            ```javascript
+            const vehicles = await fetch('/api/v1/trip-planning/available-vehicles?city=Mumbai', {
+              headers: { 'Authorization': 'Bearer ' + token }
+            });
+            const availableVehicles = await vehicles.json();
+            console.log('Available vehicles:', availableVehicles.data);
+            ```
+            """
+            pass
+
+    @ns_trip_planning.route('/assign-trip')
+    class TripPlanningAssignTrip(Resource):
+        @ns_trip_planning.doc('assign_orders_to_trip')
+        @ns_trip_planning.doc(security='Bearer')
+        @ns_trip_planning.expect(trip_assignment_request)
+        @ns_trip_planning.marshal_with(trip_assignment_response, code=200)
+        @ns_trip_planning.response(400, 'Invalid request data', error_response)
+        @ns_trip_planning.response(404, 'Vehicle not found', error_response)
+        @ns_trip_planning.response(500, 'Internal server error', error_response)
+        def post(self):
+            """🎯 **Assign Orders to Trip**
+            
+            **THIS IS THE CORE TRIP CREATION ENDPOINT** - Creates trips in the trips table and assigns orders.
+            
+            Assign pending orders to a vehicle, creating or updating a trip. This endpoint handles both brand-level 
+            and invoice-level assignments and automatically generates warehouse orders for the trip.
+            
+            **Process:**
+            1. **Validate vehicle and orders**
+            2. **Create or find existing trip** for the vehicle
+            3. **Assign orders to trip** and update order status to 'Trip Assigned'
+            4. **Auto-generate warehouse order** from trip data
+            5. **Return trip and warehouse order information**
+            
+            **Request Body for Brand Mode:**
+            ```json
+            {
+              "vehicle_id": "MH01AB1234",
+              "orders": ["10_Mumbai", "15_Mumbai"],
+              "city": "Mumbai",
+              "planning_mode": "brand"
+            }
+            ```
+            
+            **Request Body for Invoice Mode:**
+            ```json
+            {
+              "vehicle_id": "MH01AB1234", 
+              "orders": [12345, 12346, 12347],
+              "city": "Mumbai",
+              "planning_mode": "invoice"
+            }
+            ```
+            
+            **Returns:**
+            Trip creation result with warehouse order information and any warnings.
+            
+            **Automatic Warehouse Order Creation:**
+            This endpoint automatically calls the warehouse order generation API to create loadout instructions
+            for the newly assigned trip.
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
+            """
+            pass
+
+    @ns_trip_planning.route('/unassign-trip')
+    class TripPlanningUnassignTrip(Resource):
+        @ns_trip_planning.doc('unassign_orders_from_trip')
+        @ns_trip_planning.doc(security='Bearer')
+        @ns_trip_planning.expect(trip_unassignment_request)
+        @ns_trip_planning.marshal_with(success_response, code=200)
+        @ns_trip_planning.response(400, 'Invalid request data', error_response)
+        @ns_trip_planning.response(404, 'Trip not found', error_response)
+        @ns_trip_planning.response(500, 'Internal server error', error_response)
+        def post(self):
+            """🔄 **Unassign Orders from Trip**
+            
+            Remove orders from trip assignment and clean up associated warehouse orders.
+            
+            **Process:**
+            1. Find orders assigned to the specified trip
+            2. Reset order status to 'Pending' and remove trip assignment
+            3. Update or delete associated warehouse orders
+            4. Delete trip if no orders remain assigned
+            
+            **Request Body:**
+            ```json
+            {
+              "trip_id": 171,
+              "orders": [12345, 12346]  // Optional: specific orders to unassign
+            }
+            ```
+            
+            **Behavior:**
+            - If `orders` array is provided: Unassigns only specified orders
+            - If `orders` array is empty/missing: Unassigns ALL orders from trip
+            - Automatically deletes trip if no orders remain
+            - Updates warehouse orders to reflect changes
+            
+            **Returns:**
+            Success confirmation with unassignment details.
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
+            
+            **Usage:**
+            ```javascript
+            // Unassign specific orders
+            const response = await fetch('/api/v1/trip-planning/unassign-trip', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ' + token
+              },
+              body: JSON.stringify({
+                trip_id: 171,
+                orders: [12345, 12346]
+              })
+            });
+            
+            // Unassign all orders from trip
+            const response = await fetch('/api/v1/trip-planning/unassign-trip', {
+              method: 'POST', 
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ' + token
+              },
+              body: JSON.stringify({ trip_id: 171 })
+            });
+            ```
+            """
+            pass
+
+    # ============================================================================
+    # WAREHOUSE ORDER MANAGEMENT ENDPOINTS
+    # ============================================================================
+
+    @ns_warehouse_orders.route('/generate-from-trip')
+    class GenerateWarehouseOrderFromTrip(Resource):
+        @ns_warehouse_orders.doc('generate_warehouse_order_from_trip')
+        @ns_warehouse_orders.doc(security='Bearer')
+        @ns_warehouse_orders.expect(generate_warehouse_order_request)
+        @ns_warehouse_orders.marshal_with(warehouse_order_response, code=201)
+        @ns_warehouse_orders.response(400, 'Invalid request data', error_response)
+        @ns_warehouse_orders.response(404, 'Trip not found', error_response)
+        @ns_warehouse_orders.response(500, 'Internal server error', error_response)
+        def post(self):
+            """🚛 **Generate Warehouse Order from Trip**
+            
+            Create a warehouse order automatically from trip data by aggregating all secondary orders assigned to the trip.
+            
+            **Process:**
+            1. Validate trip ID and retrieve trip information
+            2. Aggregate all secondary orders assigned to the trip
+            3. Create warehouse order header with trip details
+            4. Generate warehouse order details for each product
+            5. Set initial status as 'planned' for loadout execution
+            
+            **Request Body:**
+            ```json
+            {
+              "trip_id": 171,
+              "origin_wh_id": 1,
+              "destination_wh_id": 11,
+              "movement_reference": "TRIP-171-20251105"
+            }
+            ```
+            
+            **Returns:**
+            Created warehouse order information with ID and summary.
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
+            
+            **Usage:**
+            ```javascript
+            const response = await fetch('/api/v1/warehouse-orders/generate-from-trip', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ' + accessToken
+              },
+              body: JSON.stringify({
+                trip_id: 171,
+                origin_wh_id: 1,
+                destination_wh_id: 11
+              })
+            });
+            ```
+            """
+            pass
+
+    @ns_warehouse_orders.route('/<int:warehouse_order_id>')
+    class WarehouseOrderById(Resource):
+        @ns_warehouse_orders.doc('get_warehouse_order_by_id')
+        @ns_warehouse_orders.doc(security='Bearer')
+        @ns_warehouse_orders.marshal_with(warehouse_order_details_response, code=200)
+        @ns_warehouse_orders.response(404, 'Warehouse order not found', error_response)
+        @ns_warehouse_orders.response(500, 'Internal server error', error_response)
+        def get(self, warehouse_order_id):
+            """📋 **Get Warehouse Order Details by ID**
+            
+            Retrieve complete warehouse order information including header and all line items.
+            
+            **Path Parameters:**
+            - `warehouse_order_id`: Warehouse order ID
+            
+            **Returns:**
+            Complete warehouse order details with product line items.
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
+            
+            **Usage:**
+            ```javascript
+            const response = await fetch('/api/v1/warehouse-orders/2156', {
+              headers: {
+                'Authorization': 'Bearer ' + accessToken
+              }
+            });
+            const orderDetails = await response.json();
+            ```
+            """
+            pass
+
+    @ns_warehouse_orders.route('/<int:warehouse_order_id>/status')
+    class WarehouseOrderStatusUpdate(Resource):
+        @ns_warehouse_orders.doc('update_warehouse_order_status')
+        @ns_warehouse_orders.doc(security='Bearer')
+        @ns_warehouse_orders.expect(warehouse_order_status_update)
+        @ns_warehouse_orders.marshal_with(success_response, code=200)
+        @ns_warehouse_orders.response(400, 'Invalid status', error_response)
+        @ns_warehouse_orders.response(404, 'Warehouse order not found', error_response)
+        @ns_warehouse_orders.response(500, 'Internal server error', error_response)
+        def patch(self, warehouse_order_id):
+            """📝 **Update Warehouse Order Status**
+            
+            Update the status of a warehouse order (e.g., planned → in_progress → completed).
+            
+            **Path Parameters:**
+            - `warehouse_order_id`: Warehouse order ID
+            
+            **Request Body:**
+            ```json
+            {
+              "status": "completed"
+            }
+            ```
+            
+            **Valid Status Values:**
+            - `planned`: Initial status, ready for loadout
+            - `in_progress`: Currently being processed
+            - `completed`: Loadout finished successfully
+            - `cancelled`: Order cancelled
+            
+            **Returns:**
+            Success confirmation with updated status.
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
+            """
+            pass
+
+    @ns_warehouse_orders.route('/create')
+    class CreateWarehouseOrder(Resource):
+        @ns_warehouse_orders.doc('create_warehouse_order_directly')
+        @ns_warehouse_orders.doc(security='Bearer')
+        @ns_warehouse_orders.expect(warehouse_order_create_request)
+        @ns_warehouse_orders.marshal_with(warehouse_order_response, code=201)
+        @ns_warehouse_orders.response(400, 'Invalid request data', error_response)
+        @ns_warehouse_orders.response(500, 'Internal server error', error_response)
+        def post(self):
+            """📦 **Create Warehouse Order Directly**
+            
+            Create a warehouse order manually without linking to a trip (for advanced use cases).
+            
+            **Request Body:**
+            ```json
+            {
+              "origin_wh_id": 1,
+              "destination_wh_id": 11,
+              "movement_type": "outbound",
+              "planned_date": "2025-11-05T08:00:00",
+              "movement_reference": "MANUAL-20251105",
+              "product_quantities": [
+                {"product_id": 123, "qty": 10},
+                {"product_id": 124, "qty": 5}
+              ]
+            }
+            ```
+            
+            **Returns:**
+            Created warehouse order information.
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
+            """
+            pass
+
+    @ns_warehouse_orders.route('/by-trip/<int:trip_id>')
+    class WarehouseOrdersByTrip(Resource):
+        @ns_warehouse_orders.doc('get_warehouse_orders_by_trip')
+        @ns_warehouse_orders.doc(security='Bearer')
+        @ns_warehouse_orders.marshal_with(warehouse_orders_by_trip_response, code=200)
+        @ns_warehouse_orders.response(404, 'Trip not found', error_response)
+        @ns_warehouse_orders.response(500, 'Internal server error', error_response)
+        def get(self, trip_id):
+            """🚛 **Get Warehouse Orders by Trip ID**
+            
+            Retrieve all warehouse orders associated with a specific trip.
+            
+            **Path Parameters:**
+            - `trip_id`: Trip ID
+            
+            **Returns:**
+            List of warehouse orders for the specified trip.
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
+            
+            **Usage:**
+            ```javascript
+            const response = await fetch('/api/v1/warehouse-orders/by-trip/171', {
+              headers: {
+                'Authorization': 'Bearer ' + accessToken
+              }
+            });
+            const tripOrders = await response.json();
+            ```
+            """
+            pass
+
+    @ns_warehouse_orders.route('/trip/<int:trip_id>/preview')
+    class PreviewTripWarehouseOrder(Resource):
+        @ns_warehouse_orders.doc('preview_trip_warehouse_order')
+        @ns_warehouse_orders.doc(security='Bearer')
+        @ns_warehouse_orders.marshal_with(warehouse_order_details_response, code=200)
+        @ns_warehouse_orders.response(404, 'Trip not found', error_response)
+        @ns_warehouse_orders.response(500, 'Internal server error', error_response)
+        def get(self, trip_id):
+            """👁️ **Preview Warehouse Order for Trip**
+            
+            Preview what a warehouse order would look like if generated from a trip (without creating it).
+            
+            **Path Parameters:**
+            - `trip_id`: Trip ID to preview
+            
+            **Returns:**
+            Preview of warehouse order structure and contents.
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
+            
+            **Usage:**
+            ```javascript
+            const response = await fetch('/api/v1/warehouse-orders/trip/171/preview', {
+              headers: {
+                'Authorization': 'Bearer ' + accessToken
+              }
+            });
+            const preview = await response.json();
+            ```
+            """
+            pass
+
+    @ns_warehouse_orders.route('/trip/<int:trip_id>/update')
+    class UpdateWarehouseOrdersForTrip(Resource):
+        @ns_warehouse_orders.doc('update_warehouse_orders_for_trip')
+        @ns_warehouse_orders.doc(security='Bearer')
+        @ns_warehouse_orders.marshal_with(success_response, code=200)
+        @ns_warehouse_orders.response(404, 'Trip not found', error_response)
+        @ns_warehouse_orders.response(500, 'Internal server error', error_response)
+        def post(self, trip_id):
+            """🔄 **Update Warehouse Orders for Trip Changes**
+            
+            Update existing warehouse orders when trip details change (e.g., orders added/removed from trip).
+            
+            **Path Parameters:**
+            - `trip_id`: Trip ID to update warehouse orders for
+            
+            **Process:**
+            1. Find existing warehouse orders for the trip
+            2. Compare current trip orders with warehouse order contents
+            3. Update warehouse order details to reflect changes
+            4. Add new products or adjust quantities as needed
+            
+            **Returns:**
+            Success confirmation with update summary.
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
+            
+            **Usage:**
+            ```javascript
+            const response = await fetch('/api/v1/warehouse-orders/trip/171/update', {
+              method: 'POST',
+              headers: {
+                'Authorization': 'Bearer ' + accessToken
+              }
+            });
+            ```
+            """
+            pass
+
+    @ns_warehouse_orders.route('/trip/<int:trip_id>/delete')
+    class DeleteWarehouseOrdersForTrip(Resource):
+        @ns_warehouse_orders.doc('delete_warehouse_orders_for_trip')
+        @ns_warehouse_orders.doc(security='Bearer')
+        @ns_warehouse_orders.marshal_with(success_response, code=200)
+        @ns_warehouse_orders.response(404, 'Trip not found', error_response)
+        @ns_warehouse_orders.response(500, 'Internal server error', error_response)
+        def delete(self, trip_id):
+            """🗑️ **Delete All Warehouse Orders for Trip**
+            
+            Delete all warehouse orders associated with a trip (used when trip is cancelled).
+            
+            **Path Parameters:**
+            - `trip_id`: Trip ID to delete warehouse orders for
+            
+            **Process:**
+            1. Find all warehouse orders linked to the trip
+            2. Verify no loadout operations are in progress
+            3. Delete warehouse order details first (referential integrity)
+            4. Delete warehouse order headers
+            
+            **Returns:**
+            Success confirmation with deletion summary.
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
+            
+            **Usage:**
+            ```javascript
+            const response = await fetch('/api/v1/warehouse-orders/trip/171/delete', {
+              method: 'DELETE',
+              headers: {
+                'Authorization': 'Bearer ' + accessToken
+              }
+            });
+            ```
+            
+            **⚠️ Warning:**
+            This action is irreversible and will delete all warehouse order data for the trip.
             """
             pass
     

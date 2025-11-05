@@ -70,6 +70,12 @@ def create_swagger_docs():
     ns_loadout = api.namespace('loadout', 
                               description='🚛 **Warehouse Loadout Operations**\n\nManage warehouse loadouts and trip execution')
     
+    ns_warehouse_orders = api.namespace('warehouse-orders', 
+                                       description='📦 **Warehouse Order Management**\n\nCreate and manage warehouse orders from trips')
+    
+    ns_trip_planning = api.namespace('trip-planning', 
+                                    description='🚛 **Trip Planning & Management**\n\nPlan trips, assign orders to vehicles, and manage trip execution')
+    
     ns_system = api.namespace('system', 
                              description='⚙️ **System & Health**\n\nHealth checks and system information')
     
@@ -246,6 +252,143 @@ def create_swagger_docs():
         'count': fields.Integer(description='Number of orders', example=1),
         'filters': fields.Raw(description='Applied filters')
     })
+
+    # Warehouse Order Management Models
+    generate_warehouse_order_request = api.model('GenerateWarehouseOrderRequest', {
+        'trip_id': fields.Integer(required=True, description='Trip ID to generate warehouse order for', example=171),
+        'origin_wh_id': fields.Integer(required=True, description='Origin warehouse ID (physical warehouse)', example=1),
+        'destination_wh_id': fields.Integer(required=True, description='Destination warehouse ID (typically vehicle ID)', example=11),
+        'movement_reference': fields.String(required=False, description='Optional movement reference', example='TRIP-171-20251105')
+    })
+
+    warehouse_order_response = api.model('WarehouseOrderResponse', {
+        'success': fields.Boolean(description='Request success status', example=True),
+        'message': fields.String(description='Response message', example='Warehouse order created successfully'),
+        'warehouse_order_id': fields.Integer(description='Created warehouse order ID', example=2156),
+        'trip_id': fields.Integer(description='Associated trip ID', example=171),
+        'movement_reference': fields.String(description='Movement reference', example='TRIP-171-20251105'),
+        'total_products': fields.Integer(description='Number of product lines', example=5),
+        'total_quantity': fields.Integer(description='Total quantity across all products', example=111)
+    })
+
+    warehouse_order_status_update = api.model('WarehouseOrderStatusUpdate', {
+        'status': fields.String(required=True, description='New status for warehouse order', 
+                               example='completed', 
+                               enum=['planned', 'in_progress', 'completed', 'cancelled'])
+    })
+
+    warehouse_order_create_request = api.model('WarehouseOrderCreateRequest', {
+        'origin_wh_id': fields.Integer(required=True, description='Origin warehouse ID', example=1),
+        'destination_wh_id': fields.Integer(required=True, description='Destination warehouse ID', example=11),
+        'movement_type': fields.String(required=True, description='Movement type', example='outbound', enum=['outbound', 'inbound']),
+        'planned_date': fields.String(required=False, description='Planned date (ISO format)', example='2025-11-05T08:00:00'),
+        'movement_reference': fields.String(required=False, description='Movement reference', example='MANUAL-20251105'),
+        'trip_id': fields.Integer(required=False, description='Optional trip ID', example=171),
+        'product_quantities': fields.List(
+            fields.Raw(description='Product quantity object with product_id and qty'), 
+            required=True,
+            description='List of products and quantities',
+            example=[{'product_id': 123, 'qty': 10}, {'product_id': 124, 'qty': 5}]
+        )
+    })
+
+    warehouse_order_details_response = api.model('WarehouseOrderDetailsResponse', {
+        'success': fields.Boolean(description='Request success status', example=True),
+        'warehouse_order': fields.Nested(warehouse_order, description='Warehouse order header information'),
+        'order_details': fields.List(
+            fields.Raw(description='Order line item details'),
+            description='List of order line items with product details'
+        ),
+        'total_lines': fields.Integer(description='Number of order lines', example=5)
+    })
+
+    warehouse_orders_by_trip_response = api.model('WarehouseOrdersByTripResponse', {
+        'success': fields.Boolean(description='Request success status', example=True),
+        'trip_id': fields.Integer(description='Trip ID', example=171),
+        'warehouse_orders': fields.List(fields.Nested(warehouse_order), description='List of warehouse orders for this trip'),
+        'count': fields.Integer(description='Number of warehouse orders', example=1)
+    })
+
+    # Trip Planning Models
+    trip_planning_brand_group = api.model('TripPlanningBrandGroup', {
+        'group_key': fields.String(description='Brand group key (brand_id_city)', example='10_Mumbai'),
+        'brand_id': fields.Integer(description='Brand ID', example=10),
+        'brand_name': fields.String(description='Brand name', example='Vadilal'),
+        'city': fields.String(description='City name', example='Mumbai'),
+        'order_count': fields.Integer(description='Number of orders in group', example=5),
+        'total_quantity': fields.Integer(description='Total quantity across all orders', example=25),
+        'order_numbers': fields.List(fields.String, description='List of order numbers', example=['ORD-001', 'ORD-002']),
+        'store_count': fields.Integer(description='Number of unique stores', example=3),
+        'stores': fields.List(fields.String, description='List of store names', example=['Store A', 'Store B'])
+    })
+
+    trip_planning_individual_order = api.model('TripPlanningIndividualOrder', {
+        'order_no': fields.Integer(description='Order number (internal ID)', example=12345),
+        'order_number': fields.String(description='Order display number', example='ORD-001'),
+        'brand_id': fields.Integer(description='Brand ID', example=10),
+        'brand_name': fields.String(description='Brand name', example='Vadilal'),
+        'store_id': fields.Integer(description='Store ID', example=101),
+        'store_name': fields.String(description='Store name', example='Mumbai Store 1'),
+        'city': fields.String(description='City name', example='Mumbai'),
+        'locality': fields.String(description='Locality/area', example='Andheri'),
+        'quantity': fields.Integer(description='Order quantity', example=5),
+        'delivery_date': fields.String(description='Required delivery date (YYYY-MM-DD)', example='2025-11-06'),
+        'invoice_id': fields.String(description='Invoice ID', example='INV-001'),
+        'invoice_amount': fields.Float(description='Invoice amount', example=1250.0)
+    })
+
+    trip_planning_pending_orders_response = api.model('TripPlanningPendingOrdersResponse', {
+        'isSuccess': fields.Boolean(description='Request success status', example=True),
+        'data': fields.List(fields.Raw, description='List of pending orders (structure varies by planning mode)'),
+        'count': fields.Integer(description='Number of items returned', example=8),
+        'planning_mode': fields.String(description='Planning mode used', example='brand', enum=['brand', 'invoice'])
+    })
+
+    trip_planning_vehicle = api.model('TripPlanningVehicle', {
+        'vehicleiid': fields.Integer(description='Vehicle internal ID', example=1),
+        'vehicleid': fields.String(description='Vehicle ID/code', example='MH01AB1234'),
+        'vehiclename': fields.String(description='Vehicle name', example='Truck-01'),
+        'vehicletype': fields.String(description='Vehicle type', example='Truck'),
+        'vehiclecapacity': fields.Integer(description='Vehicle capacity', example=1000),
+        'vehicleownership': fields.String(description='Ownership type', example='Own'),
+        'city': fields.String(description='Vehicle base city', example='Mumbai'),
+        'city_id': fields.Integer(description='City ID', example=1),
+        'warehouse_id': fields.Integer(description='Associated warehouse ID', example=1),
+        'current_trip_id': fields.Integer(description='Current trip ID (if assigned)', example=171),
+        'orders_assigned': fields.Integer(description='Number of orders currently assigned', example=5),
+        'is_available': fields.Boolean(description='Whether vehicle is available for new assignments', example=True)
+    })
+
+    trip_planning_vehicles_response = api.model('TripPlanningVehiclesResponse', {
+        'isSuccess': fields.Boolean(description='Request success status', example=True),
+        'data': fields.List(fields.Nested(trip_planning_vehicle), description='List of available vehicles'),
+        'count': fields.Integer(description='Number of vehicles', example=3),
+        'city': fields.String(description='City filter applied', example='Mumbai')
+    })
+
+    trip_assignment_request = api.model('TripAssignmentRequest', {
+        'vehicle_id': fields.String(required=True, description='Vehicle ID to assign orders to', example='MH01AB1234'),
+        'orders': fields.List(fields.Raw, required=True, description='List of orders to assign (order numbers for invoice mode, brand group keys for brand mode)', 
+                             example=['10_Mumbai', '15_Mumbai']),
+        'city': fields.String(required=False, description='City for the trip', example='Mumbai'),
+        'planning_mode': fields.String(required=False, description='Planning mode', example='brand', enum=['brand', 'invoice']),
+        'planning_date': fields.String(required=False, description='Planning date (YYYY-MM-DD)', example='2025-11-06')
+    })
+
+    trip_assignment_response = api.model('TripAssignmentResponse', {
+        'isSuccess': fields.Boolean(description='Request success status', example=True),
+        'message': fields.String(description='Assignment result message', example='Successfully assigned 12 orders to trip 171'),
+        'trip_id': fields.Integer(description='Created/updated trip ID', example=171),
+        'orders_assigned': fields.Integer(description='Number of orders assigned', example=12),
+        'warehouse_order_id': fields.Integer(description='Auto-generated warehouse order ID', example=2156),
+        'warehouse_warnings': fields.List(fields.String, description='Warnings from warehouse order creation')
+    })
+
+    trip_unassignment_request = api.model('TripUnassignmentRequest', {
+        'trip_id': fields.Integer(required=True, description='Trip ID to unassign orders from', example=171),
+        'orders': fields.List(fields.Integer, required=False, description='Specific order numbers to unassign (optional - if empty, unassigns all orders)', 
+                             example=[12345, 12346])
+    })
     
     # Add the endpoint documentation
     try:
@@ -257,6 +400,8 @@ def create_swagger_docs():
             'ns_inventory': ns_inventory,
             'ns_contracts': ns_contracts,
             'ns_loadout': ns_loadout,
+            'ns_warehouse_orders': ns_warehouse_orders,
+            'ns_trip_planning': ns_trip_planning,
             'ns_system': ns_system,
         }, {
             'login_request': login_request,
@@ -275,7 +420,21 @@ def create_swagger_docs():
             'warehouse_order': warehouse_order,
             'loadout_cities_response': loadout_cities_response,
             'loadout_warehouses_response': loadout_warehouses_response,
-            'loadout_orders_response': loadout_orders_response
+            'loadout_orders_response': loadout_orders_response,
+            'generate_warehouse_order_request': generate_warehouse_order_request,
+            'warehouse_order_response': warehouse_order_response,
+            'warehouse_order_status_update': warehouse_order_status_update,
+            'warehouse_order_create_request': warehouse_order_create_request,
+            'warehouse_order_details_response': warehouse_order_details_response,
+            'warehouse_orders_by_trip_response': warehouse_orders_by_trip_response,
+            'trip_planning_brand_group': trip_planning_brand_group,
+            'trip_planning_individual_order': trip_planning_individual_order,
+            'trip_planning_pending_orders_response': trip_planning_pending_orders_response,
+            'trip_planning_vehicle': trip_planning_vehicle,
+            'trip_planning_vehicles_response': trip_planning_vehicles_response,
+            'trip_assignment_request': trip_assignment_request,
+            'trip_assignment_response': trip_assignment_response,
+            'trip_unassignment_request': trip_unassignment_request
         })
     except ImportError as e:
         print(f"⚠️  Could not load Swagger endpoints documentation: {e}")
@@ -287,6 +446,8 @@ def create_swagger_docs():
         'ns_inventory': ns_inventory,
         'ns_contracts': ns_contracts,
         'ns_loadout': ns_loadout,
+        'ns_warehouse_orders': ns_warehouse_orders,
+        'ns_trip_planning': ns_trip_planning,
         'ns_system': ns_system,
         'models': {
             'login_request': login_request,

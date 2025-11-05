@@ -176,6 +176,12 @@ def api_documentation():
                 'GET /api/v1/orders/dropdown/products/search': 'Search products with filters',
                 'GET /api/v1/orders/dropdown/products/{sku_id}/batches': 'Get product batches'
             },
+            'Trip Planning': {
+                'GET /api/v1/orders/trip-planning/pending-orders': 'Get pending orders for trip planning',
+                'GET /api/v1/orders/trip-planning/available-vehicles': 'Get available vehicles for trip assignment',
+                'POST /api/v1/orders/trip-planning/assign-trip': 'Assign orders to vehicle (creates trips)',
+                'POST /api/v1/orders/trip-planning/unassign-trip': 'Remove orders from trip assignment'
+            },
             'Inventory & Lookups': {
                 'GET /api/v1/orders/inventory': 'Get inventory items',
                 'GET /api/v1/orders/cities': 'Get unique cities',
