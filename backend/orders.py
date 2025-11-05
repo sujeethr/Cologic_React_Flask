@@ -1211,11 +1211,29 @@ def assign_orders_to_trip():
         
         try:
             from warehouse_orders import generate_warehouse_order_from_trip
+            from loadout_api import LoadoutService
             
-            # For secondary orders, we need warehouse_id and vehicle_id  
-            # Using vehicle.warehouse_id as origin (physical warehouse) and vehicle.vehicleiid as destination
-            origin_wh_id = vehicle.warehouse_id if vehicle.warehouse_id else 1  # Default warehouse if not set
-            destination_wh_id = vehicle.vehicleiid  # Use vehicle's integer ID as destination warehouse
+            # Get origin warehouse ID from the loadout warehouses endpoint logic
+            # This uses the actual physical warehouse for the city
+            origin_wh_id = None
+            try:
+                warehouses = LoadoutService.get_warehouses_by_city(city or vehicle.city)
+                if warehouses:
+                    # Use the first available warehouse for this city
+                    origin_wh_id = warehouses[0]['warehouse_id']
+                    print(f"🏭 Found origin warehouse: {warehouses[0]['warehouse_name']} (ID: {origin_wh_id}) for city: {city or vehicle.city}")
+                else:
+                    print(f"⚠️  No warehouses found for city: {city or vehicle.city}")
+            except Exception as wh_error:
+                print(f"⚠️  Error fetching warehouses for city {city or vehicle.city}: {wh_error}")
+            
+            # Fallback to default warehouse if no city-specific warehouse found
+            if not origin_wh_id:
+                origin_wh_id = 1  # Default warehouse
+                print(f"🏭 Using default warehouse (ID: 1) as fallback")
+            
+            # Destination warehouse ID = vehicle's associated warehouse ID (current logic)
+            destination_wh_id = vehicle.warehouse_id if vehicle.warehouse_id else vehicle.vehicleiid
             
             # Validate warehouse IDs
             if not origin_wh_id or not destination_wh_id:
@@ -1228,7 +1246,9 @@ def assign_orders_to_trip():
                     'skipped': True
                 }
             else:
-                print(f"🏭 Generating warehouse order: origin_wh={origin_wh_id}, destination_wh={destination_wh_id}, vehicle='{vehicle_id}'")
+                print(f"🏭 Generating warehouse order:")
+                print(f"   📍 Origin (Physical Warehouse): ID {origin_wh_id} in {city or vehicle.city}")
+                print(f"   🚛 Destination (Vehicle Warehouse): ID {destination_wh_id} for vehicle '{vehicle_id}'")
                 
                 warehouse_result = generate_warehouse_order_from_trip(
                     trip_id=trip.trip_id,
@@ -1323,12 +1343,47 @@ def unassign_orders_from_trip():
             SecondaryOrder.trip_assigned == trip_id
         ).count()
         
-        if remaining_orders == 0:
-            # Delete the empty trip
-            trip = db.session.query(Trip).filter(Trip.trip_id == trip_id).first()
-            if trip:
-                db.session.delete(trip)
-                print(f"🗑️  Deleted empty trip {trip_id}")
+        # Commit the order changes first
+        db.session.commit()
+        
+        # Handle warehouse orders BEFORE deleting trip to avoid foreign key constraint
+        warehouse_result = None
+        warehouse_warnings = []
+        
+        try:
+            from warehouse_orders import update_warehouse_orders_for_trip_changes, delete_warehouse_orders_for_trip
+            
+            if remaining_orders == 0:
+                # Delete all warehouse orders for this trip since no orders remain  
+                print(f"🧹 Cleaning up warehouse orders for empty trip {trip_id}")
+                warehouse_result = delete_warehouse_orders_for_trip(trip_id)
+                if warehouse_result['success']:
+                    print(f"✅ Deleted {warehouse_result['deleted_count']} warehouse orders for empty trip {trip_id}")
+                else:
+                    error_msg = warehouse_result.get('error', 'Unknown error')
+                    print(f"⚠️  Warning: Failed to delete warehouse orders: {error_msg}")
+                    warehouse_warnings.append(f"Failed to delete warehouse orders: {error_msg}")
+                    
+                # Now safe to delete the empty trip
+                trip = db.session.query(Trip).filter(Trip.trip_id == trip_id).first()
+                if trip:
+                    db.session.delete(trip)
+                    db.session.commit()
+                    print(f"�️  Deleted empty trip {trip_id}")
+            else:
+                # Update warehouse orders to reflect remaining products
+                warehouse_result = update_warehouse_orders_for_trip_changes(trip_id)
+                if warehouse_result['success']:
+                    print(f"✅ Updated {len(warehouse_result['updated_orders'])} warehouse orders for trip {trip_id}")
+                else:
+                    error_msg = warehouse_result.get('error', 'Unknown error')
+                    print(f"⚠️  Warning: Failed to update warehouse orders: {error_msg}")
+                    warehouse_warnings.append(f"Failed to update warehouse orders: {error_msg}")
+                    
+        except Exception as wh_error:
+            error_msg = str(wh_error)
+            print(f"⚠️  Warning: Error handling warehouse orders: {error_msg}")
+            warehouse_warnings.append(f"Warehouse order handling error: {error_msg}")
         
         db.session.commit()
         

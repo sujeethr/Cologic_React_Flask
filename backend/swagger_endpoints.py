@@ -826,7 +826,9 @@ def add_swagger_endpoints(api, namespaces, models):
             1. **Validate vehicle and orders**
             2. **Create or find existing trip** for the vehicle
             3. **Assign orders to trip** and update order status to 'Trip Assigned'
-            4. **Auto-generate warehouse order** from trip data
+            4. **Auto-generate warehouse order** with proper warehouse IDs:
+               - **Origin Warehouse**: Physical warehouse for the city (from `/loadout/warehouses`)
+               - **Destination Warehouse**: Vehicle's associated warehouse ID
             5. **Return trip and warehouse order information**
             
             **Request Body for Brand Mode:**
@@ -954,12 +956,16 @@ def add_swagger_endpoints(api, namespaces, models):
             4. Generate warehouse order details for each product
             5. Set initial status as 'planned' for loadout execution
             
+            **Warehouse ID Determination:**
+            - **`origin_wh_id`**: Physical warehouse ID for the city (get from `/loadout/warehouses?city={city}`)
+            - **`destination_wh_id`**: Vehicle's associated warehouse ID (typically vehicle's warehouse_id)
+            
             **Request Body:**
             ```json
             {
               "trip_id": 171,
               "origin_wh_id": 1,
-              "destination_wh_id": 11,
+              "destination_wh_id": 16,
               "movement_reference": "TRIP-171-20251105"
             }
             ```
