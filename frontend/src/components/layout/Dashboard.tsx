@@ -37,6 +37,7 @@ import {
   AccountTree,
   Logout,
   Description,
+  CloudSync,
 } from '@mui/icons-material';
 import { User } from '../../types/auth';
 import SecondaryOrders from '../orders/SecondaryOrders';
@@ -45,6 +46,7 @@ import WarehouseOrders from '../orders/WarehouseOrders';
 import TripPlanningPage from '../orders/TripPlanningPage';
 import ContractsDashboard from '../contracts/ContractsDashboard';
 import WarehouseLoadoutPage from '../warehouse/WarehouseLoadoutPage';
+import SyncFromLive from '../admin/SyncFromLive';
 
 const drawerWidth = 280;
 const collapsedDrawerWidth = 72;
@@ -118,6 +120,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <WarehouseLoadoutPage />;
       case 'contracts':
         return <ContractsDashboard />;
+      case 'sync-from-live':
+        return <SyncFromLive />;
       default:
         return (
           <Box sx={{ p: 3 }}>
@@ -340,6 +344,16 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                 <People />
               </ListItemIcon>
               <ListItemText primary="Users" />
+            </ListItemButton>
+            <ListItemButton 
+              sx={{ pl: 4 }} 
+              onClick={() => handleMenuItemClick('sync-from-live')}
+              selected={activeView === 'sync-from-live'}
+            >
+              <ListItemIcon>
+                <CloudSync />
+              </ListItemIcon>
+              <ListItemText primary="Sync from Live" />
             </ListItemButton>
           </List>
         </Collapse>
