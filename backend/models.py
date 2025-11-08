@@ -431,7 +431,7 @@ class PrimaryOrder(db.Model):
             'vehicle_id': self.vehicle_id,
             # Display fields
             'display_date': self.primary_order_booking_date.strftime('%d/%m/%Y') if self.primary_order_booking_date else '',
-            'primary_transport_required': self.primary_movement_type == 'Primary Transport Required' if self.primary_movement_type else False,
+            'primary_transport_required': self.order_type_name == 'Primary Transport Required' if self.order_type_name else False,
         }
 
 

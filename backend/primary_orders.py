@@ -8,45 +8,47 @@ import uuid
 primary_orders_bp = Blueprint('primary_orders', __name__)
 
 def get_next_primary_order_id():
-    """Generate next sequential primary_order_id with database lock"""
+    """Generate next sequential primary_order_id"""
     try:
-        # Use SELECT FOR UPDATE to lock the table and prevent concurrent access
-        result = db.session.execute(
-            text("SELECT COALESCE(MAX(primary_order_id), 0) + 1 as next_id FROM inventory.primaryorders FOR UPDATE")
-        ).fetchone()
-        return result.next_id
-    except Exception as e:
-        print(f"Error generating primary_order_id: {e}")
-        # Fallback to Python-based generation
+        # Use SQLAlchemy query to get max ID safely
         max_id = db.session.query(func.max(PrimaryOrder.primary_order_id)).scalar() or 0
         return max_id + 1
+    except Exception as e:
+        print(f"Error generating primary_order_id: {e}")
+        # Fallback to 1 if no records exist
+        return 1
 
 def get_next_primary_order_detail_id():
-    """Generate next sequential primary_order_detail_id with database lock"""
+    """Generate next sequential primary_order_detail_id"""
     try:
-        # Use SELECT FOR UPDATE to lock the table and prevent concurrent access
-        result = db.session.execute(
-            text("SELECT COALESCE(MAX(primary_order_detail_id), 0) + 1 as next_id FROM inventory.primaryorderdetails FOR UPDATE")
-        ).fetchone()
-        return result.next_id
-    except Exception as e:
-        print(f"Error generating primary_order_detail_id: {e}")
-        # Fallback to Python-based generation
+        # Use SQLAlchemy query to get max ID safely
         max_id = db.session.query(func.max(PrimaryOrderDetail.primary_order_detail_id)).scalar() or 0
         return max_id + 1
+    except Exception as e:
+        print(f"Error generating primary_order_detail_id: {e}")
+        # Fallback to 1 if no records exist
+        return 1
 
 def generate_sequential_order_number():
     """Generate sequential order number in format P-001, P-002, etc."""
     try:
-        # Get the highest current order number
-        result = db.session.execute(
-            text("SELECT order_number FROM inventory.primaryorders WHERE order_number LIKE 'P-%' ORDER BY CAST(SUBSTRING(order_number FROM 3) AS INTEGER) DESC LIMIT 1")
-        ).fetchone()
+        # Get all order numbers that match P-XXX pattern and sort them
+        orders = db.session.query(PrimaryOrder.order_number).filter(
+            PrimaryOrder.order_number.like('P-%')
+        ).all()
         
-        if result and result.order_number:
-            # Extract number part and increment
-            current_num = int(result.order_number.split('-')[1])
-            next_num = current_num + 1
+        if orders:
+            # Extract numeric parts and find the highest
+            max_num = 0
+            for order in orders:
+                try:
+                    # Extract number part after P-
+                    num_part = order.order_number.split('-')[1]
+                    current_num = int(num_part)
+                    max_num = max(max_num, current_num)
+                except (IndexError, ValueError):
+                    continue
+            next_num = max_num + 1
         else:
             # Start from 1 if no orders exist
             next_num = 1
@@ -54,8 +56,9 @@ def generate_sequential_order_number():
         return f"P-{next_num:03d}"  # Format as P-001, P-002, etc.
     except Exception as e:
         print(f"Error generating order number: {e}")
-        # Fallback to UUID-based generation
-        return f"P-{str(uuid.uuid4())[:8].upper()}"
+        # Fallback to simple sequential numbering
+        order_count = db.session.query(PrimaryOrder).count()
+        return f"P-{order_count + 1:03d}"
 
 def get_warehouse_mapping(brand_id, city_name):
     """Get origin and destination warehouse IDs based on brand and city"""
@@ -289,9 +292,6 @@ def create_primary_order():
                 'errors': {'line_items': ['At least one product is required']}
             }), 400
 
-        # Start transaction
-        db.session.begin()
-        
         try:
             # Generate auto-incremented primary_order_id
             primary_order_id = get_next_primary_order_id()
@@ -322,12 +322,12 @@ def create_primary_order():
                 primary_order_id=primary_order_id,
                 primary_order_brand_id=data['brand_id'],
                 primary_order_planned_date=datetime.fromisoformat(data['planned_date'].replace('Z', '+00:00')),
-                primary_order_booking_date=datetime.now(UTC),
+                primary_order_booking_date=datetime.fromisoformat(data['order_date'].replace('Z', '+00:00')) if data.get('order_date') else datetime.now(UTC),
                 primary_order_status='Pending',
                 order_number=order_number,
                 order_type_id=1,
-                order_type_name='Primary Order',
-                primary_movement_type='Primary Transport Required' if data.get('primary_transport_required', False) else 'No Primary Transport',
+                order_type_name='Primary Transport Required' if data.get('primary_transport_required', False) else 'Direct to warehouse',
+                primary_movement_type='Inward',
                 origin_wh_id=origin_wh_id,
                 destination_wh_id=destination_wh_id
             )
@@ -415,6 +415,118 @@ def create_primary_order():
         return jsonify({
             'isSuccess': False,
             'message': f'Error creating primary order: {str(e)}',
+            'errors': {'general': [str(e)]},
+            'debug': error_details
+        }), 500
+
+
+@primary_orders_bp.route('/primary-orders/<int:order_id>', methods=['PUT'])
+def update_primary_order(order_id):
+    """Update an existing primary order"""
+    try:
+        data = request.get_json()
+        
+        if not data:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'No data provided',
+                'errors': {'general': ['Request body is required']}
+            }), 400
+        
+        # Find the existing order
+        primary_order = PrimaryOrder.query.filter_by(primary_order_id=order_id).first()
+        if not primary_order:
+            return jsonify({
+                'isSuccess': False,
+                'message': f'Primary order with ID {order_id} not found',
+                'errors': {'order_id': ['Order not found']}
+            }), 404
+        
+        # Validate line items
+        line_items = data.get('line_items', [])
+        if not line_items:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'At least one line item is required',
+                'errors': {'line_items': ['Line items are required']}
+            }), 400
+        
+        # Update order fields
+        if 'brand_id' in data:
+            primary_order.primary_order_brand_id = data['brand_id']
+        
+        if 'planned_date' in data:
+            primary_order.primary_order_planned_date = datetime.fromisoformat(data['planned_date'].replace('Z', '+00:00'))
+        
+        if 'order_date' in data:
+            primary_order.primary_order_booking_date = datetime.fromisoformat(data['order_date'].replace('Z', '+00:00'))
+        
+        if 'primary_transport_required' in data:
+            primary_order.order_type_name = 'Primary Transport Required' if data['primary_transport_required'] else 'Direct to warehouse'
+        
+        # Update warehouse mapping if brand or city changed
+        if 'brand_id' in data and 'city' in data:
+            origin_wh_id, destination_wh_id = get_warehouse_mapping(data['brand_id'], data['city'])
+            if origin_wh_id:
+                primary_order.origin_wh_id = origin_wh_id
+            if destination_wh_id:
+                primary_order.destination_wh_id = destination_wh_id
+        
+        # Delete existing line items
+        PrimaryOrderDetail.query.filter_by(primary_order_id=order_id).delete()
+        
+        # Create updated line items
+        total_qty = 0
+        updated_details = []
+        
+        for line_number, item_data in enumerate(line_items, 1):
+            if not item_data.get('product_id') or not item_data.get('planned_qty'):
+                continue
+            
+            # Generate new detail ID for updated items
+            detail_id = get_next_primary_order_detail_id()
+                
+            detail = PrimaryOrderDetail(
+                primary_order_detail_id=detail_id,
+                primary_order_id=order_id,
+                line_number=line_number,
+                product_id=item_data['product_id'],
+                planned_qty=item_data['planned_qty'],
+                batch_code=item_data.get('batch_code'),
+                mfg_date=datetime.fromisoformat(item_data['mfg_date']) if item_data.get('mfg_date') else None,
+                exp_date=datetime.fromisoformat(item_data['exp_date']) if item_data.get('exp_date') else None
+            )
+            
+            db.session.add(detail)
+            total_qty += item_data['planned_qty']
+            updated_details.append(detail)
+        
+        # Update total quantity
+        primary_order.primary_order_qty = total_qty
+        
+        # Save all changes
+        db.session.commit()
+        
+        # Prepare response data
+        order_dict = primary_order.to_dict()
+        order_dict['details'] = [detail.to_dict() for detail in updated_details]
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': order_dict,
+            'message': f'Primary order {primary_order.order_number} updated successfully with {len(updated_details)} line items'
+        }), 200
+        
+    except Exception as e:
+        db.session.rollback()
+        import traceback
+        error_details = traceback.format_exc()
+        print(f"❌ Error updating primary order: {str(e)}")
+        print(f"Full traceback: {error_details}")
+        
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error updating primary order: {str(e)}',
             'errors': {'general': [str(e)]},
             'debug': error_details
         }), 500

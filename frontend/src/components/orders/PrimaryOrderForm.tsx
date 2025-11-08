@@ -13,11 +13,13 @@ import {
   CircularProgress,
   Alert,
   Stack,
+  IconButton,
 } from '@mui/material';
 import {
   Save as SaveIcon,
   Clear as ClearIcon,
   Add as AddIcon,
+  Edit as EditIcon,
 } from '@mui/icons-material';
 import { primaryOrdersApiService } from '../../services/primaryOrdersApi';
 import { PrimaryOrderDetail } from '../../types/orders';
@@ -90,17 +92,20 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
 
   // Line items management state
   const [lineItems, setLineItems] = useState<PrimaryOrderDetail[]>([]);
-  const [currentLineItem, setCurrentLineItem] = useState<Partial<PrimaryOrderDetail>>({
-    line_number: 1,
-    product_name: '',
-    batch_code: '',
-    planned_qty: 0,
-    manufacturing_date: '',
-    expiry_date: '',
+  const [editingRows, setEditingRows] = useState<{ [key: number]: boolean }>({ 0: true }); // Start with first row in edit mode
+  const [newRowData, setNewRowData] = useState<{ [key: number]: Partial<PrimaryOrderDetail> }>({
+    0: {
+      line_number: 1,
+      product_name: '',
+      batch_code: '',
+      planned_qty: 0,
+      manufacturing_date: '',
+      expiry_date: '',
+    }
   });
 
   // Store selected options for line item form
-  const [selectedProductOption, setSelectedProductOption] = useState<ProductOption | null>(null);
+  const [selectedProductOptions, setSelectedProductOptions] = useState<{ [key: number]: ProductOption | null }>({ 0: null });
 
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -126,11 +131,69 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
         remarks: '',
       });
 
+      // Load cities for the selected brand
+      if (existingOrder.primary_order_brand_id) {
+        loadCities(existingOrder.primary_order_brand_id);
+      }
+
       if (existingOrder.details && existingOrder.details.length > 0) {
         setLineItems(existingOrder.details);
+        
+        // Set up editing states for existing line items (not in edit mode initially)
+        const editingState: { [key: number]: boolean } = {};
+        const rowDataState: { [key: number]: Partial<PrimaryOrderDetail> } = {};
+        const productOptionsState: { [key: number]: ProductOption | null } = {};
+        
+        existingOrder.details.forEach((item: any, index: number) => {
+          editingState[index] = false; // Not editing initially
+          rowDataState[index] = {
+            line_number: item.line_number,
+            product_id: item.product_id,
+            product_name: item.product_name,
+            batch_code: item.batch_code || '',
+            planned_qty: item.planned_qty,
+            manufacturing_date: item.mfg_date || '',
+            expiry_date: item.exp_date || '',
+          };
+          productOptionsState[index] = {
+            Key: item.product_id,
+            Value: item.product_name,
+          };
+        });
+        
+        setEditingRows(editingState);
+        setNewRowData(rowDataState);
+        setSelectedProductOptions(productOptionsState);
       } else {
         setLineItems([]);
+        // Reset to initial state with one empty row for new items
+        setEditingRows({ 0: true });
+        setNewRowData({
+          0: {
+            line_number: 1,
+            product_name: '',
+            batch_code: '',
+            planned_qty: 0,
+            manufacturing_date: '',
+            expiry_date: '',
+          }
+        });
+        setSelectedProductOptions({ 0: null });
       }
+    } else if (!editMode && !viewMode) {
+      // For create mode, ensure we start with one editable row
+      setEditingRows({ 0: true });
+      setNewRowData({
+        0: {
+          line_number: 1,
+          product_name: '',
+          batch_code: '',
+          planned_qty: 0,
+          manufacturing_date: '',
+          expiry_date: '',
+        }
+      });
+      setSelectedProductOptions({ 0: null });
     }
   }, [editMode, viewMode, existingOrder]);
 
@@ -193,6 +256,11 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
 
   // Handle brand change
   const handleBrandChange = (newBrand: DropdownOption | null) => {
+    // Clear success state when user starts making changes
+    if (success) {
+      setSuccess(null);
+    }
+    
     setFormData(prev => ({ 
       ...prev, 
       brand: newBrand, 
@@ -208,45 +276,122 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
 
   // Handle city change
   const handleCityChange = (newCity: DropdownOption | null) => {
+    // Clear success state when user starts making changes
+    if (success) {
+      setSuccess(null);
+    }
+    
     setFormData(prev => ({ ...prev, city: newCity }));
   };
 
-  // Add line item
-  const addLineItem = () => {
-    setError(null);
-
-    // Validation
-    if (!selectedProductOption) {
-      setError('Please select a product');
-      return;
+  // Add new line item row
+  const addNewLineItem = () => {
+    // Clear success state when user starts adding new items
+    if (success) {
+      setSuccess(null);
     }
-
-    if ((currentLineItem.planned_qty || 0) <= 0) {
-      setError('Planned quantity must be greater than 0');
-      return;
-    }
-
-    const newLineItem: PrimaryOrderDetail = {
-      ...currentLineItem as PrimaryOrderDetail,
-      line_number: lineItems.length + 1,
-      product_id: selectedProductOption.Key,
-      product_name: selectedProductOption.Value,
-    };
-
-    setLineItems(prev => [...prev, newLineItem]);
     
-    // Reset current line item and selected options
-    setCurrentLineItem({
-      line_number: lineItems.length + 2,
-      product_name: '',
-      batch_code: '',
-      planned_qty: 0,
-      manufacturing_date: '',
-      expiry_date: '',
-    });
+    // Find the next available index - check both existing data and lineItems
+    const maxExistingIndex = Math.max(
+      ...Object.keys(newRowData).map(k => parseInt(k)),
+      -1
+    );
+    const newIndex = maxExistingIndex + 1;
+    const newLineNumber = Math.max(
+      ...Object.values(newRowData).map(row => row.line_number || 0),
+      lineItems.length
+    ) + 1;
+    
+    setNewRowData(prev => ({
+      ...prev,
+      [newIndex]: {
+        line_number: newLineNumber,
+        product_name: '',
+        batch_code: '',
+        planned_qty: 0,
+        manufacturing_date: '',
+        expiry_date: '',
+      }
+    }));
+    setEditingRows(prev => ({ ...prev, [newIndex]: true }));
+    setSelectedProductOptions(prev => ({ ...prev, [newIndex]: null }));
+  };
 
-    setSelectedProductOption(null);
-    setError(null);
+  // Update row data and auto-save to lineItems when valid
+  const updateRowData = (rowId: number, field: string, value: any) => {
+    setNewRowData(prev => {
+      const updated = {
+        ...prev,
+        [rowId]: {
+          ...prev[rowId],
+          [field]: value
+        }
+      };
+      
+      // Auto-save to lineItems if we have required fields
+      const rowData = updated[rowId];
+      const selectedProduct = selectedProductOptions[rowId];
+      
+      if (selectedProduct && rowData && (rowData.planned_qty || 0) > 0) {
+        const itemData: PrimaryOrderDetail = {
+          ...rowData as PrimaryOrderDetail,
+          product_id: selectedProduct.Key,
+          product_name: selectedProduct.Value,
+        };
+        
+        // Update or add to lineItems
+        setLineItems(currentItems => {
+          const existingIndex = currentItems.findIndex(item => item.line_number === rowData.line_number);
+          if (existingIndex >= 0) {
+            // Update existing
+            const updatedItems = [...currentItems];
+            updatedItems[existingIndex] = itemData;
+            return updatedItems;
+          } else {
+            // Add new
+            return [...currentItems, itemData];
+          }
+        });
+      }
+      
+      return updated;
+    });
+  };
+
+  // Handle product selection
+  const handleProductSelection = (rowId: number, product: ProductOption | null) => {
+    setSelectedProductOptions(prev => ({ ...prev, [rowId]: product }));
+    
+    if (product) {
+      updateRowData(rowId, 'product_id', product.Key);
+      updateRowData(rowId, 'product_name', product.Value);
+    }
+  };
+
+  // Remove row
+  const removeRow = (rowId: number) => {
+    // Remove from editing state
+    setEditingRows(prev => {
+      const updated = { ...prev };
+      delete updated[rowId];
+      return updated;
+    });
+    setNewRowData(prev => {
+      const updated = { ...prev };
+      delete updated[rowId];
+      return updated;
+    });
+    setSelectedProductOptions(prev => {
+      const updated = { ...prev };
+      delete updated[rowId];
+      return updated;
+    });
+    
+    // Remove from lineItems if it exists there
+    const rowData = newRowData[rowId];
+    if (rowData && rowData.line_number) {
+      setLineItems(prev => prev.filter(item => item.line_number !== rowData.line_number));
+    }
   };
 
   // Remove line item
@@ -260,8 +405,28 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
     setLineItems(renumberedItems);
   };
 
+  // Check if any rows are being edited
+  const hasActiveEdits = Object.values(editingRows).some(isEditing => isEditing);
+
+  // Check if there are incomplete rows (being edited but missing required fields)
+  const hasIncompleteRows = Object.entries(editingRows).some(([rowId, isEditing]) => {
+    if (!isEditing) return false;
+    const rowData = newRowData[parseInt(rowId)];
+    const selectedProduct = selectedProductOptions[parseInt(rowId)];
+    return !selectedProduct || !rowData?.planned_qty || rowData.planned_qty <= 0;
+  });
+
+  // Check if form can be submitted
+  const canSubmit = !loading.saving && !hasActiveEdits && !success && !hasIncompleteRows;
+
   // Handle form submission
   const handleSubmit = async () => {
+    // Prevent submission if there are active edits
+    if (hasActiveEdits) {
+      setError('Please finish editing all line items before submitting');
+      return;
+    }
+
     setError(null);
     setSuccess(null);
 
@@ -288,6 +453,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
         brand_id: formData.brand.Key,
         brand_name: formData.brand.Value,
         city: formData.city.Value,
+        order_date: formData.orderDate.toISOString(),
         planned_date: formData.plannedDate.toISOString(),
         primary_transport_required: formData.primaryTransportRequired,
         line_items: lineItems.map((item) => ({
@@ -331,15 +497,23 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
             remarks: '',
           });
           setLineItems([]);
-          setCurrentLineItem({
-            line_number: 1,
-            product_name: '',
-            batch_code: '',
-            planned_qty: 0,
-            manufacturing_date: '',
-            expiry_date: '',
+          // Reset editing states and prepare for next order
+          setEditingRows({ 0: true });
+          setNewRowData({
+            0: {
+              line_number: 1,
+              product_name: '',
+              batch_code: '',
+              planned_qty: 0,
+              manufacturing_date: '',
+              expiry_date: '',
+            }
           });
-          setSelectedProductOption(null);
+          setSelectedProductOptions({ 0: null });
+          // Clear success message after 3 seconds to allow new order creation
+          setTimeout(() => {
+            setSuccess(null);
+          }, 3000);
         }
       } else {
         setError(response.message || 'Failed to save primary order');
@@ -365,15 +539,19 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
       remarks: '',
     });
     setLineItems([]);
-    setCurrentLineItem({
-      line_number: 1,
-      product_name: '',
-      batch_code: '',
-      planned_qty: 0,
-      manufacturing_date: '',
-      expiry_date: '',
+    // Reset to initial state with one empty row
+    setEditingRows({ 0: true });
+    setNewRowData({
+      0: {
+        line_number: 1,
+        product_name: '',
+        batch_code: '',
+        planned_qty: 0,
+        manufacturing_date: '',
+        expiry_date: '',
+      }
     });
-    setSelectedProductOption(null);
+    setSelectedProductOptions({ 0: null });
     setError(null);
     setSuccess(null);
   };
@@ -406,6 +584,15 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
           </Alert>
         )}
 
+        {hasActiveEdits && !success && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            <Typography variant="body2">
+              Please complete all product line items before submitting the order. 
+              {hasIncompleteRows && " Some rows are missing required fields (product and quantity)."}
+            </Typography>
+          </Alert>
+        )}
+
         <Box component="form" onSubmit={(e) => { e.preventDefault(); handleSubmit(); }}>
           <Stack spacing={3}>
             {/* Basic Info Section */}
@@ -425,6 +612,15 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                 type="date"
                 value={formData.orderDate.toISOString().split('T')[0]}
                 onChange={(e) => setFormData(prev => ({ ...prev, orderDate: new Date(e.target.value) }))}
+                InputLabelProps={{ shrink: true }}
+                disabled={isReadOnly}
+              />
+              <TextField
+                fullWidth
+                label="Planned Delivery Date"
+                type="date"
+                value={formData.plannedDate.toISOString().split('T')[0]}
+                onChange={(e) => setFormData(prev => ({ ...prev, plannedDate: new Date(e.target.value) }))}
                 InputLabelProps={{ shrink: true }}
                 disabled={isReadOnly}
               />
@@ -520,7 +716,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
               </FormControl>
             </Stack>
 
-            {/* Primary Transport Toggle & Planned Date */}
+            {/* Primary Transport Toggle */}
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} alignItems="center">
               <FormControlLabel
                 control={
@@ -534,16 +730,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                 label="Primary Transport Required"
                 sx={{ minWidth: 200 }}
               />
-              
-              <TextField
-                label="Planned Delivery Date"
-                type="date"
-                value={formData.plannedDate.toISOString().split('T')[0]}
-                onChange={(e) => setFormData(prev => ({ ...prev, plannedDate: new Date(e.target.value) }))}
-                InputLabelProps={{ shrink: true }}
-                disabled={isReadOnly}
-                sx={{ minWidth: 200 }}
-              />
             </Stack>
 
             {/* Order Line Items */}
@@ -553,176 +739,184 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
               </Typography>
             </Divider>
 
-            {/* Current Line Item Form - Only show in edit/create mode */}
-            {!isReadOnly && (
-              <Paper sx={{ p: 2, bgcolor: 'grey.50' }}>
-                <Typography variant="subtitle2" sx={{ mb: 2 }}>Add New Item</Typography>
-                
-                {/* All Product Fields in Single Row */}
-                <Stack direction={{ xs: 'column', xl: 'row' }} spacing={1} sx={{ mb: 2 }}>
-                  <FormControl sx={{ minWidth: 320, flex: '1 1 auto' }}>
-                    <Autocomplete
-                      options={dropdownData.products}
-                      getOptionLabel={(option) => option.Value}
-                      isOptionEqualToValue={(option, value) => option.Key === value.Key}
-                      value={selectedProductOption}
-                      onChange={(_, newValue) => {
-                        setSelectedProductOption(newValue);
-                        setCurrentLineItem(prev => ({
-                          ...prev,
-                          product_id: newValue?.Key || 0,
-                          product_name: newValue?.Value || ''
-                        }));
-                      }}
-                      loading={loading.products}
-                      disabled={isReadOnly}
-                      noOptionsText="Start typing to search products..."
-                      onInputChange={(_, value) => {
-                        setSearchQueries(prev => ({ ...prev, products: value }));
-                        searchProducts(value);
-                      }}
-                      renderOption={(props, option) => (
-                        <Box component="li" {...props} key={option.Key}>
-                          <Box>
-                            <Typography variant="body2">{option.Value}</Typography>
-                            {option.SKU && (
-                              <Typography variant="caption" color="text.secondary">
-                                SKU: {option.SKU}
-                              </Typography>
-                            )}
-                          </Box>
-                        </Box>
-                      )}
-                      renderInput={(params) => (
-                        <TextField
-                          {...params}
-                          label="Product *"
-                          size="small"
-                          InputProps={{
-                            ...params.InputProps,
-                            endAdornment: (
-                              <>
-                                {loading.products ? <CircularProgress color="inherit" size={16} /> : null}
-                                {params.InputProps.endAdornment}
-                              </>
-                            ),
-                          }}
-                        />
-                      )}
-                    />
-                  </FormControl>
-
-                  <TextField
-                    label="Batch Code"
-                    size="small"
-                    sx={{ minWidth: 100, maxWidth: 100 }}
-                    value={currentLineItem.batch_code || ''}
-                    disabled={isReadOnly}
-                    onChange={(e) => setCurrentLineItem(prev => ({ 
-                      ...prev, 
-                      batch_code: e.target.value 
-                    }))}
-                    placeholder="Enter batch code"
-                  />
-
-                  <TextField
-                    label="Mfg Date"
-                    type="date"
-                    size="small"
-                    sx={{ minWidth: 120, maxWidth: 120 }}
-                    value={currentLineItem.manufacturing_date || ''}
-                    disabled={isReadOnly}
-                    onChange={(e) => setCurrentLineItem(prev => ({ 
-                      ...prev, 
-                      manufacturing_date: e.target.value 
-                    }))}
-                    InputLabelProps={{ shrink: true }}
-                  />
-
-                  <TextField
-                    label="Expiry Date"
-                    type="date"
-                    size="small"
-                    sx={{ minWidth: 120, maxWidth: 120 }}
-                    value={currentLineItem.expiry_date || ''}
-                    disabled={isReadOnly}
-                    onChange={(e) => setCurrentLineItem(prev => ({ 
-                      ...prev, 
-                      expiry_date: e.target.value 
-                    }))}
-                    InputLabelProps={{ shrink: true }}
-                  />
-
-                  <TextField
-                    label="Planned Quantity *"
-                    type="number"
-                    size="small"
-                    sx={{ minWidth: 100, maxWidth: 100 }}
-                    value={currentLineItem.planned_qty || ''}
-                    disabled={isReadOnly}
-                    onChange={(e) => setCurrentLineItem(prev => ({ 
-                      ...prev, 
-                      planned_qty: parseFloat(e.target.value) || 0 
-                    }))}
-                  />
-
+            {/* Line Items Table with Auto-save */}
+            <Paper sx={{ p: 2 }}>
+              <Box display="flex" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+                <Typography variant="subtitle2">Order Items ({lineItems.length})</Typography>
+                {!isReadOnly && (
                   <Button
-                    variant="contained"
-                    onClick={addLineItem}
+                    variant="outlined"
+                    onClick={addNewLineItem}
                     startIcon={<AddIcon />}
                     size="small"
-                    sx={{ minWidth: 100, height: 40 }}
-                    disabled={isReadOnly}
                   >
-                    Add Item
+                    Add Row
                   </Button>
-                </Stack>
-              </Paper>
-            )}
-
-            {/* Display Line Items */}
-            {lineItems.length > 0 && (
-              <Paper sx={{ p: 2 }}>
-                <Typography variant="subtitle2" sx={{ mb: 2 }}>Order Items ({lineItems.length})</Typography>
-                <Box sx={{ overflowX: 'auto' }}>
-                  <table style={{ width: '100%', borderCollapse: 'collapse' }}>
-                    <thead>
-                      <tr style={{ backgroundColor: '#f5f5f5' }}>
-                        <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd' }}>#</th>
-                        <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd' }}>Product</th>
-                        <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd' }}>Batch</th>
-                        <th style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>Planned Qty</th>
-                        {!isReadOnly && (
-                          <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>Action</th>
-                        )}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {lineItems.map((item, index) => (
-                        <tr key={index}>
-                          <td style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd' }}>{item.line_number}</td>
-                          <td style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd' }}>{item.product_name}</td>
-                          <td style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd' }}>{item.batch_code}</td>
-                          <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.planned_qty}</td>
-                          {!isReadOnly && (
-                            <td style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>
-                              <Button
+                )}
+              </Box>
+              
+              <Box sx={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+                  <thead>
+                    <tr style={{ backgroundColor: '#f5f5f5' }}>
+                      <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd', minWidth: '40px' }}>#</th>
+                      <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd', minWidth: '250px' }}>Product</th>
+                      <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd', minWidth: '120px' }}>Batch Code</th>
+                      <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd', minWidth: '140px' }}>Mfg Date</th>
+                      <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd', minWidth: '140px' }}>Expiry Date</th>
+                      <th style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd', minWidth: '120px' }}>Planned Qty</th>
+                      {!isReadOnly && (
+                        <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd', minWidth: '80px' }}>Remove</th>
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {/* Render existing and editing rows */}
+                    {Object.entries(newRowData).map(([rowIdStr, rowData]) => {
+                      const rowId = parseInt(rowIdStr);
+                      const isEditing = editingRows[rowId];
+                      const selectedProduct = selectedProductOptions[rowId];
+                      
+                      return (
+                        <tr key={`row-${rowId}`}>
+                          <td style={{ padding: '4px', textAlign: 'left', border: '1px solid #ddd' }}>
+                            {rowData.line_number}
+                          </td>
+                          <td style={{ padding: '4px', textAlign: 'left', border: '1px solid #ddd' }}>
+                            {isEditing ? (
+                              <FormControl fullWidth size="small">
+                                <Autocomplete
+                                  options={dropdownData.products}
+                                  getOptionLabel={(option) => option.Value}
+                                  isOptionEqualToValue={(option, value) => option.Key === value.Key}
+                                  value={selectedProduct || null}
+                                  onChange={(_, newValue) => handleProductSelection(rowId, newValue)}
+                                  loading={loading.products}
+                                  noOptionsText="Start typing to search products..."
+                                  onInputChange={(_, value) => {
+                                    setSearchQueries(prev => ({ ...prev, products: value }));
+                                    searchProducts(value);
+                                  }}
+                                  renderInput={(params) => (
+                                    <TextField
+                                      {...params}
+                                      size="small"
+                                      placeholder="Select product..."
+                                      sx={{ minWidth: 250 }}
+                                      InputProps={{
+                                        ...params.InputProps,
+                                        endAdornment: (
+                                          <>
+                                            {loading.products ? <CircularProgress color="inherit" size={16} /> : null}
+                                            {params.InputProps.endAdornment}
+                                          </>
+                                        ),
+                                      }}
+                                    />
+                                  )}
+                                />
+                              </FormControl>
+                            ) : (
+                              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', minHeight: '40px' }}>
+                                <Typography variant="body2" sx={{ minWidth: 250 }}>
+                                  {selectedProduct?.Value || rowData.product_name || 'No product selected'}
+                                </Typography>
+                                {!isReadOnly && (
+                                  <IconButton
+                                    size="small"
+                                    onClick={() => setEditingRows(prev => ({ ...prev, [rowId]: true }))}
+                                    color="primary"
+                                  >
+                                    <EditIcon fontSize="small" />
+                                  </IconButton>
+                                )}
+                              </Box>
+                            )}
+                          </td>
+                          <td style={{ padding: '4px', textAlign: 'left', border: '1px solid #ddd' }}>
+                            {isEditing ? (
+                              <TextField
                                 size="small"
+                                placeholder="Batch code"
+                                value={rowData.batch_code || ''}
+                                onChange={(e) => updateRowData(rowId, 'batch_code', e.target.value)}
+                                sx={{ minWidth: 120 }}
+                              />
+                            ) : (
+                              <Typography variant="body2" sx={{ minHeight: '40px', display: 'flex', alignItems: 'center', minWidth: 120 }}>
+                                {rowData.batch_code || '-'}
+                              </Typography>
+                            )}
+                          </td>
+                          <td style={{ padding: '4px', textAlign: 'left', border: '1px solid #ddd' }}>
+                            {isEditing ? (
+                              <TextField
+                                type="date"
+                                size="small"
+                                value={rowData.manufacturing_date || ''}
+                                onChange={(e) => updateRowData(rowId, 'manufacturing_date', e.target.value)}
+                                InputLabelProps={{ shrink: true }}
+                                sx={{ minWidth: 140 }}
+                              />
+                            ) : (
+                              <Typography variant="body2" sx={{ minHeight: '40px', display: 'flex', alignItems: 'center', minWidth: 140 }}>
+                                {rowData.manufacturing_date || '-'}
+                              </Typography>
+                            )}
+                          </td>
+                          <td style={{ padding: '4px', textAlign: 'left', border: '1px solid #ddd' }}>
+                            {isEditing ? (
+                              <TextField
+                                type="date"
+                                size="small"
+                                value={rowData.expiry_date || ''}
+                                onChange={(e) => updateRowData(rowId, 'expiry_date', e.target.value)}
+                                InputLabelProps={{ shrink: true }}
+                                sx={{ minWidth: 140 }}
+                              />
+                            ) : (
+                              <Typography variant="body2" sx={{ minHeight: '40px', display: 'flex', alignItems: 'center', minWidth: 140 }}>
+                                {rowData.expiry_date || '-'}
+                              </Typography>
+                            )}
+                          </td>
+                          <td style={{ padding: '4px', textAlign: 'right', border: '1px solid #ddd' }}>
+                            {isEditing ? (
+                              <TextField
+                                type="number"
+                                size="small"
+                                placeholder="Qty"
+                                value={rowData.planned_qty || ''}
+                                onChange={(e) => updateRowData(rowId, 'planned_qty', parseFloat(e.target.value) || 0)}
+                                sx={{ minWidth: 120 }}
+                                inputProps={{ min: 0 }}
+                              />
+                            ) : (
+                              <Typography variant="body2" sx={{ minHeight: '40px', display: 'flex', alignItems: 'center', justifyContent: 'flex-end', minWidth: 120 }}>
+                                {rowData.planned_qty || 0}
+                              </Typography>
+                            )}
+                          </td>
+                          {!isReadOnly && (
+                            <td style={{ padding: '4px', textAlign: 'center', border: '1px solid #ddd' }}>
+                              <IconButton
+                                size="small"
+                                onClick={() => removeRow(rowId)}
                                 color="error"
-                                onClick={() => removeLineItem(index)}
-                                startIcon={<ClearIcon />}
                               >
-                                Remove
-                              </Button>
+                                <ClearIcon fontSize="small" />
+                              </IconButton>
                             </td>
                           )}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </Box>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </Box>
 
-                {/* Order Summary */}
+              {/* Order Summary */}
+              {lineItems.length > 0 && (
                 <Box sx={{ mt: 2, p: 2, bgcolor: 'primary.main', color: 'white', borderRadius: 1 }}>
                   <Stack direction="row" justifyContent="space-between">
                     <Typography variant="subtitle2">
@@ -733,8 +927,8 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                     </Typography>
                   </Stack>
                 </Box>
-              </Paper>
-            )}
+              )}
+            </Paper>
 
             {/* Form Actions */}
             <Stack direction="row" spacing={2} justifyContent="flex-end" sx={{ pt: 2 }}>
@@ -744,10 +938,19 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                     type="submit"
                     variant="contained"
                     startIcon={<SaveIcon />}
-                    disabled={loading.saving}
+                    disabled={!canSubmit}
                     size="large"
                   >
-                    {loading.saving ? 'Saving...' : (editMode ? 'Update Order' : 'Create Order')}
+                    {loading.saving 
+                      ? 'Saving...' 
+                      : hasActiveEdits 
+                        ? 'Finish Editing First' 
+                        : hasIncompleteRows
+                          ? 'Complete All Fields'
+                          : success 
+                            ? 'Order Created!' 
+                            : (editMode ? 'Update Order' : 'Create Order')
+                    }
                   </Button>
 
                   <Button
