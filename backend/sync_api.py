@@ -20,6 +20,42 @@ LIVE_DB_CONFIG = {
     'port': '5432'
 }
 
+# Total Sync Configuration - Tables ordered by dependencies (parents first)
+TOTAL_SYNC_TABLES = {
+    'append_tables': [
+        # Independent tables first (no dependencies)
+        {'name': 'products', 'id_column': 'product_id'},
+        {'name': 'stores', 'id_column': 'store_id'},
+        {'name': 'trips', 'id_column': 'trip_id'},
+        
+        # Primary order chain
+        {'name': 'primaryorders', 'id_column': 'primary_order_id'},
+        {'name': 'primaryorderdetails', 'id_column': 'primary_order_detail_id'},
+        {'name': 'primaryattachmentmaps', 'id_column': 'primary_attachment_iid'},
+        
+        # Secondary order chain (depends on primaryorders via links)  
+        {'name': 'secondaryorders', 'id_column': 'order_no'},  # Parent table first
+        {'name': 'secondaryorderdetails', 'id_column': 'order_detail_no'},
+        {'name': 'secondaryattachmentmaps', 'id_column': 'secondary_attachment_iid'},
+        
+        # Warehouse order chain (depends on secondary/primary orders)
+        {'name': 'warehouseorders', 'id_column': 'wh_order_id'},
+        {'name': 'warehouseorderdetails', 'id_column': 'wh_order_detail_id'},
+        {'name': 'warehouseordermaps', 'id_column': 'wh_order_map_id'},
+        {'name': 'warehouseattachmentmaps', 'id_column': 'warehouse_attachment_iid'},
+        
+        # Journal tables (reference various orders)
+        {'name': 'inventoryjournal', 'id_column': 'journal_no'},
+        {'name': 'orderjournal', 'id_column': 'journal_no'}
+    ],
+    'rebuild_tables': [
+        'city_trip_dates',
+        'inventories', 
+        'order_counter',
+        'tripplannigs'  # This table doesn't have auto-increment ID, so rebuild is safer
+    ]
+}
+
 def get_live_db_engine():
     """Create and return SQLAlchemy engine for live database"""
     connection_string = (
@@ -459,6 +495,268 @@ def sync_from_live():
         return jsonify({
             'isSuccess': False,
             'message': f'Sync operation failed: {str(e)}',
+            'errors': {'sync': [str(e)]}
+        }), 500
+
+@sync_bp.route('/total-sync/preview', methods=['POST'])
+@jwt_required()
+def preview_total_sync():
+    """Preview total sync operation - show record counts for each table"""
+    try:
+        print("🔄 Starting total sync preview...")
+        live_engine = get_live_db_engine()
+        print("✅ Live database engine created successfully")
+        
+        preview_data = {
+            'append_tables': [],
+            'rebuild_tables': [],
+            'estimated_duration': '5-15 minutes',
+            'warnings': [
+                'This will sync ALL data from live database',
+                'Operation cannot be undone',
+                'Database will be locked during sync'
+            ]
+        }
+        
+        # Check append tables
+        print(f"📋 Checking {len(TOTAL_SYNC_TABLES['append_tables'])} append tables...")
+        for table_info in TOTAL_SYNC_TABLES['append_tables']:
+            table_name = table_info['name']
+            id_column = table_info['id_column']
+            
+            try:
+                print(f"  🔍 Checking table: {table_name} (ID: {id_column})")
+                
+                # Get max ID in local database
+                local_max_query = text(f"SELECT COALESCE(MAX({id_column}), 0) as max_id FROM inventory.{table_name}")
+                with db.engine.connect() as local_conn:
+                    local_max_result = local_conn.execute(local_max_query).fetchone()
+                    local_max_id = local_max_result.max_id if local_max_result else 0
+                
+                print(f"    📊 Local max ID: {local_max_id}")
+                
+                # Get count of new records in live database
+                live_count_query = text(f"SELECT COUNT(*) as new_count FROM inventory.{table_name} WHERE {id_column} > :max_id")
+                with live_engine.connect() as live_conn:
+                    live_count_result = live_conn.execute(live_count_query, {'max_id': local_max_id}).fetchone()
+                    new_records = live_count_result.new_count if live_count_result else 0
+                
+                print(f"    📈 New records available: {new_records}")
+                
+                preview_data['append_tables'].append({
+                    'table': table_name,
+                    'local_max_id': local_max_id,
+                    'new_records': new_records,
+                    'action': 'append'
+                })
+                
+            except Exception as table_error:
+                print(f"❌ Error checking table {table_name}: {str(table_error)}")
+                preview_data['append_tables'].append({
+                    'table': table_name,
+                    'error': str(table_error),
+                    'action': 'append'
+                })
+        
+        # Check rebuild tables
+        print(f"🗑️ Checking {len(TOTAL_SYNC_TABLES['rebuild_tables'])} rebuild tables...")
+        for table_name in TOTAL_SYNC_TABLES['rebuild_tables']:
+            try:
+                print(f"  🔍 Checking table: {table_name}")
+                
+                # Get total count in live database
+                live_total_query = text(f"SELECT COUNT(*) as total_count FROM inventory.{table_name}")
+                with live_engine.connect() as live_conn:
+                    live_total_result = live_conn.execute(live_total_query).fetchone()
+                    total_records = live_total_result.total_count if live_total_result else 0
+                
+                print(f"    📊 Total records: {total_records}")
+                
+                preview_data['rebuild_tables'].append({
+                    'table': table_name,
+                    'total_records': total_records,
+                    'action': 'rebuild'
+                })
+                
+            except Exception as table_error:
+                print(f"❌ Error checking table {table_name}: {str(table_error)}")
+                preview_data['rebuild_tables'].append({
+                    'table': table_name,
+                    'error': str(table_error),
+                    'action': 'rebuild'
+                })
+        
+        print("✅ Total sync preview completed successfully")
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Total sync preview completed',
+            'data': preview_data
+        }), 200
+        
+    except Exception as e:
+        print(f"❌ Total sync preview failed: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Total sync preview failed: {str(e)}',
+            'errors': {'preview': [str(e)]}
+        }), 500
+
+@sync_bp.route('/total-sync/execute', methods=['POST'])
+@jwt_required()
+def execute_total_sync():
+    """Execute total sync operation with resilience and progress tracking"""
+    try:
+        live_engine = get_live_db_engine()
+        
+        sync_results = {
+            'completed_tables': [],
+            'failed_tables': [],
+            'start_time': datetime.now(UTC).isoformat(),
+            'total_records_synced': 0
+        }
+        
+        # Phase 1: Append Tables
+        print("🔄 Starting append tables sync...")
+        for table_info in TOTAL_SYNC_TABLES['append_tables']:
+            table_name = table_info['name']
+            id_column = table_info['id_column']
+            
+            try:
+                print(f"📋 Processing table: {table_name}")
+                
+                # Get max ID in local database
+                local_max_query = text(f"SELECT COALESCE(MAX({id_column}), 0) as max_id FROM inventory.{table_name}")
+                with db.engine.connect() as local_conn:
+                    local_max_result = local_conn.execute(local_max_query).fetchone()
+                    local_max_id = local_max_result.max_id if local_max_result else 0
+                
+                # Get new records from live database
+                sync_query = text(f"SELECT * FROM inventory.{table_name} WHERE {id_column} > :max_id ORDER BY {id_column}")
+                
+                with live_engine.connect() as live_conn:
+                    live_result = live_conn.execute(sync_query, {'max_id': local_max_id})
+                    new_records = live_result.fetchall()
+                
+                if new_records:
+                    # Prepare column names (excluding schema prefix)
+                    columns = [col.replace('inventory.', '') for col in new_records[0]._fields]
+                    column_list = ', '.join(columns)
+                    placeholder_list = ', '.join([f':{col}' for col in columns])
+                    
+                    # Insert new records
+                    insert_query = text(f"INSERT INTO inventory.{table_name} ({column_list}) VALUES ({placeholder_list})")
+                    
+                    with db.engine.connect() as local_conn:
+                        with local_conn.begin():  # Transaction for this table
+                            for record in new_records:
+                                # Convert record to dict
+                                record_dict = {col: getattr(record, col) for col in columns}
+                                local_conn.execute(insert_query, record_dict)
+                    
+                    sync_results['completed_tables'].append({
+                        'table': table_name,
+                        'action': 'append',
+                        'records_synced': len(new_records),
+                        'local_max_id_before': local_max_id
+                    })
+                    sync_results['total_records_synced'] += len(new_records)
+                    print(f"✅ {table_name}: {len(new_records)} records appended")
+                else:
+                    sync_results['completed_tables'].append({
+                        'table': table_name,
+                        'action': 'append',
+                        'records_synced': 0,
+                        'local_max_id_before': local_max_id
+                    })
+                    print(f"ℹ️ {table_name}: No new records to sync")
+                
+            except Exception as table_error:
+                error_msg = f"Failed to sync {table_name}: {str(table_error)}"
+                print(f"❌ {error_msg}")
+                
+                # Check if it's a foreign key constraint error
+                if "ForeignKeyViolation" in str(table_error) or "foreign key constraint" in str(table_error):
+                    print(f"🔗 Foreign key constraint violation detected for {table_name}")
+                    print(f"💡 This usually means a parent table needs to be synced first")
+                
+                sync_results['failed_tables'].append({
+                    'table': table_name,
+                    'action': 'append',
+                    'error': error_msg
+                })
+                # Continue with next table - resilient approach
+                continue
+        
+        # Phase 2: Rebuild Tables
+        print("🔄 Starting rebuild tables sync...")
+        for table_name in TOTAL_SYNC_TABLES['rebuild_tables']:
+            try:
+                print(f"🗑️ Rebuilding table: {table_name}")
+                
+                # Truncate local table
+                truncate_query = text(f"TRUNCATE TABLE inventory.{table_name} RESTART IDENTITY CASCADE")
+                with db.engine.connect() as local_conn:
+                    with local_conn.begin():
+                        local_conn.execute(truncate_query)
+                
+                # Get all records from live database
+                select_query = text(f"SELECT * FROM inventory.{table_name}")
+                
+                with live_engine.connect() as live_conn:
+                    live_result = live_conn.execute(select_query)
+                    all_records = live_result.fetchall()
+                
+                if all_records:
+                    # Prepare column names
+                    columns = [col.replace('inventory.', '') for col in all_records[0]._fields]
+                    column_list = ', '.join(columns)
+                    placeholder_list = ', '.join([f':{col}' for col in columns])
+                    
+                    # Insert all records
+                    insert_query = text(f"INSERT INTO inventory.{table_name} ({column_list}) VALUES ({placeholder_list})")
+                    
+                    with db.engine.connect() as local_conn:
+                        with local_conn.begin():  # Transaction for this table
+                            for record in all_records:
+                                # Convert record to dict
+                                record_dict = {col: getattr(record, col) for col in columns}
+                                local_conn.execute(insert_query, record_dict)
+                
+                sync_results['completed_tables'].append({
+                    'table': table_name,
+                    'action': 'rebuild',
+                    'records_synced': len(all_records) if all_records else 0
+                })
+                sync_results['total_records_synced'] += len(all_records) if all_records else 0
+                print(f"✅ {table_name}: {len(all_records) if all_records else 0} records rebuilt")
+                
+            except Exception as table_error:
+                error_msg = f"Failed to rebuild {table_name}: {str(table_error)}"
+                print(f"❌ {error_msg}")
+                sync_results['failed_tables'].append({
+                    'table': table_name,
+                    'action': 'rebuild',
+                    'error': error_msg
+                })
+                # Continue with next table - resilient approach
+                continue
+        
+        sync_results['end_time'] = datetime.now(UTC).isoformat()
+        success = len(sync_results['failed_tables']) == 0
+        
+        return jsonify({
+            'isSuccess': success,
+            'message': f'Total sync completed. {len(sync_results["completed_tables"])} tables synced, {len(sync_results["failed_tables"])} failed.',
+            'data': sync_results
+        }), 200 if success else 207  # 207 = Multi-Status for partial success
+        
+    except Exception as e:
+        print(f"❌ Total sync operation failed: {str(e)}")
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Total sync operation failed: {str(e)}',
             'errors': {'sync': [str(e)]}
         }), 500
 
