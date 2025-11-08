@@ -164,13 +164,15 @@ def get_primary_order(order_id):
         
         # Add line items with product names
         order_dict['details'] = []
-        for detail in order_details:
+        for index, detail in enumerate(order_details, 1):
             product_name = f'Product {detail.product_id}'
             if detail.product_id:
                 product = Product.query.get(detail.product_id)
                 product_name = product.product_name if product else product_name
             
-            order_dict['details'].append(detail.to_dict(product_name=product_name))
+            detail_dict = detail.to_dict(product_name=product_name)
+            detail_dict['line_number'] = index  # Set proper line number
+            order_dict['details'].append(detail_dict)
         
         return jsonify({
             'isSuccess': True,

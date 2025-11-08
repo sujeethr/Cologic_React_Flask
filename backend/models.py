@@ -419,11 +419,11 @@ class PrimaryOrder(db.Model):
             'primary_order_brand_id': self.primary_order_brand_id,
             'brand_name': brand_name,  # From join
             'warehouse_name': warehouse_name,  # From join
-            'primary_order_planned_date': self.primary_order_planned_date.isoformat() if self.primary_order_planned_date else None,
+            'primary_order_planned_date': self.primary_order_planned_date.strftime('%Y-%m-%d') if self.primary_order_planned_date else None,
             'primary_order_total_qty': self.primary_order_total_qty or 0,
             'primary_order_status': self.primary_order_status,
-            'primary_order_booking_date': self.primary_order_booking_date.isoformat() if self.primary_order_booking_date else None,
-            'primary_order_actual_date': self.primary_order_actual_date.isoformat() if self.primary_order_actual_date else None,
+            'primary_order_booking_date': self.primary_order_booking_date.strftime('%Y-%m-%d') if self.primary_order_booking_date else None,
+            'primary_order_actual_date': self.primary_order_actual_date.strftime('%Y-%m-%d') if self.primary_order_actual_date else None,
             'trip_assigned': self.trip_assigned,
             'order_type_id': self.order_type_id,
             'order_type_name': self.order_type_name,
@@ -459,6 +459,7 @@ class PrimaryOrderDetail(db.Model):
         return {
             'primary_order_detail_id': self.primary_order_detail_id,
             'primary_order_id': self.primary_order_id,
+            'line_number': 1,  # Default line number, will be updated in API if needed
             'product_id': self.product_id,
             'product_name': product_name,  # From join
             'planned_qty': self.planned_qty or 0,

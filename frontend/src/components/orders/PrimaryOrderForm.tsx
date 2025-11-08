@@ -61,10 +61,12 @@ interface PrimaryOrderFormData {
 interface PrimaryOrderFormProps {
   onClose?: () => void;
   editMode?: boolean;
+  viewMode?: boolean;
   existingOrder?: any;
 }
 
-const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode = false, existingOrder }) => {
+const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode = false, viewMode = false, existingOrder }) => {
+  const isReadOnly = viewMode;
   // Form state
   const [formData, setFormData] = useState<PrimaryOrderFormData>({
     brand: null,
@@ -123,25 +125,29 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
     generateOrderNumber();
   }, []);
 
-  // Load existing order data if in edit mode
+  // Load existing order data if in edit mode or view mode
   useEffect(() => {
-    if (editMode && existingOrder) {
+    if ((editMode || viewMode) && existingOrder) {
       setFormData({
         brand: existingOrder.brand_name ? { Key: existingOrder.primary_order_brand_id, Value: existingOrder.brand_name } : null,
         city: existingOrder.city ? { Key: existingOrder.city, Value: existingOrder.city } : null,
         orderNumber: existingOrder.order_number || '',
-        orderDate: existingOrder.primary_order_booking_date ? new Date(existingOrder.primary_order_booking_date) : new Date(),
-        plannedDate: existingOrder.primary_order_planned_date ? new Date(existingOrder.primary_order_planned_date) : new Date(),
+        orderDate: existingOrder.primary_order_booking_date ? 
+          new Date(existingOrder.primary_order_booking_date + 'T00:00:00') : new Date(),
+        plannedDate: existingOrder.primary_order_planned_date ? 
+          new Date(existingOrder.primary_order_planned_date + 'T00:00:00') : new Date(),
         primaryTransportRequired: existingOrder.primary_transport_required || false,
         priority: 'Normal',
         remarks: '',
       });
 
-      if (existingOrder.details) {
+      if (existingOrder.details && existingOrder.details.length > 0) {
         setLineItems(existingOrder.details);
+      } else {
+        setLineItems([]);
       }
     }
-  }, [editMode, existingOrder]);
+  }, [editMode, viewMode, existingOrder]);
 
   // Generate order number
   const generateOrderNumber = () => {
@@ -435,7 +441,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
     <Box sx={{ p: 3 }}>
       <Paper elevation={3} sx={{ p: 3 }}>
         <Typography variant="h5" gutterBottom>
-          {editMode ? 'Edit Primary Order' : 'Create Primary Order'}
+          {isReadOnly ? 'View Primary Order' : editMode ? 'Edit Primary Order' : 'Create Primary Order'}
         </Typography>
         
         {error && (
@@ -470,6 +476,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                 value={formData.orderDate.toISOString().split('T')[0]}
                 onChange={(e) => setFormData(prev => ({ ...prev, orderDate: new Date(e.target.value) }))}
                 InputLabelProps={{ shrink: true }}
+                disabled={isReadOnly}
               />
               <FormControl fullWidth>
                 <TextField
@@ -477,6 +484,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                   label="Priority"
                   value={formData.priority}
                   onChange={(e) => setFormData(prev => ({ ...prev, priority: e.target.value }))}
+                  disabled={isReadOnly}
                   SelectProps={{
                     native: true,
                   }}
@@ -505,6 +513,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                   value={formData.brand}
                   onChange={(_, newValue) => handleBrandChange(newValue)}
                   loading={loading.brands}
+                  disabled={isReadOnly}
                   renderOption={(props, option) => (
                     <Box component="li" {...props} key={option.Key}>
                       {option.Value}
@@ -536,7 +545,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                   value={formData.city}
                   onChange={(_, newValue) => handleCityChange(newValue)}
                   loading={loading.cities}
-                  disabled={!formData.brand}
+                  disabled={isReadOnly || !formData.brand}
                   renderOption={(props, option) => (
                     <Box component="li" {...props} key={option.Key}>
                       {option.Value}
@@ -569,6 +578,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                     checked={formData.primaryTransportRequired}
                     onChange={(e) => setFormData(prev => ({ ...prev, primaryTransportRequired: e.target.checked }))}
                     name="primaryTransportRequired"
+                    disabled={isReadOnly}
                   />
                 }
                 label="Primary Transport Required"
@@ -582,6 +592,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                 value={formData.plannedDate.toISOString().split('T')[0]}
                 onChange={(e) => setFormData(prev => ({ ...prev, plannedDate: new Date(e.target.value) }))}
                 InputLabelProps={{ shrink: true }}
+                disabled={isReadOnly}
               />
             </Stack>
 
@@ -592,141 +603,146 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
               </Typography>
             </Divider>
 
-            {/* Current Line Item Form */}
-            <Paper sx={{ p: 2, bgcolor: 'grey.50' }}>
-              <Typography variant="subtitle2" sx={{ mb: 2 }}>Add New Item</Typography>
-              
-              {/* All Product Fields in Single Row */}
-              <Stack direction={{ xs: 'column', xl: 'row' }} spacing={1} sx={{ mb: 2 }}>
-                <FormControl sx={{ minWidth: 200 }}>
-                  <Autocomplete
-                    options={dropdownData.products}
-                    getOptionLabel={(option) => option.Value}
-                    isOptionEqualToValue={(option, value) => option.Key === value.Key}
-                    value={selectedProductOption}
-                    onChange={(_, newValue) => {
-                      setSelectedProductOption(newValue);
-                      setCurrentLineItem(prev => ({
-                        ...prev,
-                        product_id: newValue?.Key || 0,
-                        product_name: newValue?.Value || ''
-                      }));
-                      
-                      if (newValue) {
-                        loadBatches(newValue.Key);
-                      } else {
-                        setDropdownData(prev => ({ ...prev, batches: [] }));
-                      }
-                    }}
-                    loading={loading.products}
-                    onInputChange={(_, value) => {
-                      setSearchQueries(prev => ({ ...prev, products: value }));
-                      searchProducts(value);
-                    }}
-                    renderOption={(props, option) => (
-                      <Box component="li" {...props} key={option.Key}>
-                        <Box>
-                          <Typography variant="body2">{option.Value}</Typography>
-                          {option.SKU && (
-                            <Typography variant="caption" color="text.secondary">
-                              SKU: {option.SKU}
-                            </Typography>
-                          )}
+            {/* Current Line Item Form - Only show in edit/create mode */}
+            {!isReadOnly && (
+              <Paper sx={{ p: 2, bgcolor: 'grey.50' }}>
+                <Typography variant="subtitle2" sx={{ mb: 2 }}>Add New Item</Typography>
+                
+                {/* All Product Fields in Single Row */}
+                <Stack direction={{ xs: 'column', xl: 'row' }} spacing={1} sx={{ mb: 2 }}>
+                  <FormControl sx={{ minWidth: 200 }}>
+                    <Autocomplete
+                      options={dropdownData.products}
+                      getOptionLabel={(option) => option.Value}
+                      isOptionEqualToValue={(option, value) => option.Key === value.Key}
+                      value={selectedProductOption}
+                      onChange={(_, newValue) => {
+                        setSelectedProductOption(newValue);
+                        setCurrentLineItem(prev => ({
+                          ...prev,
+                          product_id: newValue?.Key || 0,
+                          product_name: newValue?.Value || ''
+                        }));
+                        
+                        if (newValue) {
+                          loadBatches(newValue.Key);
+                        } else {
+                          setDropdownData(prev => ({ ...prev, batches: [] }));
+                        }
+                      }}
+                      loading={loading.products}
+                      disabled={isReadOnly}
+                      onInputChange={(_, value) => {
+                        setSearchQueries(prev => ({ ...prev, products: value }));
+                        searchProducts(value);
+                      }}
+                      renderOption={(props, option) => (
+                        <Box component="li" {...props} key={option.Key}>
+                          <Box>
+                            <Typography variant="body2">{option.Value}</Typography>
+                            {option.SKU && (
+                              <Typography variant="caption" color="text.secondary">
+                                SKU: {option.SKU}
+                              </Typography>
+                            )}
+                          </Box>
                         </Box>
-                      </Box>
-                    )}
-                    renderInput={(params) => (
-                      <TextField
-                        {...params}
-                        label="Product *"
-                        size="small"
-                        InputProps={{
-                          ...params.InputProps,
-                          endAdornment: (
-                            <>
-                              {loading.products ? <CircularProgress color="inherit" size={16} /> : null}
-                              {params.InputProps.endAdornment}
-                            </>
-                          ),
-                        }}
-                      />
-                    )}
-                  />
-                </FormControl>
+                      )}
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          label="Product *"
+                          size="small"
+                          InputProps={{
+                            ...params.InputProps,
+                            endAdornment: (
+                              <>
+                                {loading.products ? <CircularProgress color="inherit" size={16} /> : null}
+                                {params.InputProps.endAdornment}
+                              </>
+                            ),
+                          }}
+                        />
+                      )}
+                    />
+                  </FormControl>
 
-                <FormControl sx={{ minWidth: 150 }}>
-                  <Autocomplete
-                    options={dropdownData.batches}
-                    getOptionLabel={(option) => option.Value}
-                    isOptionEqualToValue={(option, value) => option.Key === value.Key}
-                    value={selectedBatchOption}
-                    onChange={(_, newValue) => {
-                      setSelectedBatchOption(newValue);
-                      setCurrentLineItem(prev => ({
-                        ...prev,
-                        batch_code: newValue?.Value || '',
-                        manufacturing_date: newValue?.MfgDate || '',
-                        expiry_date: newValue?.ExpDate || ''
-                      }));
-                    }}
-                    loading={loading.batches}
-                    disabled={!selectedProductOption}
-                    renderOption={(props, option) => (
-                      <Box component="li" {...props} key={option.Key}>
-                        <Box>
-                          <Typography variant="body2">{option.Value}</Typography>
-                          {(option.MfgDate || option.ExpDate) && (
-                            <Typography variant="caption" color="text.secondary">
-                              {option.MfgDate && `Mfg: ${option.MfgDate}`}
-                              {option.MfgDate && option.ExpDate && ' | '}
-                              {option.ExpDate && `Exp: ${option.ExpDate}`}
-                            </Typography>
-                          )}
+                  <FormControl sx={{ minWidth: 150 }}>
+                    <Autocomplete
+                      options={dropdownData.batches}
+                      getOptionLabel={(option) => option.Value}
+                      isOptionEqualToValue={(option, value) => option.Key === value.Key}
+                      value={selectedBatchOption}
+                      onChange={(_, newValue) => {
+                        setSelectedBatchOption(newValue);
+                        setCurrentLineItem(prev => ({
+                          ...prev,
+                          batch_code: newValue?.Value || '',
+                          manufacturing_date: newValue?.MfgDate || '',
+                          expiry_date: newValue?.ExpDate || ''
+                        }));
+                      }}
+                      loading={loading.batches}
+                      disabled={!selectedProductOption || isReadOnly}
+                      renderOption={(props, option) => (
+                        <Box component="li" {...props} key={option.Key}>
+                          <Box>
+                            <Typography variant="body2">{option.Value}</Typography>
+                            {(option.MfgDate || option.ExpDate) && (
+                              <Typography variant="caption" color="text.secondary">
+                                {option.MfgDate && `Mfg: ${option.MfgDate}`}
+                                {option.MfgDate && option.ExpDate && ' | '}
+                                {option.ExpDate && `Exp: ${option.ExpDate}`}
+                              </Typography>
+                            )}
+                          </Box>
                         </Box>
-                      </Box>
-                    )}
-                    renderInput={(params) => (
-                      <TextField
-                        {...params}
-                        label="Batch Code"
-                        size="small"
-                        InputProps={{
-                          ...params.InputProps,
-                          endAdornment: (
-                            <>
-                              {loading.batches ? <CircularProgress color="inherit" size={16} /> : null}
-                              {params.InputProps.endAdornment}
-                            </>
-                          ),
-                        }}
-                      />
-                    )}
+                      )}
+                      renderInput={(params) => (
+                        <TextField
+                          {...params}
+                          label="Batch Code"
+                          size="small"
+                          InputProps={{
+                            ...params.InputProps,
+                            endAdornment: (
+                              <>
+                                {loading.batches ? <CircularProgress color="inherit" size={16} /> : null}
+                                {params.InputProps.endAdornment}
+                              </>
+                            ),
+                          }}
+                        />
+                      )}
+                    />
+                  </FormControl>
+
+                  <TextField
+                    label="Planned Quantity *"
+                    type="number"
+                    size="small"
+                    sx={{ minWidth: 120 }}
+                    value={currentLineItem.planned_qty || ''}
+                    disabled={isReadOnly}
+                    onChange={(e) => setCurrentLineItem(prev => ({ 
+                      ...prev, 
+                      planned_qty: parseFloat(e.target.value) || 0 
+                    }))}
                   />
-                </FormControl>
 
-                <TextField
-                  label="Planned Quantity *"
-                  type="number"
-                  size="small"
-                  sx={{ minWidth: 120 }}
-                  value={currentLineItem.planned_qty || ''}
-                  onChange={(e) => setCurrentLineItem(prev => ({ 
-                    ...prev, 
-                    planned_qty: parseFloat(e.target.value) || 0 
-                  }))}
-                />
-
-                <Button
-                  variant="contained"
-                  onClick={addLineItem}
-                  startIcon={<AddIcon />}
-                  size="small"
-                  sx={{ minWidth: 100, height: 40 }}
-                >
-                  Add Item
-                </Button>
-              </Stack>
-            </Paper>
+                  <Button
+                    variant="contained"
+                    onClick={addLineItem}
+                    startIcon={<AddIcon />}
+                    size="small"
+                    sx={{ minWidth: 100, height: 40 }}
+                    disabled={isReadOnly}
+                  >
+                    Add Item
+                  </Button>
+                </Stack>
+              </Paper>
+            )}
 
             {/* Display Line Items */}
             {lineItems.length > 0 && (
@@ -740,7 +756,9 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                         <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd' }}>Product</th>
                         <th style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd' }}>Batch</th>
                         <th style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>Planned Qty</th>
-                        <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>Action</th>
+                        {!isReadOnly && (
+                          <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>Action</th>
+                        )}
                       </tr>
                     </thead>
                     <tbody>
@@ -750,16 +768,18 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                           <td style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd' }}>{item.product_name}</td>
                           <td style={{ padding: '8px', textAlign: 'left', border: '1px solid #ddd' }}>{item.batch_code}</td>
                           <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.planned_qty}</td>
-                          <td style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>
-                            <Button
-                              size="small"
-                              color="error"
-                              onClick={() => removeLineItem(index)}
-                              startIcon={<ClearIcon />}
-                            >
-                              Remove
-                            </Button>
-                          </td>
+                          {!isReadOnly && (
+                            <td style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>
+                              <Button
+                                size="small"
+                                color="error"
+                                onClick={() => removeLineItem(index)}
+                                startIcon={<ClearIcon />}
+                              >
+                                Remove
+                              </Button>
+                            </td>
+                          )}
                         </tr>
                       ))}
                     </tbody>
@@ -782,39 +802,43 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
 
             {/* Form Actions */}
             <Stack direction="row" spacing={2} justifyContent="flex-end" sx={{ pt: 2 }}>
-              <Button
-                type="submit"
-                variant="contained"
-                startIcon={<SaveIcon />}
-                disabled={loading.saving}
-                size="large"
-              >
-                {loading.saving ? 'Saving...' : (editMode ? 'Update Order' : 'Create Order')}
-              </Button>
+              {!isReadOnly && (
+                <>
+                  <Button
+                    type="submit"
+                    variant="contained"
+                    startIcon={<SaveIcon />}
+                    disabled={loading.saving}
+                    size="large"
+                  >
+                    {loading.saving ? 'Saving...' : (editMode ? 'Update Order' : 'Create Order')}
+                  </Button>
 
-              <Button
-                type="button"
-                variant="outlined"
-                startIcon={<ClearIcon />}
-                onClick={handleClear}
-                disabled={loading.saving}
-                size="large"
-              >
-                Clear Form
-              </Button>
+                  <Button
+                    type="button"
+                    variant="outlined"
+                    startIcon={<ClearIcon />}
+                    onClick={handleClear}
+                    disabled={loading.saving}
+                    size="large"
+                  >
+                    Clear Form
+                  </Button>
 
-              <Button
-                type="button"
-                variant="text"
-                startIcon={<AddIcon />}
-                onClick={() => setFormData(prev => ({ ...prev, orderNumber: generateOrderNumber() }))}
-                disabled={loading.saving}
-                size="large"
-              >
-                Generate New Order #
-              </Button>
+                  <Button
+                    type="button"
+                    variant="text"
+                    startIcon={<AddIcon />}
+                    onClick={() => setFormData(prev => ({ ...prev, orderNumber: generateOrderNumber() }))}
+                    disabled={loading.saving}
+                    size="large"
+                  >
+                    Generate New Order #
+                  </Button>
+                </>
+              )}
 
-              {/* Show Cancel button when used in dialog */}
+              {/* Show Cancel/Close button when used in dialog */}
               {onClose && (
                 <Button
                   type="button"
@@ -824,7 +848,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                   size="large"
                   sx={{ ml: 'auto' }}
                 >
-                  Cancel
+                  {isReadOnly ? 'Close' : 'Cancel'}
                 </Button>
               )}
             </Stack>

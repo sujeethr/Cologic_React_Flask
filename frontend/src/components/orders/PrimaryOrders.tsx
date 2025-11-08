@@ -100,17 +100,39 @@ const PrimaryOrders: React.FC = () => {
   };
 
   // Handle view order
-  const handleViewOrder = (order: PrimaryOrder) => {
-    setSelectedOrder(order);
-    setIsEditing(false);
-    setOpenDialog(true);
+  const handleViewOrder = async (order: PrimaryOrder) => {
+    try {
+      // Fetch full order details including line items for read-only view
+      const response = await primaryOrdersApiService.getPrimaryOrder(order.primary_order_id);
+      if (response.isSuccess) {
+        setSelectedOrder(response.data);
+        setIsEditing(false);
+        setOpenDialog(true);
+      } else {
+        setError(response.message || 'Failed to load order details for viewing');
+      }
+    } catch (error: any) {
+      console.error('Error loading order for view:', error);
+      setError(error.message || 'An error occurred while loading order details');
+    }
   };
 
   // Handle edit order
-  const handleEditOrder = (order: PrimaryOrder) => {
-    setSelectedOrder(order);
-    setIsEditing(true);
-    setOpenDialog(true);
+  const handleEditOrder = async (order: PrimaryOrder) => {
+    try {
+      // Fetch full order details including line items
+      const response = await primaryOrdersApiService.getPrimaryOrder(order.primary_order_id);
+      if (response.isSuccess) {
+        setSelectedOrder(response.data);
+        setIsEditing(true);
+        setOpenDialog(true);
+      } else {
+        setError(response.message || 'Failed to load order details for editing');
+      }
+    } catch (error: any) {
+      console.error('Error loading order for edit:', error);
+      setError(error.message || 'An error occurred while loading order details');
+    }
   };
 
   // Handle delete order
@@ -352,29 +374,35 @@ const PrimaryOrders: React.FC = () => {
                               <ViewIcon fontSize="small" />
                             </IconButton>
                           </Tooltip>
-                          <Tooltip title="Edit">
-                            <IconButton 
-                              size="small" 
-                              onClick={() => handleEditOrder(order)}
-                              sx={{ 
-                                color: 'secondary.main',
-                                '&:hover': { bgcolor: 'secondary.50' }
-                              }}
-                            >
-                              <EditIcon fontSize="small" />
-                            </IconButton>
+                          <Tooltip title={order.primary_order_status?.toLowerCase() === 'completed' ? 'Cannot edit completed orders' : 'Edit'}>
+                            <span>
+                              <IconButton 
+                                size="small" 
+                                onClick={() => handleEditOrder(order)}
+                                disabled={order.primary_order_status?.toLowerCase() === 'completed'}
+                                sx={{ 
+                                  color: order.primary_order_status?.toLowerCase() === 'completed' ? 'grey.400' : 'secondary.main',
+                                  '&:hover': { bgcolor: order.primary_order_status?.toLowerCase() === 'completed' ? 'transparent' : 'secondary.50' }
+                                }}
+                              >
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                            </span>
                           </Tooltip>
-                          <Tooltip title="Delete">
-                            <IconButton 
-                              size="small" 
-                              onClick={() => handleDeleteOrder(order.primary_order_id)}
-                              sx={{ 
-                                color: 'error.main',
-                                '&:hover': { bgcolor: 'error.50' }
-                              }}
-                            >
-                              <DeleteIcon fontSize="small" />
-                            </IconButton>
+                          <Tooltip title={order.primary_order_status?.toLowerCase() === 'completed' ? 'Cannot delete completed orders' : 'Delete'}>
+                            <span>
+                              <IconButton 
+                                size="small" 
+                                onClick={() => handleDeleteOrder(order.primary_order_id)}
+                                disabled={order.primary_order_status?.toLowerCase() === 'completed'}
+                                sx={{ 
+                                  color: order.primary_order_status?.toLowerCase() === 'completed' ? 'grey.400' : 'error.main',
+                                  '&:hover': { bgcolor: order.primary_order_status?.toLowerCase() === 'completed' ? 'transparent' : 'error.50' }
+                                }}
+                              >
+                                <DeleteIcon fontSize="small" />
+                              </IconButton>
+                            </span>
                           </Tooltip>
                         </Box>
                       </TableCell>
@@ -425,7 +453,8 @@ const PrimaryOrders: React.FC = () => {
         fullWidth
       >
         <PrimaryOrderForm 
-          editMode={true}
+          editMode={isEditing}
+          viewMode={!isEditing}
           existingOrder={selectedOrder}
           onClose={() => {
             setOpenDialog(false);
