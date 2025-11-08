@@ -61,7 +61,7 @@ def handle_preflight():
         return response
 
 # Import models and initialize db
-from models import db, CologicUser, UserSession, SecondaryOrder, SecondaryOrderDetail, Inventory, Brand, Store, Product, Trip, Vehicle
+from models import db, CologicUser, UserSession, SecondaryOrder, SecondaryOrderDetail, PrimaryOrder, PrimaryOrderDetail, Inventory, Brand, Store, Product, Warehouse, Trip, Vehicle
 db.init_app(app)
 
 # Import and register blueprints
@@ -71,8 +71,10 @@ from contracts import contracts_bp
 from warehouse_orders_api import warehouse_orders_bp
 from loadout_api import loadout_bp
 from sync_api import sync_bp
+from primary_orders import primary_orders_bp
 app.register_blueprint(auth_bp, url_prefix='/api/v1/auth')
 app.register_blueprint(orders_bp, url_prefix='/api/v1/orders')
+app.register_blueprint(primary_orders_bp, url_prefix='/api/v1/primary-orders')
 app.register_blueprint(contracts_bp, url_prefix='/api/v1/contracts')
 app.register_blueprint(warehouse_orders_bp, url_prefix='/api/v1')
 app.register_blueprint(loadout_bp, url_prefix='/api/v1/loadout')

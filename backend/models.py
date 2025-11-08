@@ -161,6 +161,28 @@ class Product(db.Model):
     sku_name = db.Column('sku_name', db.Text)
     hsn_code = db.Column('hsn_code', db.Text)
 
+class Warehouse(db.Model):
+    """Maps to existing inventory.warehouses table in PostgreSQL"""
+    __tablename__ = 'warehouses'
+    __table_args__ = {'schema': 'inventory'}
+    
+    warehouse_id = db.Column('warehouse_id', db.Integer, primary_key=True)
+    warehouse_name = db.Column('warehouse_name', db.Text)
+    warehouse_parent_city = db.Column('warehouse_parent_city', db.Text)
+    wh_type = db.Column('wh_type', db.Text)
+    brand_id = db.Column('brand_id', db.Integer)
+    warehouse_parent_city_id = db.Column('warehouse_parent_city_id', db.Integer)
+    
+    def to_dict(self):
+        return {
+            'warehouse_id': self.warehouse_id,
+            'warehouse_name': self.warehouse_name,
+            'warehouse_parent_city': self.warehouse_parent_city,
+            'wh_type': self.wh_type,
+            'brand_id': self.brand_id,
+            'warehouse_parent_city_id': self.warehouse_parent_city_id
+        }
+
 class Inventory(db.Model):
     """Maps to existing inventory.inventories table in PostgreSQL"""
     __tablename__ = 'inventories'
@@ -355,4 +377,95 @@ class Vehicle(db.Model):
             'trip_info': trip_info,
             'is_assigned': trip_info is not None,
             'display_name': f"{self.vehiclename} ({self.vehicleid})" if self.vehiclename else self.vehicleid
+        }
+
+
+# ============================================================================
+# PRIMARY ORDER MODELS
+# ============================================================================
+
+class PrimaryOrder(db.Model):
+    """Maps to existing inventory.primaryorders table in PostgreSQL"""
+    __tablename__ = 'primaryorders'
+    __table_args__ = {'schema': 'inventory'}
+    
+    # Primary key
+    primary_order_id = db.Column('primary_order_id', db.BigInteger, primary_key=True)
+    
+    # Core order fields matching exact database schema
+    origin_wh_id = db.Column('origin_wh_id', db.Integer)  # Brand's warehouse
+    destination_wh_id = db.Column('destination_wh_id', db.Integer)  # Our warehouse in city
+    primary_movement_type = db.Column('primary_movement_type', db.Text)  # "Primary Transport Required" flag
+    primary_order_brand_id = db.Column('primary_order_brand_id', db.Integer)  # Foreign key to inventory.brands table
+    primary_order_planned_date = db.Column('primary_order_planned_date', db.DateTime)  # timestamp without time zone
+    primary_order_total_qty = db.Column('primary_order_total_qty', db.BigInteger)
+    primary_order_status = db.Column('primary_order_status', db.Text)
+    primary_order_booking_date = db.Column('primary_order_booking_date', db.DateTime)  # timestamp without time zone
+    primary_order_actual_date = db.Column('primary_order_actual_date', db.DateTime)  # timestamp without time zone
+    trip_assigned = db.Column('trip_assigned', db.Integer)
+    order_type_id = db.Column('order_type_id', db.Integer)
+    order_type_name = db.Column('order_type_name', db.Text)
+    order_number = db.Column('order_number', db.Text)
+    vehicle_id = db.Column('vehicle_id', db.Text)
+    
+    def to_dict(self, brand_name='', warehouse_name=''):
+        """Convert to dictionary with additional computed fields"""
+        return {
+            'id': self.primary_order_id,
+            'primary_order_id': self.primary_order_id,
+            'origin_wh_id': self.origin_wh_id,
+            'destination_wh_id': self.destination_wh_id,
+            'primary_movement_type': self.primary_movement_type,
+            'primary_order_brand_id': self.primary_order_brand_id,
+            'brand_name': brand_name,  # From join
+            'warehouse_name': warehouse_name,  # From join
+            'primary_order_planned_date': self.primary_order_planned_date.isoformat() if self.primary_order_planned_date else None,
+            'primary_order_total_qty': self.primary_order_total_qty or 0,
+            'primary_order_status': self.primary_order_status,
+            'primary_order_booking_date': self.primary_order_booking_date.isoformat() if self.primary_order_booking_date else None,
+            'primary_order_actual_date': self.primary_order_actual_date.isoformat() if self.primary_order_actual_date else None,
+            'trip_assigned': self.trip_assigned,
+            'order_type_id': self.order_type_id,
+            'order_type_name': self.order_type_name,
+            'order_number': self.order_number,
+            'vehicle_id': self.vehicle_id,
+            # Display fields
+            'display_date': self.primary_order_booking_date.strftime('%d/%m/%Y') if self.primary_order_booking_date else '',
+            'primary_transport_required': self.primary_movement_type == 'Primary Transport Required' if self.primary_movement_type else False,
+        }
+
+
+class PrimaryOrderDetail(db.Model):
+    """Maps to existing inventory.primaryorderdetails table in PostgreSQL"""
+    __tablename__ = 'primaryorderdetails'
+    __table_args__ = {'schema': 'inventory'}
+    
+    # Primary key
+    primary_order_detail_id = db.Column('primary_order_detail_id', db.BigInteger, primary_key=True)
+    
+    # Foreign key to parent order
+    primary_order_id = db.Column('primary_order_id', db.BigInteger)
+    
+    # Product details
+    product_id = db.Column('product_id', db.Integer)
+    planned_qty = db.Column('planned_qty', db.BigInteger)
+    actual_qty = db.Column('actual_qty', db.BigInteger)
+    batch_code = db.Column('batch_code', db.String(45), default='0')
+    mfg_date = db.Column('mfg_date', db.Date)
+    exp_date = db.Column('exp_date', db.Date)
+    
+    def to_dict(self, product_name=''):
+        """Convert to dictionary with product name"""
+        return {
+            'primary_order_detail_id': self.primary_order_detail_id,
+            'primary_order_id': self.primary_order_id,
+            'product_id': self.product_id,
+            'product_name': product_name,  # From join
+            'planned_qty': self.planned_qty or 0,
+            'actual_qty': self.actual_qty or 0,
+            'batch_code': self.batch_code or '0',
+            'mfg_date': self.mfg_date.isoformat() if self.mfg_date else None,
+            'exp_date': self.exp_date.isoformat() if self.exp_date else None,
+            'manufacturing_date': self.mfg_date.strftime('%d/%m/%Y') if self.mfg_date else '',
+            'expiry_date': self.exp_date.strftime('%d/%m/%Y') if self.exp_date else '',
         }
