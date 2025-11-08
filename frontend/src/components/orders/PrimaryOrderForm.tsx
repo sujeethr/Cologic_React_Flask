@@ -560,7 +560,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                 
                 {/* All Product Fields in Single Row */}
                 <Stack direction={{ xs: 'column', xl: 'row' }} spacing={1} sx={{ mb: 2 }}>
-                  <FormControl sx={{ minWidth: 200 }}>
+                  <FormControl sx={{ minWidth: 320, flex: '1 1 auto' }}>
                     <Autocomplete
                       options={dropdownData.products}
                       getOptionLabel={(option) => option.Value}
@@ -576,6 +576,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                       }}
                       loading={loading.products}
                       disabled={isReadOnly}
+                      noOptionsText="Start typing to search products..."
                       onInputChange={(_, value) => {
                         setSearchQueries(prev => ({ ...prev, products: value }));
                         searchProducts(value);
@@ -614,7 +615,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                   <TextField
                     label="Batch Code"
                     size="small"
-                    sx={{ minWidth: 120 }}
+                    sx={{ minWidth: 100, maxWidth: 100 }}
                     value={currentLineItem.batch_code || ''}
                     disabled={isReadOnly}
                     onChange={(e) => setCurrentLineItem(prev => ({ 
@@ -628,7 +629,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                     label="Mfg Date"
                     type="date"
                     size="small"
-                    sx={{ minWidth: 140 }}
+                    sx={{ minWidth: 120, maxWidth: 120 }}
                     value={currentLineItem.manufacturing_date || ''}
                     disabled={isReadOnly}
                     onChange={(e) => setCurrentLineItem(prev => ({ 
@@ -642,7 +643,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                     label="Expiry Date"
                     type="date"
                     size="small"
-                    sx={{ minWidth: 140 }}
+                    sx={{ minWidth: 120, maxWidth: 120 }}
                     value={currentLineItem.expiry_date || ''}
                     disabled={isReadOnly}
                     onChange={(e) => setCurrentLineItem(prev => ({ 
@@ -656,7 +657,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                     label="Planned Quantity *"
                     type="number"
                     size="small"
-                    sx={{ minWidth: 120 }}
+                    sx={{ minWidth: 100, maxWidth: 100 }}
                     value={currentLineItem.planned_qty || ''}
                     disabled={isReadOnly}
                     onChange={(e) => setCurrentLineItem(prev => ({ 
