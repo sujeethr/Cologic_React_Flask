@@ -1,0 +1,331 @@
+import React, { useState, useEffect } from 'react';
+import {
+  Box,
+  Typography,
+  Button,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Paper,
+  TextField,
+  Card,
+  CardContent,
+  Divider,
+  Alert,
+  CircularProgress,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+} from '@mui/material';
+import {
+  Save,
+  Cancel,
+  ArrowBack,
+} from '@mui/icons-material';
+import { PrimaryOrder, PrimaryOrderDetail } from '../../types/orders';
+import { primaryOrdersApiService } from '../../services/primaryOrdersApi';
+
+interface InwardingFormProps {
+  order: PrimaryOrder;
+  onClose: () => void;
+  onSave: () => void;
+}
+
+/**
+ * InwardingForm Component
+ * 
+ * Form for processing inwarding of a primary order
+ * Shows order details with editable "Actual Qty" column
+ * Restricts editing of other fields as per requirements
+ */
+const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave }) => {
+  const [orderDetails, setOrderDetails] = useState<PrimaryOrderDetail[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [showConfirmDialog, setShowConfirmDialog] = useState(false);
+
+  useEffect(() => {
+    loadOrderDetails();
+  }, [order.primary_order_id]);
+
+  const loadOrderDetails = async () => {
+    setLoading(true);
+    setError(null);
+    
+    try {
+      const response = await primaryOrdersApiService.getPrimaryOrder(order.primary_order_id);
+      
+      if (response.isSuccess && response.data.details) {
+        // Initialize actual_qty with planned_qty if not already set
+        const detailsWithActualQty = response.data.details.map((detail: PrimaryOrderDetail) => ({
+          ...detail,
+          actual_qty: detail.actual_qty ?? detail.planned_qty
+        }));
+        setOrderDetails(detailsWithActualQty);
+      } else {
+        setError('Failed to load order details');
+      }
+    } catch (err) {
+      console.error('Error loading order details:', err);
+      setError('Error loading order details');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleActualQtyChange = (index: number, value: string) => {
+    const numValue = parseInt(value) || 0;
+    setOrderDetails(prev => 
+      prev.map((detail, i) => 
+        i === index ? { ...detail, actual_qty: numValue } : detail
+      )
+    );
+  };
+
+  const calculateTotalActualQty = () => {
+    return orderDetails.reduce((sum, detail) => sum + (detail.actual_qty || 0), 0);
+  };
+
+  const calculateTotalPlannedQty = () => {
+    return orderDetails.reduce((sum, detail) => sum + (detail.planned_qty || 0), 0);
+  };
+
+  const handleSave = async () => {
+    setSaving(true);
+    setError(null);
+    
+    try {
+      // Here you would call the API to save the inwarding data
+      // For now, we'll just simulate the save
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      
+      setShowConfirmDialog(false);
+      onSave();
+    } catch (err) {
+      console.error('Error saving inwarding data:', err);
+      setError('Error saving inwarding data');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleConfirmSave = () => {
+    setShowConfirmDialog(true);
+  };
+
+  return (
+    <Box sx={{ p: 3 }}>
+      {/* Header */}
+      <Box display="flex" justifyContent="space-between" alignItems="center" mb={3}>
+        <Box>
+          <Typography variant="h4" component="h1" sx={{ fontWeight: 600, color: 'text.primary' }}>
+            Inward Stock - {order.order_number || `P-${order.primary_order_id}`}
+          </Typography>
+          <Typography variant="body1" sx={{ color: 'text.secondary', mt: 1 }}>
+            Process stock inwarding for primary order
+          </Typography>
+        </Box>
+        <Box display="flex" gap={2}>
+          <Button
+            variant="outlined"
+            startIcon={<ArrowBack />}
+            onClick={onClose}
+          >
+            Back to List
+          </Button>
+          <Button
+            variant="contained"
+            startIcon={<Save />}
+            onClick={handleConfirmSave}
+            disabled={loading || saving}
+          >
+            Save Inwarding
+          </Button>
+        </Box>
+      </Box>
+
+      {error && (
+        <Alert severity="error" sx={{ mb: 3 }}>
+          {error}
+        </Alert>
+      )}
+
+      {/* Order Information Card */}
+      <Card sx={{ mb: 3 }}>
+        <CardContent>
+          <Typography variant="h6" sx={{ mb: 2, fontWeight: 600 }}>
+            Order Information
+          </Typography>
+          <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: 3 }}>
+            <Box>
+              <Typography variant="body2" color="text.secondary">Order Number</Typography>
+              <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                {order.order_number || `P-${order.primary_order_id}`}
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="body2" color="text.secondary">Brand</Typography>
+              <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                {order.brand_name}
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="body2" color="text.secondary">City</Typography>
+              <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                {order.city}
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="body2" color="text.secondary">Status</Typography>
+              <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                {order.primary_order_status}
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="body2" color="text.secondary">Planned Date</Typography>
+              <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                {order.primary_order_planned_date ? 
+                  new Date(order.primary_order_planned_date).toLocaleDateString() : 
+                  'N/A'
+                }
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="body2" color="text.secondary">Total Planned Qty</Typography>
+              <Typography variant="body1" sx={{ fontWeight: 500 }}>
+                {calculateTotalPlannedQty()}
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="body2" color="text.secondary">Total Actual Qty</Typography>
+              <Typography variant="body1" sx={{ fontWeight: 500, color: 'primary.main' }}>
+                {calculateTotalActualQty()}
+              </Typography>
+            </Box>
+          </Box>
+        </CardContent>
+      </Card>
+
+      {/* Order Details Table */}
+      <Card>
+        <CardContent>
+          <Typography variant="h6" sx={{ mb: 2, fontWeight: 600 }}>
+            Order Details
+          </Typography>
+          
+          {loading ? (
+            <Box display="flex" justifyContent="center" p={4}>
+              <CircularProgress />
+            </Box>
+          ) : (
+            <TableContainer component={Paper} variant="outlined">
+              <Table>
+                <TableHead>
+                  <TableRow sx={{ backgroundColor: 'grey.50' }}>
+                    <TableCell sx={{ fontWeight: 600 }}>Line #</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>Product Name</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>Batch Code</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>Planned Qty</TableCell>
+                    <TableCell sx={{ fontWeight: 600, color: 'primary.main' }}>
+                      Actual Qty *
+                    </TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>Mfg Date</TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>Exp Date</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {orderDetails.map((detail, index) => (
+                    <TableRow key={detail.primary_order_detail_id || index}>
+                      <TableCell>{detail.line_number}</TableCell>
+                      <TableCell>
+                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                          {detail.product_name}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>{detail.batch_code}</TableCell>
+                      <TableCell>
+                        <Typography variant="body2" sx={{ fontWeight: 500 }}>
+                          {detail.planned_qty}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <TextField
+                          type="number"
+                          size="small"
+                          value={detail.actual_qty || ''}
+                          onChange={(e) => handleActualQtyChange(index, e.target.value)}
+                          inputProps={{ min: 0, max: detail.planned_qty }}
+                          sx={{ 
+                            width: 100,
+                            '& .MuiOutlinedInput-root': {
+                              backgroundColor: 'background.paper'
+                            }
+                          }}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        {detail.manufacturing_date || detail.mfg_date ? 
+                          new Date(detail.manufacturing_date || detail.mfg_date || '').toLocaleDateString() : 
+                          'N/A'
+                        }
+                      </TableCell>
+                      <TableCell>
+                        {detail.expiry_date || detail.exp_date ? 
+                          new Date(detail.expiry_date || detail.exp_date || '').toLocaleDateString() : 
+                          'N/A'
+                        }
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          )}
+          
+          <Typography variant="caption" sx={{ mt: 2, display: 'block', color: 'text.secondary' }}>
+            * Only Actual Qty can be modified. All other fields are read-only during inwarding.
+          </Typography>
+        </CardContent>
+      </Card>
+
+      {/* Confirmation Dialog */}
+      <Dialog open={showConfirmDialog} onClose={() => setShowConfirmDialog(false)}>
+        <DialogTitle>Confirm Inwarding</DialogTitle>
+        <DialogContent>
+          <Typography>
+            Are you sure you want to process the inwarding for this order?
+          </Typography>
+          <Box sx={{ mt: 2, p: 2, backgroundColor: 'grey.50', borderRadius: 1 }}>
+            <Typography variant="body2" sx={{ fontWeight: 500 }}>
+              Order: {order.order_number || `P-${order.primary_order_id}`}
+            </Typography>
+            <Typography variant="body2">
+              Total Planned Qty: {calculateTotalPlannedQty()}
+            </Typography>
+            <Typography variant="body2">
+              Total Actual Qty: {calculateTotalActualQty()}
+            </Typography>
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setShowConfirmDialog(false)}>Cancel</Button>
+          <Button 
+            onClick={handleSave} 
+            variant="contained" 
+            disabled={saving}
+            startIcon={saving ? <CircularProgress size={20} /> : <Save />}
+          >
+            {saving ? 'Processing...' : 'Confirm Inwarding'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+};
+
+export default InwardingForm;

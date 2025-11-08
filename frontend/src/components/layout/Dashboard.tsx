@@ -47,6 +47,7 @@ import TripPlanningPage from '../orders/TripPlanningPage';
 import ContractsDashboard from '../contracts/ContractsDashboard';
 import WarehouseLoadoutPage from '../warehouse/WarehouseLoadoutPage';
 import SyncFromLive from '../admin/SyncFromLive';
+import InwardStock from '../inventory/InwardStock';
 
 const drawerWidth = 280;
 const collapsedDrawerWidth = 72;
@@ -118,6 +119,17 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <TripPlanningPage />;
       case 'warehouse-loadout':
         return <WarehouseLoadoutPage />;
+      case 'inward-stock':
+        return <InwardStock />;
+      case 'settle-routes':
+        return (
+          <Box sx={{ p: 3 }}>
+            <Typography variant="h4" component="h1" sx={{ fontWeight: 600, mb: 2 }}>Settle Routes</Typography>
+            <Typography variant="body1" sx={{ color: 'text.secondary', mb: 4 }}>
+              Manage route settlements and delivery confirmations.
+            </Typography>
+          </Box>
+        );
       case 'contracts':
         return <ContractsDashboard />;
       case 'sync-from-live':
@@ -185,7 +197,12 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
               </ListItemIcon>
               {sidebarExpanded && (
                 <>
-                  <ListItemText primary="Order Capture" />
+                  <ListItemText 
+                    primary="Order Capture" 
+                    primaryTypographyProps={{ 
+                      fontWeight: 'bold' 
+                    }} 
+                  />
                   {menuState.orderCapture ? <ExpandLess /> : <ExpandMore />}
                 </>
               )}
@@ -195,44 +212,72 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         <Collapse in={menuState.orderCapture && sidebarExpanded} timeout="auto" unmountOnExit>
           <List component="div" disablePadding>
             <ListItemButton 
-              sx={{ pl: 4 }} 
+              sx={{ 
+                pl: 5, 
+                backgroundColor: 'rgba(255,255,255,0.05)',
+                '&:hover': {
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                },
+                '&.Mui-selected': {
+                  backgroundColor: 'rgba(255,255,255,0.25)',
+                  borderLeft: '3px solid white',
+                  '&:hover': {
+                    backgroundColor: 'rgba(255,255,255,0.3)',
+                  },
+                },
+              }} 
               onClick={() => handleMenuItemClick('primary-orders')}
               selected={activeView === 'primary-orders'}
             >
-              <ListItemIcon>
-                <Assignment />
+              <ListItemIcon sx={{ minWidth: 40 }}>
+                <Assignment sx={{ fontSize: 20 }} />
               </ListItemIcon>
-              <ListItemText primary="Primary Orders" />
+              <ListItemText 
+                primary="Primary Orders" 
+                primaryTypographyProps={{ 
+                  variant: 'body2', 
+                  sx: { 
+                    fontSize: '0.875rem', 
+                    fontWeight: 400, 
+                    fontStyle: 'italic',
+                    color: '#FFD700' // Yellow color
+                  } 
+                }} 
+              />
             </ListItemButton>
             <ListItemButton 
-              sx={{ pl: 4 }} 
+              sx={{ 
+                pl: 5, 
+                backgroundColor: 'rgba(255,255,255,0.05)',
+                '&:hover': {
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                },
+                '&.Mui-selected': {
+                  backgroundColor: 'rgba(255,255,255,0.25)',
+                  borderLeft: '3px solid white',
+                  '&:hover': {
+                    backgroundColor: 'rgba(255,255,255,0.3)',
+                  },
+                },
+              }} 
               onClick={() => handleMenuItemClick('secondary-orders')}
               selected={activeView === 'secondary-orders'}
             >
-              <ListItemIcon>
-                <Storefront />
+              <ListItemIcon sx={{ minWidth: 40 }}>
+                <Storefront sx={{ fontSize: 20 }} />
               </ListItemIcon>
-              <ListItemText primary="Secondary Orders" />
-            </ListItemButton>
-            <ListItemButton 
-              sx={{ pl: 4 }} 
-              onClick={() => handleMenuItemClick('warehouse-orders')}
-              selected={activeView === 'warehouse-orders'}
-            >
-              <ListItemIcon>
-                <Warehouse />
-              </ListItemIcon>
-              <ListItemText primary="Warehouse Orders" />
-            </ListItemButton>
-            <ListItemButton 
-              sx={{ pl: 4 }} 
-              onClick={() => handleMenuItemClick('warehouse-loadout')}
-              selected={activeView === 'warehouse-loadout'}
-            >
-              <ListItemIcon>
-                <LocalShipping />
-              </ListItemIcon>
-              <ListItemText primary="Warehouse Loadout" />
+              <ListItemText 
+                primary="Secondary Orders" 
+                primaryTypographyProps={{ 
+                  variant: 'body2', 
+                  sx: { 
+                    fontSize: '0.875rem', 
+                    fontWeight: 400, 
+                    fontStyle: 'italic',
+                    color: '#FFD700' // Yellow color
+                  } 
+                }} 
+              />
             </ListItemButton>
           </List>
         </Collapse>
@@ -240,33 +285,21 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         {/* Trip Planning Section */}
         <ListItem disablePadding>
           <Tooltip title={!sidebarExpanded ? "Trip Planning" : ""} placement="right">
-            <ListItemButton onClick={() => sidebarExpanded && handleMenuToggle('tripPlanning')}>
+            <ListItemButton onClick={() => handleMenuItemClick('trip-planning')}>
               <ListItemIcon sx={{ minWidth: sidebarExpanded ? 56 : 'auto', justifyContent: 'center' }}>
                 <Route />
               </ListItemIcon>
               {sidebarExpanded && (
-                <>
-                  <ListItemText primary="Trip Planning" />
-                  {menuState.tripPlanning ? <ExpandLess /> : <ExpandMore />}
-                </>
+                <ListItemText 
+                  primary="Trip Planning" 
+                  primaryTypographyProps={{ 
+                    fontWeight: 'bold' 
+                  }} 
+                />
               )}
             </ListItemButton>
           </Tooltip>
         </ListItem>
-        <Collapse in={menuState.tripPlanning && sidebarExpanded} timeout="auto" unmountOnExit>
-          <List component="div" disablePadding>
-            <ListItemButton 
-              sx={{ pl: 4 }} 
-              onClick={() => handleMenuItemClick('trip-planning')}
-              selected={activeView === 'trip-planning'}
-            >
-              <ListItemIcon>
-                <LocalShipping />
-              </ListItemIcon>
-              <ListItemText primary="Trip Planning" />
-            </ListItemButton>
-          </List>
-        </Collapse>
 
         {/* Inventory Operations Section */}
         <ListItem disablePadding>
@@ -277,7 +310,12 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
               </ListItemIcon>
               {sidebarExpanded && (
                 <>
-                  <ListItemText primary="Inventory Operations" />
+                  <ListItemText 
+                    primary="Inventory Operations" 
+                    primaryTypographyProps={{ 
+                      fontWeight: 'bold' 
+                    }} 
+                  />
                   {menuState.inventoryOperations ? <ExpandLess /> : <ExpandMore />}
                 </>
               )}
@@ -286,11 +324,107 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         </ListItem>
         <Collapse in={menuState.inventoryOperations && sidebarExpanded} timeout="auto" unmountOnExit>
           <List component="div" disablePadding>
-            <ListItemButton sx={{ pl: 4 }}>
-              <ListItemIcon>
-                <Inventory2 />
+            <ListItemButton 
+              sx={{ 
+                pl: 5, 
+                backgroundColor: 'rgba(255,255,255,0.05)',
+                '&:hover': {
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                },
+                '&.Mui-selected': {
+                  backgroundColor: 'rgba(255,255,255,0.25)',
+                  borderLeft: '3px solid white',
+                  '&:hover': {
+                    backgroundColor: 'rgba(255,255,255,0.3)',
+                  },
+                },
+              }}
+              onClick={() => handleMenuItemClick('warehouse-loadout')}
+              selected={activeView === 'warehouse-loadout'}
+            >
+              <ListItemIcon sx={{ minWidth: 40 }}>
+                <Inventory2 sx={{ fontSize: 20 }} />
               </ListItemIcon>
-              <ListItemText primary="Stock Management" />
+              <ListItemText 
+                primary="Loadout" 
+                primaryTypographyProps={{ 
+                  variant: 'body2', 
+                  sx: { 
+                    fontSize: '0.875rem', 
+                    fontWeight: 400, 
+                    fontStyle: 'italic',
+                    color: '#FFD700' // Yellow color
+                  } 
+                }} 
+              />
+            </ListItemButton>
+            <ListItemButton 
+              sx={{ 
+                pl: 5, 
+                backgroundColor: 'rgba(255,255,255,0.05)',
+                '&:hover': {
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                },
+                '&.Mui-selected': {
+                  backgroundColor: 'rgba(255,255,255,0.25)',
+                  borderLeft: '3px solid white',
+                  '&:hover': {
+                    backgroundColor: 'rgba(255,255,255,0.3)',
+                  },
+                },
+              }}
+              onClick={() => handleMenuItemClick('inward-stock')}
+              selected={activeView === 'inward-stock'}
+            >
+              <ListItemIcon sx={{ minWidth: 40 }}>
+                <LocalShipping sx={{ fontSize: 20 }} />
+              </ListItemIcon>
+              <ListItemText 
+                primary="Inward Stock" 
+                primaryTypographyProps={{ 
+                  variant: 'body2', 
+                  sx: { 
+                    fontSize: '0.875rem', 
+                    fontWeight: 400, 
+                    fontStyle: 'italic',
+                    color: '#FFD700' // Yellow color
+                  } 
+                }} 
+              />
+            </ListItemButton>
+            <ListItemButton 
+              sx={{ 
+                pl: 5, 
+                backgroundColor: 'rgba(255,255,255,0.05)',
+                '&:hover': {
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                },
+                '&.Mui-selected': {
+                  backgroundColor: 'rgba(255,255,255,0.25)',
+                  borderLeft: '3px solid white',
+                  '&:hover': {
+                    backgroundColor: 'rgba(255,255,255,0.3)',
+                  },
+                },
+              }}
+              onClick={() => handleMenuItemClick('settle-routes')}
+              selected={activeView === 'settle-routes'}
+            >
+              <ListItemIcon sx={{ minWidth: 40 }}>
+                <Route sx={{ fontSize: 20 }} />
+              </ListItemIcon>
+              <ListItemText 
+                primary="Settle Routes" 
+                primaryTypographyProps={{ 
+                  variant: 'body2', 
+                  sx: { 
+                    fontSize: '0.875rem', 
+                    fontWeight: 400, 
+                    fontStyle: 'italic',
+                    color: '#FFD700' // Yellow color
+                  } 
+                }} 
+              />
             </ListItemButton>
           </List>
         </Collapse>
@@ -303,7 +437,12 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                 <Description />
               </ListItemIcon>
               {sidebarExpanded && (
-                <ListItemText primary="Contract Management" />
+                <ListItemText 
+                  primary="Contract Management" 
+                  primaryTypographyProps={{ 
+                    fontWeight: 'bold' 
+                  }} 
+                />
               )}
             </ListItemButton>
           </Tooltip>
@@ -318,7 +457,12 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
               </ListItemIcon>
               {sidebarExpanded && (
                 <>
-                  <ListItemText primary="Admin Operations" />
+                  <ListItemText 
+                    primary="Admin Operations" 
+                    primaryTypographyProps={{ 
+                      fontWeight: 'bold' 
+                    }} 
+                  />
                   {menuState.adminOperations ? <ExpandLess /> : <ExpandMore />}
                 </>
               )}
@@ -327,33 +471,114 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         </ListItem>
         <Collapse in={menuState.adminOperations && sidebarExpanded} timeout="auto" unmountOnExit>
           <List component="div" disablePadding>
-            <ListItemButton sx={{ pl: 4 }}>
-              <ListItemIcon>
-                <Business />
+            <ListItemButton 
+              sx={{ 
+                pl: 5, 
+                backgroundColor: 'rgba(255,255,255,0.05)',
+                '&:hover': {
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                },
+              }}
+            >
+              <ListItemIcon sx={{ minWidth: 40 }}>
+                <Business sx={{ fontSize: 20 }} />
               </ListItemIcon>
-              <ListItemText primary="Brands" />
-            </ListItemButton>
-            <ListItemButton sx={{ pl: 4 }}>
-              <ListItemIcon>
-                <AccountTree />
-              </ListItemIcon>
-              <ListItemText primary="Distribution Network" />
-            </ListItemButton>
-            <ListItemButton sx={{ pl: 4 }}>
-              <ListItemIcon>
-                <People />
-              </ListItemIcon>
-              <ListItemText primary="Users" />
+              <ListItemText 
+                primary="Brands" 
+                primaryTypographyProps={{ 
+                  variant: 'body2', 
+                  sx: { 
+                    fontSize: '0.875rem', 
+                    fontWeight: 400, 
+                    fontStyle: 'italic',
+                    color: '#FFD700' // Yellow color
+                  } 
+                }} 
+              />
             </ListItemButton>
             <ListItemButton 
-              sx={{ pl: 4 }} 
+              sx={{ 
+                pl: 5, 
+                backgroundColor: 'rgba(255,255,255,0.05)',
+                '&:hover': {
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                },
+              }}
+            >
+              <ListItemIcon sx={{ minWidth: 40 }}>
+                <AccountTree sx={{ fontSize: 20 }} />
+              </ListItemIcon>
+              <ListItemText 
+                primary="Distribution Network" 
+                primaryTypographyProps={{ 
+                  variant: 'body2', 
+                  sx: { 
+                    fontSize: '0.875rem', 
+                    fontWeight: 400, 
+                    fontStyle: 'italic',
+                    color: '#FFD700' // Yellow color
+                  } 
+                }} 
+              />
+            </ListItemButton>
+            <ListItemButton 
+              sx={{ 
+                pl: 5, 
+                backgroundColor: 'rgba(255,255,255,0.05)',
+                '&:hover': {
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                },
+              }}
+            >
+              <ListItemIcon sx={{ minWidth: 40 }}>
+                <People sx={{ fontSize: 20 }} />
+              </ListItemIcon>
+              <ListItemText 
+                primary="Users" 
+                primaryTypographyProps={{ 
+                  variant: 'body2', 
+                  sx: { 
+                    fontSize: '0.875rem', 
+                    fontWeight: 400, 
+                    fontStyle: 'italic',
+                    color: '#FFD700' // Yellow color
+                  } 
+                }} 
+              />
+            </ListItemButton>
+            <ListItemButton 
+              sx={{ 
+                pl: 5, 
+                backgroundColor: 'rgba(255,255,255,0.05)',
+                '&:hover': {
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                },
+                '&.Mui-selected': {
+                  backgroundColor: 'rgba(255,255,255,0.25)',
+                  borderLeft: '3px solid white',
+                  '&:hover': {
+                    backgroundColor: 'rgba(255,255,255,0.3)',
+                  },
+                },
+              }} 
               onClick={() => handleMenuItemClick('sync-from-live')}
               selected={activeView === 'sync-from-live'}
             >
-              <ListItemIcon>
-                <CloudSync />
+              <ListItemIcon sx={{ minWidth: 40 }}>
+                <CloudSync sx={{ fontSize: 20 }} />
               </ListItemIcon>
-              <ListItemText primary="Sync from Live" />
+              <ListItemText 
+                primary="Sync from Live" 
+                primaryTypographyProps={{ 
+                  variant: 'body2', 
+                  sx: { 
+                    fontSize: '0.875rem', 
+                    fontWeight: 400, 
+                    fontStyle: 'italic',
+                    color: '#FFD700' // Yellow color
+                  } 
+                }} 
+              />
             </ListItemButton>
           </List>
         </Collapse>
