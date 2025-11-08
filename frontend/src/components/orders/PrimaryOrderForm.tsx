@@ -1,8 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import {
   Box,
-  Card,
-  CardContent,
   Typography,
   TextField,
   Button,
@@ -15,13 +13,11 @@ import {
   CircularProgress,
   Alert,
   Stack,
-  Chip,
 } from '@mui/material';
 import {
   Save as SaveIcon,
   Clear as ClearIcon,
   Add as AddIcon,
-  Search as SearchIcon,
 } from '@mui/icons-material';
 import { primaryOrdersApiService } from '../../services/primaryOrdersApi';
 import { PrimaryOrderDetail } from '../../types/orders';
@@ -35,13 +31,6 @@ interface DropdownOption {
 interface ProductOption extends DropdownOption {
   SKU?: string;
   BrandId?: number;
-}
-
-interface BatchOption extends DropdownOption {
-  MfgDate?: string;
-  ExpDate?: string;
-  AvailableQty?: number;
-  City?: string;
 }
 
 interface PrimaryOrderFormData {
@@ -74,7 +63,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
     orderNumber: '',
     orderDate: new Date(),
     plannedDate: new Date(),
-    primaryTransportRequired: true,
+    primaryTransportRequired: false,  // Default to false (Not required)
     priority: 'Normal',
     remarks: '',
   });
@@ -84,7 +73,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
     brands: [] as DropdownOption[],
     cities: [] as DropdownOption[],
     products: [] as ProductOption[],
-    batches: [] as BatchOption[],
   });
 
   // Loading states
@@ -92,7 +80,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
     brands: false,
     cities: false,
     products: false,
-    batches: false,
     saving: false,
   });
 
@@ -114,7 +101,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
 
   // Store selected options for line item form
   const [selectedProductOption, setSelectedProductOption] = useState<ProductOption | null>(null);
-  const [selectedBatchOption, setSelectedBatchOption] = useState<BatchOption | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -122,7 +108,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
   // Load initial data
   useEffect(() => {
     loadBrands();
-    generateOrderNumber();
   }, []);
 
   // Load existing order data if in edit mode or view mode
@@ -148,15 +133,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
       }
     }
   }, [editMode, viewMode, existingOrder]);
-
-  // Generate order number
-  const generateOrderNumber = () => {
-    const now = new Date();
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const year = now.getFullYear();
-    const random = Math.random().toString(36).substring(2, 6).toUpperCase();
-    return `P-${month}${year}-${random}`;
-  };
 
   // Load brands
   const loadBrands = async () => {
@@ -202,7 +178,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
         brandId: formData.brand?.Key ? parseInt(formData.brand.Key) : undefined,
         cityId: formData.city?.Key ? parseInt(formData.city.Key) : undefined,
         dataSize: 50,
-        inventoryCheck: true
+        inventoryCheck: false  // For primary orders, show all products not just those in inventory
       });
       if (response.isSuccess) {
         // The orders API returns Data instead of data for products
@@ -212,31 +188,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
       console.error('Error searching products:', error);
     } finally {
       setLoading(prev => ({ ...prev, products: false }));
-    }
-  };
-
-  // Load batches for selected product
-  const loadBatches = async (productId: number) => {
-    setLoading(prev => ({ ...prev, batches: true }));
-    try {
-      // Note: Batch endpoint was removed to avoid duplication
-      // For now, we'll provide a default batch option
-      // This could be enhanced to use inventory data or other sources
-      const defaultBatch = {
-        Key: '0',
-        Value: 'Default Batch'
-      };
-      setDropdownData(prev => ({ ...prev, batches: [defaultBatch] }));
-    } catch (error) {
-      console.error('Error loading batches:', error);
-      // Provide fallback batch option
-      const defaultBatch = {
-        Key: '0',
-        Value: 'Default Batch'
-      };
-      setDropdownData(prev => ({ ...prev, batches: [defaultBatch] }));
-    } finally {
-      setLoading(prev => ({ ...prev, batches: false }));
     }
   };
 
@@ -295,7 +246,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
     });
 
     setSelectedProductOption(null);
-    setSelectedBatchOption(null);
     setError(null);
   };
 
@@ -373,10 +323,10 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
           setFormData({
             brand: null,
             city: null,
-            orderNumber: generateOrderNumber(),
+            orderNumber: '', // Auto-generated by backend
             orderDate: new Date(),
             plannedDate: new Date(),
-            primaryTransportRequired: true,
+            primaryTransportRequired: false,  // Default to false (Not required)
             priority: 'Normal',
             remarks: '',
           });
@@ -390,7 +340,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
             expiry_date: '',
           });
           setSelectedProductOption(null);
-          setSelectedBatchOption(null);
         }
       } else {
         setError(response.message || 'Failed to save primary order');
@@ -408,10 +357,10 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
     setFormData({
       brand: null,
       city: null,
-      orderNumber: generateOrderNumber(),
+      orderNumber: '', // Auto-generated by backend
       orderDate: new Date(),
       plannedDate: new Date(),
-      primaryTransportRequired: true,
+      primaryTransportRequired: false,  // Default to false (Not required)
       priority: 'Normal',
       remarks: '',
     });
@@ -425,7 +374,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
       expiry_date: '',
     });
     setSelectedProductOption(null);
-    setSelectedBatchOption(null);
     setError(null);
     setSuccess(null);
   };
@@ -465,9 +413,11 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
               <TextField
                 fullWidth
                 label="Order Number"
-                value={formData.orderNumber}
+                value={editMode ? formData.orderNumber : ''}
+                placeholder={editMode ? '' : 'Auto-generated (P-001, P-002, etc.)'}
                 onChange={(e) => setFormData(prev => ({ ...prev, orderNumber: e.target.value }))}
                 disabled
+                helperText={editMode ? '' : 'Order number will be automatically generated when creating'}
               />
               <TextField
                 fullWidth
@@ -586,13 +536,13 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
               />
               
               <TextField
-                fullWidth
                 label="Planned Delivery Date"
                 type="date"
                 value={formData.plannedDate.toISOString().split('T')[0]}
                 onChange={(e) => setFormData(prev => ({ ...prev, plannedDate: new Date(e.target.value) }))}
                 InputLabelProps={{ shrink: true }}
                 disabled={isReadOnly}
+                sx={{ minWidth: 200 }}
               />
             </Stack>
 
@@ -623,12 +573,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                           product_id: newValue?.Key || 0,
                           product_name: newValue?.Value || ''
                         }));
-                        
-                        if (newValue) {
-                          loadBatches(newValue.Key);
-                        } else {
-                          setDropdownData(prev => ({ ...prev, batches: [] }));
-                        }
                       }}
                       loading={loading.products}
                       disabled={isReadOnly}
@@ -667,55 +611,46 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                     />
                   </FormControl>
 
-                  <FormControl sx={{ minWidth: 150 }}>
-                    <Autocomplete
-                      options={dropdownData.batches}
-                      getOptionLabel={(option) => option.Value}
-                      isOptionEqualToValue={(option, value) => option.Key === value.Key}
-                      value={selectedBatchOption}
-                      onChange={(_, newValue) => {
-                        setSelectedBatchOption(newValue);
-                        setCurrentLineItem(prev => ({
-                          ...prev,
-                          batch_code: newValue?.Value || '',
-                          manufacturing_date: newValue?.MfgDate || '',
-                          expiry_date: newValue?.ExpDate || ''
-                        }));
-                      }}
-                      loading={loading.batches}
-                      disabled={!selectedProductOption || isReadOnly}
-                      renderOption={(props, option) => (
-                        <Box component="li" {...props} key={option.Key}>
-                          <Box>
-                            <Typography variant="body2">{option.Value}</Typography>
-                            {(option.MfgDate || option.ExpDate) && (
-                              <Typography variant="caption" color="text.secondary">
-                                {option.MfgDate && `Mfg: ${option.MfgDate}`}
-                                {option.MfgDate && option.ExpDate && ' | '}
-                                {option.ExpDate && `Exp: ${option.ExpDate}`}
-                              </Typography>
-                            )}
-                          </Box>
-                        </Box>
-                      )}
-                      renderInput={(params) => (
-                        <TextField
-                          {...params}
-                          label="Batch Code"
-                          size="small"
-                          InputProps={{
-                            ...params.InputProps,
-                            endAdornment: (
-                              <>
-                                {loading.batches ? <CircularProgress color="inherit" size={16} /> : null}
-                                {params.InputProps.endAdornment}
-                              </>
-                            ),
-                          }}
-                        />
-                      )}
-                    />
-                  </FormControl>
+                  <TextField
+                    label="Batch Code"
+                    size="small"
+                    sx={{ minWidth: 120 }}
+                    value={currentLineItem.batch_code || ''}
+                    disabled={isReadOnly}
+                    onChange={(e) => setCurrentLineItem(prev => ({ 
+                      ...prev, 
+                      batch_code: e.target.value 
+                    }))}
+                    placeholder="Enter batch code"
+                  />
+
+                  <TextField
+                    label="Mfg Date"
+                    type="date"
+                    size="small"
+                    sx={{ minWidth: 140 }}
+                    value={currentLineItem.manufacturing_date || ''}
+                    disabled={isReadOnly}
+                    onChange={(e) => setCurrentLineItem(prev => ({ 
+                      ...prev, 
+                      manufacturing_date: e.target.value 
+                    }))}
+                    InputLabelProps={{ shrink: true }}
+                  />
+
+                  <TextField
+                    label="Expiry Date"
+                    type="date"
+                    size="small"
+                    sx={{ minWidth: 140 }}
+                    value={currentLineItem.expiry_date || ''}
+                    disabled={isReadOnly}
+                    onChange={(e) => setCurrentLineItem(prev => ({ 
+                      ...prev, 
+                      expiry_date: e.target.value 
+                    }))}
+                    InputLabelProps={{ shrink: true }}
+                  />
 
                   <TextField
                     label="Planned Quantity *"
@@ -823,17 +758,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                     size="large"
                   >
                     Clear Form
-                  </Button>
-
-                  <Button
-                    type="button"
-                    variant="text"
-                    startIcon={<AddIcon />}
-                    onClick={() => setFormData(prev => ({ ...prev, orderNumber: generateOrderNumber() }))}
-                    disabled={loading.saving}
-                    size="large"
-                  >
-                    Generate New Order #
                   </Button>
                 </>
               )}
