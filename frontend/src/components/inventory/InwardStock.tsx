@@ -75,18 +75,18 @@ const InwardStock: React.FC = () => {
       const response = await primaryOrdersApiService.getPrimaryOrders(params);
       
       if (response.isSuccess) {
-        setOrders(response.data.orders || []);
-        setTotalCount(response.data.total || 0);
+        setOrders(response.data || []);
+        setTotalCount(response.pagination?.total_records || 0);
         
         // Extract unique cities and brands for filters
-        const ordersArray = response.data.orders || [];
+        const ordersArray = response.data || [];
         const uniqueCities = Array.from(new Set(ordersArray.map((order: PrimaryOrder) => order.city).filter(Boolean))) as string[];
         const uniqueBrands = Array.from(new Set(ordersArray.map((order: PrimaryOrder) => order.brand_name).filter(Boolean))) as string[];
         
         setCities(['All', ...uniqueCities]);
         setBrands(['All', ...uniqueBrands]);
       } else {
-        setError(response.error || 'Failed to load pending orders');
+        setError(response.message || 'Failed to load pending orders');
       }
     } catch (err) {
       console.error('Error loading pending orders:', err);

@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Box,
   Card,
@@ -21,7 +21,6 @@ import {
   TablePagination,
   CircularProgress,
   Alert,
-  Stack,
 } from '@mui/material';
 import {
   Add as AddIcon,
@@ -56,21 +55,13 @@ const PrimaryOrders: React.FC = () => {
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [error, setError] = useState<string | null>(null);
 
-  // Load orders on component mount and when filters change
-  useEffect(() => {
-    // Only load if we have both start and end dates set
-    if (startDate && endDate) {
-      loadOrders();
-    }
-  }, [startDate, endDate]);
-
   // Filter orders when orders array changes
   useEffect(() => {
     setFilteredOrders(orders);
   }, [orders]);
 
   // Load orders from API
-  const loadOrders = async () => {
+  const loadOrders = useCallback(async () => {
     if (!startDate || !endDate) return;
 
     setLoading(true);
@@ -97,7 +88,15 @@ const PrimaryOrders: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [startDate, endDate, page, rowsPerPage]);
+
+  // Load orders on component mount and when filters change
+  useEffect(() => {
+    // Only load if we have both start and end dates set
+    if (startDate && endDate) {
+      loadOrders();
+    }
+  }, [startDate, endDate, loadOrders]);
 
   // Handle view order
   const handleViewOrder = async (order: PrimaryOrder) => {

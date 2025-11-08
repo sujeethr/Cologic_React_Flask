@@ -58,6 +58,9 @@ def create_swagger_docs():
     ns_orders = api.namespace('orders', 
                              description='📦 **Secondary Orders Management**\n\nComplete CRUD operations for secondary orders')
     
+    ns_primary_orders = api.namespace('primary-orders', 
+                                     description='📋 **Primary Orders Management**\n\nComplete CRUD operations for primary orders')
+    
     ns_dropdown = api.namespace('dropdown', 
                                description='🔍 **Dynamic Dropdown APIs**\n\nCascading dropdown system for form controls')
     
@@ -389,6 +392,51 @@ def create_swagger_docs():
         'orders': fields.List(fields.Integer, required=False, description='Specific order numbers to unassign (optional - if empty, unassigns all orders)', 
                              example=[12345, 12346])
     })
+
+    # ============================================================================
+    # PRIMARY ORDERS MODELS
+    # ============================================================================
+    
+    primary_order_detail = api.model('PrimaryOrderDetail', {
+        'primary_order_detail_id': fields.Integer(description='Detail line ID', example=1001),
+        'line_number': fields.Integer(description='Line number in order', example=1),
+        'product_id': fields.Integer(description='Product ID', example=501),
+        'product_name': fields.String(description='Product name', example='Vadilal Ice Cream 1L'),
+        'planned_qty': fields.Integer(description='Planned quantity', example=10),
+        'actual_qty': fields.Integer(description='Actual quantity (for inwarding)', example=10),
+        'batch_code': fields.String(description='Product batch code', example='BATCH001'),
+        'manufacturing_date': fields.String(description='Manufacturing date (YYYY-MM-DD)', example='2025-10-15'),
+        'expiry_date': fields.String(description='Expiry date (YYYY-MM-DD)', example='2026-10-15')
+    })
+
+    primary_order_response = api.model('PrimaryOrder', {
+        'primary_order_id': fields.Integer(description='Primary order ID', example=1001),
+        'order_number': fields.String(description='Order display number', example='P-012'),
+        'primary_order_brand_id': fields.Integer(description='Brand ID', example=10),
+        'brand_name': fields.String(description='Brand name', example='Vadilal'),
+        'city': fields.String(description='Destination city', example='Mumbai'),
+        'primary_order_status': fields.String(description='Order status', example='Pending', enum=['Pending', 'In Progress', 'Completed', 'Cancelled']),
+        'primary_order_planned_date': fields.String(description='Planned delivery date (YYYY-MM-DD)', example='2025-11-10'),
+        'primary_order_booking_date': fields.String(description='Order booking date (YYYY-MM-DD)', example='2025-11-08'),
+        'primary_order_total_qty': fields.Integer(description='Total quantity across all line items', example=25),
+        'primary_transport_required': fields.Boolean(description='Whether transport is required', example=True),
+        'details': fields.List(fields.Nested(primary_order_detail), description='Order line items')
+    })
+
+    primary_order_create = api.model('PrimaryOrderCreate', {
+        'primary_order_brand_id': fields.Integer(required=True, description='Brand ID', example=10),
+        'destination_wh_id': fields.Integer(required=False, description='Destination warehouse ID', example=201),
+        'primary_order_planned_date': fields.String(required=True, description='Planned delivery date (YYYY-MM-DD)', example='2025-11-10'),
+        'primary_transport_required': fields.Boolean(required=False, description='Whether transport is required', example=True),
+        'details': fields.List(fields.Nested(primary_order_detail), required=True, description='Order line items')
+    })
+
+    primary_orders_list_response = api.model('PrimaryOrdersListResponse', {
+        'isSuccess': fields.Boolean(description='Request success status', example=True),
+        'data': fields.List(fields.Nested(primary_order_response), description='List of primary orders'),
+        'pagination': fields.Nested(pagination_info, description='Pagination information'),
+        'message': fields.String(description='Response message', example='Retrieved 5 primary orders')
+    })
     
     # Add the endpoint documentation
     try:
@@ -396,6 +444,7 @@ def create_swagger_docs():
         add_swagger_endpoints(api, {
             'ns_auth': ns_auth,
             'ns_orders': ns_orders,
+            'ns_primary_orders': ns_primary_orders,
             'ns_dropdown': ns_dropdown,
             'ns_inventory': ns_inventory,
             'ns_contracts': ns_contracts,
@@ -408,6 +457,10 @@ def create_swagger_docs():
             'login_response': login_response,
             'secondary_order_create': secondary_order_create,
             'secondary_order_response': secondary_order_response,
+            'primary_order_detail': primary_order_detail,
+            'primary_order_response': primary_order_response,
+            'primary_order_create': primary_order_create,
+            'primary_orders_list_response': primary_orders_list_response,
             'dropdown_option': dropdown_option,
             'product_option': product_option,
             'success_response': success_response,
@@ -442,6 +495,7 @@ def create_swagger_docs():
     return swagger_bp, api, {
         'ns_auth': ns_auth,
         'ns_orders': ns_orders,
+        'ns_primary_orders': ns_primary_orders,
         'ns_dropdown': ns_dropdown,
         'ns_inventory': ns_inventory,
         'ns_contracts': ns_contracts,

@@ -85,11 +85,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
     saving: false,
   });
 
-  // Search states for autocomplete
-  const [searchQueries, setSearchQueries] = useState({
-    products: '',
-  });
-
   // Line items management state
   const [lineItems, setLineItems] = useState<PrimaryOrderDetail[]>([]);
   const [editingRows, setEditingRows] = useState<{ [key: number]: boolean }>({ 0: true }); // Start with first row in edit mode
@@ -401,20 +396,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
       setLineItems(prev => prev.filter(item => item.line_number !== rowData.line_number));
     }
   };
-
-  // Remove line item
-  const removeLineItem = (index: number) => {
-    const updatedItems = lineItems.filter((_, i) => i !== index);
-    // Renumber line items
-    const renumberedItems = updatedItems.map((item, i) => ({
-      ...item,
-      line_number: i + 1
-    }));
-    setLineItems(renumberedItems);
-  };
-
-  // Check if any rows are being edited
-  const hasActiveEdits = Object.values(editingRows).some(isEditing => isEditing);
 
   // Check if there are incomplete rows (being edited but missing required fields)
   const hasIncompleteRows = Object.entries(editingRows).some(([rowId, isEditing]) => {
@@ -801,7 +782,6 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                                   loading={loading.products}
                                   noOptionsText="Start typing to search products..."
                                   onInputChange={(_, value) => {
-                                    setSearchQueries(prev => ({ ...prev, products: value }));
                                     searchProducts(value);
                                   }}
                                   renderInput={(params) => (

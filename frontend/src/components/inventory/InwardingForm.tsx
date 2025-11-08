@@ -87,6 +87,30 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
     );
   };
 
+  const handleBatchCodeChange = (index: number, value: string) => {
+    setOrderDetails(prev => 
+      prev.map((detail, i) => 
+        i === index ? { ...detail, batch_code: value } : detail
+      )
+    );
+  };
+
+  const handleMfgDateChange = (index: number, value: string) => {
+    setOrderDetails(prev => 
+      prev.map((detail, i) => 
+        i === index ? { ...detail, manufacturing_date: value, mfg_date: value } : detail
+      )
+    );
+  };
+
+  const handleExpDateChange = (index: number, value: string) => {
+    setOrderDetails(prev => 
+      prev.map((detail, i) => 
+        i === index ? { ...detail, expiry_date: value, exp_date: value } : detail
+      )
+    );
+  };
+
   const calculateTotalActualQty = () => {
     return orderDetails.reduce((sum, detail) => sum + (detail.actual_qty || 0), 0);
   };
@@ -229,11 +253,11 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
                   <TableRow sx={{ backgroundColor: 'grey.50' }}>
                     <TableCell sx={{ fontWeight: 600 }}>Line #</TableCell>
                     <TableCell sx={{ fontWeight: 600 }}>Product Name</TableCell>
-                    <TableCell sx={{ fontWeight: 600 }}>Batch Code</TableCell>
                     <TableCell sx={{ fontWeight: 600 }}>Planned Qty</TableCell>
                     <TableCell sx={{ fontWeight: 600, color: 'primary.main' }}>
                       Actual Qty *
                     </TableCell>
+                    <TableCell sx={{ fontWeight: 600 }}>Batch Code</TableCell>
                     <TableCell sx={{ fontWeight: 600 }}>Mfg Date</TableCell>
                     <TableCell sx={{ fontWeight: 600 }}>Exp Date</TableCell>
                   </TableRow>
@@ -247,7 +271,6 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
                           {detail.product_name}
                         </Typography>
                       </TableCell>
-                      <TableCell>{detail.batch_code}</TableCell>
                       <TableCell>
                         <Typography variant="body2" sx={{ fontWeight: 500 }}>
                           {detail.planned_qty}
@@ -257,7 +280,7 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
                         <TextField
                           type="number"
                           size="small"
-                          value={detail.actual_qty || ''}
+                          value={detail.actual_qty || detail.planned_qty || ''}
                           onChange={(e) => handleActualQtyChange(index, e.target.value)}
                           inputProps={{ min: 0, max: detail.planned_qty }}
                           sx={{ 
@@ -269,16 +292,46 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
                         />
                       </TableCell>
                       <TableCell>
-                        {detail.manufacturing_date || detail.mfg_date ? 
-                          new Date(detail.manufacturing_date || detail.mfg_date || '').toLocaleDateString() : 
-                          'N/A'
-                        }
+                        <TextField
+                          size="small"
+                          value={detail.batch_code || ''}
+                          onChange={(e) => handleBatchCodeChange(index, e.target.value)}
+                          placeholder="Enter batch code"
+                          sx={{ 
+                            width: 140,
+                            '& .MuiOutlinedInput-root': {
+                              backgroundColor: 'background.paper'
+                            }
+                          }}
+                        />
                       </TableCell>
                       <TableCell>
-                        {detail.expiry_date || detail.exp_date ? 
-                          new Date(detail.expiry_date || detail.exp_date || '').toLocaleDateString() : 
-                          'N/A'
-                        }
+                        <TextField
+                          type="date"
+                          size="small"
+                          value={detail.manufacturing_date || detail.mfg_date || ''}
+                          onChange={(e) => handleMfgDateChange(index, e.target.value)}
+                          sx={{ 
+                            width: 140,
+                            '& .MuiOutlinedInput-root': {
+                              backgroundColor: 'background.paper'
+                            }
+                          }}
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <TextField
+                          type="date"
+                          size="small"
+                          value={detail.expiry_date || detail.exp_date || ''}
+                          onChange={(e) => handleExpDateChange(index, e.target.value)}
+                          sx={{ 
+                            width: 140,
+                            '& .MuiOutlinedInput-root': {
+                              backgroundColor: 'background.paper'
+                            }
+                          }}
+                        />
                       </TableCell>
                     </TableRow>
                   ))}
@@ -288,7 +341,7 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
           )}
           
           <Typography variant="caption" sx={{ mt: 2, display: 'block', color: 'text.secondary' }}>
-            * Only Actual Qty can be modified. All other fields are read-only during inwarding.
+            * Actual Qty, Batch Code, Manufacturing Date, and Expiry Date can be modified during inwarding.
           </Typography>
         </CardContent>
       </Card>

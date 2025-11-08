@@ -6,6 +6,7 @@ def add_swagger_endpoints(api, namespaces, models):
     
     ns_auth = namespaces['ns_auth']
     ns_orders = namespaces['ns_orders'] 
+    ns_primary_orders = namespaces['ns_primary_orders']
     ns_dropdown = namespaces['ns_dropdown']
     ns_inventory = namespaces['ns_inventory']
     ns_contracts = namespaces['ns_contracts']
@@ -19,6 +20,10 @@ def add_swagger_endpoints(api, namespaces, models):
     login_response = models['login_response']
     secondary_order_create = models['secondary_order_create']
     secondary_order_response = models['secondary_order_response']
+    primary_order_detail = models['primary_order_detail']
+    primary_order_response = models['primary_order_response']
+    primary_order_create = models['primary_order_create']
+    primary_orders_list_response = models['primary_orders_list_response']
     dropdown_option = models['dropdown_option']
     product_option = models['product_option']
     success_response = models['success_response']
@@ -238,6 +243,140 @@ def add_swagger_endpoints(api, namespaces, models):
             """
             pass
     
+    # ============================================================================
+    # PRIMARY ORDERS ENDPOINTS
+    # ============================================================================
+    
+    @ns_primary_orders.route('/primary-orders')
+    class PrimaryOrderList(Resource):
+        @ns_primary_orders.doc('get_primary_orders')
+        @ns_primary_orders.doc(security='Bearer')
+        @ns_primary_orders.param('page', 'Page number (default: 1)', type='integer', required=False)
+        @ns_primary_orders.param('per_page', 'Items per page (default: 25)', type='integer', required=False)
+        @ns_primary_orders.param('status', 'Filter by order status', type='string', required=False)
+        @ns_primary_orders.param('brand_id', 'Filter by brand ID', type='integer', required=False)
+        @ns_primary_orders.marshal_with(primary_orders_list_response, code=200)
+        @ns_primary_orders.response(401, 'Unauthorized', error_response)
+        def get(self):
+            """📋 **Get Primary Orders List**
+            
+            Retrieve a paginated list of primary orders with filtering options.
+            
+            **Features:**
+            - Pagination support
+            - Filter by status (Pending, In Progress, Completed, Cancelled)
+            - Filter by brand
+            - Default sorting by booking date (newest first)
+            
+            **Returns:**
+            - List of primary orders with basic information
+            - Pagination metadata
+            - Success/error status
+            """
+            pass
+        
+        @ns_primary_orders.doc('create_primary_order')
+        @ns_primary_orders.doc(security='Bearer')
+        @ns_primary_orders.expect(primary_order_create)
+        @ns_primary_orders.marshal_with(primary_order_response, code=201)
+        @ns_primary_orders.response(400, 'Validation Error', error_response)
+        @ns_primary_orders.response(401, 'Unauthorized', error_response)
+        def post(self):
+            """➕ **Create Primary Order**
+            
+            Create a new primary order with details.
+            
+            **Process:**
+            1. Validate required fields
+            2. Generate unique order number (P-XXX format)
+            3. Create primary order record
+            4. Create order detail lines
+            5. Return created order data
+            
+            **Validation:**
+            - Brand must exist and be active
+            - All products must exist
+            - Planned quantities must be positive
+            """
+            pass
+    
+    @ns_primary_orders.route('/primary-orders/<int:order_id>')
+    @ns_primary_orders.param('order_id', 'Primary Order ID')
+    class PrimaryOrderDetail(Resource):
+        @ns_primary_orders.doc('get_primary_order')
+        @ns_primary_orders.doc(security='Bearer')
+        @ns_primary_orders.marshal_with(primary_order_response, code=200)
+        @ns_primary_orders.response(404, 'Primary order not found', error_response)
+        @ns_primary_orders.response(401, 'Unauthorized', error_response)
+        def get(self, order_id):
+            """🔍 **Get Primary Order Details**
+            
+            Retrieve detailed information for a specific primary order including all detail lines.
+            
+            **Returns:**
+            - Complete primary order information
+            - All order detail lines with product information
+            - Current status and dates
+            """
+            pass
+        
+        @ns_primary_orders.doc('update_primary_order')
+        @ns_primary_orders.doc(security='Bearer')
+        @ns_primary_orders.expect(primary_order_create)
+        @ns_primary_orders.marshal_with(primary_order_response, code=200)
+        @ns_primary_orders.response(404, 'Primary order not found', error_response)
+        @ns_primary_orders.response(400, 'Validation Error', error_response)
+        @ns_primary_orders.response(401, 'Unauthorized', error_response)
+        def put(self, order_id):
+            """✏️ **Update Primary Order**
+            
+            Update an existing primary order and its details.
+            
+            **Note:** Only orders in 'Pending' status can be fully updated.
+            Orders in other statuses have limited update options.
+            """
+            pass
+        
+        @ns_primary_orders.doc('delete_primary_order')
+        @ns_primary_orders.doc(security='Bearer')
+        @ns_primary_orders.marshal_with(success_response, code=200)
+        @ns_primary_orders.response(404, 'Primary order not found', error_response)
+        @ns_primary_orders.response(400, 'Cannot delete order', error_response)
+        @ns_primary_orders.response(401, 'Unauthorized', error_response)
+        def delete(self, order_id):
+            """🗑️ **Delete Primary Order**
+            
+            Permanently delete a primary order and all its details.
+            
+            **Restrictions:**
+            - Only orders in 'Pending' status can be deleted
+            - Orders with associated warehouse movements cannot be deleted
+            """
+            pass
+    
+    @ns_primary_orders.route('/primary-orders/pending')
+    class PendingPrimaryOrders(Resource):
+        @ns_primary_orders.doc('get_pending_primary_orders')
+        @ns_primary_orders.doc(security='Bearer')
+        @ns_primary_orders.param('brand_id', 'Filter by brand ID', type='integer', required=False)
+        @ns_primary_orders.marshal_with(primary_orders_list_response, code=200)
+        @ns_primary_orders.response(401, 'Unauthorized', error_response)
+        def get(self):
+            """⏳ **Get Pending Primary Orders**
+            
+            Retrieve only primary orders in 'Pending' status - ready for inwarding.
+            
+            **Use Cases:**
+            - Inward Stock screen to show orders ready for processing
+            - Stock management workflows
+            - Inventory planning
+            
+            **Returns:**
+            - List of pending primary orders
+            - Order details for inwarding process
+            """
+            pass
+
     # ============================================================================
     # DROPDOWN ENDPOINTS (.NET Compatible)
     # ============================================================================
