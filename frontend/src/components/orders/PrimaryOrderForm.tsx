@@ -123,9 +123,9 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
         city: existingOrder.city ? { Key: existingOrder.city, Value: existingOrder.city } : null,
         orderNumber: existingOrder.order_number || '',
         orderDate: existingOrder.primary_order_booking_date ? 
-          new Date(existingOrder.primary_order_booking_date + 'T00:00:00') : new Date(),
+          new Date(existingOrder.primary_order_booking_date + 'T12:00:00') : new Date(),
         plannedDate: existingOrder.primary_order_planned_date ? 
-          new Date(existingOrder.primary_order_planned_date + 'T00:00:00') : new Date(),
+          new Date(existingOrder.primary_order_planned_date + 'T12:00:00') : new Date(),
         primaryTransportRequired: existingOrder.primary_transport_required || false,
         priority: 'Normal',
         remarks: '',
