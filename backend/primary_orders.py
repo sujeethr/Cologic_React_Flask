@@ -489,7 +489,6 @@ def update_primary_order(order_id):
             detail = PrimaryOrderDetail(
                 primary_order_detail_id=detail_id,
                 primary_order_id=order_id,
-                line_number=line_number,
                 product_id=item_data['product_id'],
                 planned_qty=item_data['planned_qty'],
                 batch_code=item_data.get('batch_code'),
@@ -499,7 +498,7 @@ def update_primary_order(order_id):
             
             db.session.add(detail)
             total_qty += item_data['planned_qty']
-            updated_details.append(detail)
+            updated_details.append((detail, line_number))
         
         # Update total quantity
         primary_order.primary_order_qty = total_qty
@@ -509,7 +508,11 @@ def update_primary_order(order_id):
         
         # Prepare response data
         order_dict = primary_order.to_dict()
-        order_dict['details'] = [detail.to_dict() for detail in updated_details]
+        order_dict['details'] = []
+        for detail, line_num in updated_details:
+            detail_dict = detail.to_dict()
+            detail_dict['line_number'] = line_num
+            order_dict['details'].append(detail_dict)
         
         return jsonify({
             'isSuccess': True,

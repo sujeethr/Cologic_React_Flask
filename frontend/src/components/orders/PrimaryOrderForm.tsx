@@ -352,6 +352,9 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
             return [...currentItems, itemData];
           }
         });
+        
+        // Auto-exit edit mode when row is complete (has product and quantity)
+        setEditingRows(prev => ({ ...prev, [rowId]: false }));
       }
       
       return updated;
@@ -365,6 +368,12 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
     if (product) {
       updateRowData(rowId, 'product_id', product.Key);
       updateRowData(rowId, 'product_name', product.Value);
+      
+      // Check if row is now complete and auto-exit edit mode
+      const rowData = newRowData[rowId];
+      if (rowData && (rowData.planned_qty || 0) > 0) {
+        setEditingRows(prev => ({ ...prev, [rowId]: false }));
+      }
     }
   };
 
@@ -416,14 +425,14 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
     return !selectedProduct || !rowData?.planned_qty || rowData.planned_qty <= 0;
   });
 
-  // Check if form can be submitted
-  const canSubmit = !loading.saving && !hasActiveEdits && !success && !hasIncompleteRows;
+  // Check if form can be submitted - allow submission if no incomplete rows (even if some rows are being edited but complete)
+  const canSubmit = !loading.saving && !hasIncompleteRows && !success;
 
   // Handle form submission
   const handleSubmit = async () => {
-    // Prevent submission if there are active edits
-    if (hasActiveEdits) {
-      setError('Please finish editing all line items before submitting');
+    // Prevent submission if there are incomplete rows
+    if (hasIncompleteRows) {
+      setError('Please complete all required fields (product and quantity) before submitting');
       return;
     }
 
@@ -584,11 +593,10 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
           </Alert>
         )}
 
-        {hasActiveEdits && !success && (
-          <Alert severity="info" sx={{ mb: 2 }}>
+        {hasIncompleteRows && !success && (
+          <Alert severity="warning" sx={{ mb: 2 }}>
             <Typography variant="body2">
-              Please complete all product line items before submitting the order. 
-              {hasIncompleteRows && " Some rows are missing required fields (product and quantity)."}
+              Please complete all required fields (product and quantity) before submitting the order.
             </Typography>
           </Alert>
         )}
@@ -943,13 +951,11 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                   >
                     {loading.saving 
                       ? 'Saving...' 
-                      : hasActiveEdits 
-                        ? 'Finish Editing First' 
-                        : hasIncompleteRows
-                          ? 'Complete All Fields'
-                          : success 
-                            ? 'Order Created!' 
-                            : (editMode ? 'Update Order' : 'Create Order')
+                      : hasIncompleteRows
+                        ? 'Complete Required Fields'
+                        : success 
+                          ? 'Order Created!' 
+                          : (editMode ? 'Update Order' : 'Create Order')
                     }
                   </Button>
 
