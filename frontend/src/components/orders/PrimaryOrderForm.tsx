@@ -353,8 +353,7 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
           }
         });
         
-        // Auto-exit edit mode when row is complete (has product and quantity)
-        setEditingRows(prev => ({ ...prev, [rowId]: false }));
+        // Note: Removed auto-exit edit mode to allow continued typing
       }
       
       return updated;
@@ -462,8 +461,8 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
         brand_id: formData.brand.Key,
         brand_name: formData.brand.Value,
         city: formData.city.Value,
-        order_date: formData.orderDate.toISOString(),
-        planned_date: formData.plannedDate.toISOString(),
+        order_date: formData.orderDate.toISOString().split('T')[0] + 'T' + new Date().toTimeString().split(' ')[0],
+        planned_date: formData.plannedDate.toISOString().split('T')[0] + 'T00:00:00',
         primary_transport_required: formData.primaryTransportRequired,
         line_items: lineItems.map((item) => ({
           product_id: item.product_id,
@@ -896,6 +895,13 @@ const PrimaryOrderForm: React.FC<PrimaryOrderFormProps> = ({ onClose, editMode =
                                 placeholder="Qty"
                                 value={rowData.planned_qty || ''}
                                 onChange={(e) => updateRowData(rowId, 'planned_qty', parseFloat(e.target.value) || 0)}
+                                onBlur={() => {
+                                  // Exit edit mode when user finishes typing if row is complete
+                                  const selectedProduct = selectedProductOptions[rowId];
+                                  if (selectedProduct && rowData && (rowData.planned_qty || 0) > 0) {
+                                    setEditingRows(prev => ({ ...prev, [rowId]: false }));
+                                  }
+                                }}
                                 sx={{ minWidth: 120 }}
                                 inputProps={{ min: 0 }}
                               />

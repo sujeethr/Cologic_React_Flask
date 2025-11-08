@@ -285,10 +285,10 @@ const PrimaryOrders: React.FC = () => {
                   <TableCell>Order #</TableCell>
                   <TableCell>Brand</TableCell>
                   <TableCell>City</TableCell>
+                  <TableCell>Order Date</TableCell>
                   <TableCell>Planned Date</TableCell>
                   <TableCell align="center">Total Qty</TableCell>
                   <TableCell align="center">Transport</TableCell>
-                  <TableCell>Order Date</TableCell>
                   <TableCell align="center">Status</TableCell>
                   <TableCell align="center">Actions</TableCell>
                 </TableRow>
@@ -330,6 +330,11 @@ const PrimaryOrders: React.FC = () => {
                       </TableCell>
                       <TableCell>
                         <Typography variant="body2">
+                          {order.display_date || '-'}
+                        </Typography>
+                      </TableCell>
+                      <TableCell>
+                        <Typography variant="body2">
                           {order.primary_order_planned_date 
                             ? new Date(order.primary_order_planned_date).toLocaleDateString()
                             : '-'
@@ -346,11 +351,6 @@ const PrimaryOrders: React.FC = () => {
                           color={order.primary_transport_required ? 'primary' : 'default'}
                           variant={order.primary_transport_required ? 'filled' : 'outlined'}
                         />
-                      </TableCell>
-                      <TableCell>
-                        <Typography variant="body2">
-                          {order.display_date || '-'}
-                        </Typography>
                       </TableCell>
                       <TableCell align="center">
                         <Chip

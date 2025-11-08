@@ -321,8 +321,8 @@ def create_primary_order():
             primary_order = PrimaryOrder(
                 primary_order_id=primary_order_id,
                 primary_order_brand_id=data['brand_id'],
-                primary_order_planned_date=datetime.fromisoformat(data['planned_date'].replace('Z', '+00:00')),
-                primary_order_booking_date=datetime.fromisoformat(data['order_date'].replace('Z', '+00:00')) if data.get('order_date') else datetime.now(UTC),
+                primary_order_planned_date=datetime.fromisoformat(data['planned_date'].replace('Z', '')) if data.get('planned_date') else datetime.now(),
+                primary_order_booking_date=datetime.fromisoformat(data['order_date'].replace('Z', '')) if data.get('order_date') else datetime.now(),
                 primary_order_status='Pending',
                 order_number=order_number,
                 order_type_id=1,
@@ -456,10 +456,13 @@ def update_primary_order(order_id):
             primary_order.primary_order_brand_id = data['brand_id']
         
         if 'planned_date' in data:
-            primary_order.primary_order_planned_date = datetime.fromisoformat(data['planned_date'].replace('Z', '+00:00'))
+            primary_order.primary_order_planned_date = datetime.fromisoformat(data['planned_date'].replace('Z', ''))
         
         if 'order_date' in data:
-            primary_order.primary_order_booking_date = datetime.fromisoformat(data['order_date'].replace('Z', '+00:00'))
+            primary_order.primary_order_booking_date = datetime.fromisoformat(data['order_date'].replace('Z', ''))
+        
+        # Always update booking date to current time when editing
+        primary_order.primary_order_booking_date = datetime.now()
         
         if 'primary_transport_required' in data:
             primary_order.order_type_name = 'Primary Transport Required' if data['primary_transport_required'] else 'Direct to warehouse'
@@ -501,7 +504,7 @@ def update_primary_order(order_id):
             updated_details.append((detail, line_number))
         
         # Update total quantity
-        primary_order.primary_order_qty = total_qty
+        primary_order.primary_order_total_qty = total_qty
         
         # Save all changes
         db.session.commit()
