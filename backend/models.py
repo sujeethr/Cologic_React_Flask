@@ -226,8 +226,11 @@ class InventoryJournal(db.Model):
     
     # Order information - order_no is bigint in database, not string
     order_no = db.Column('order_no', db.BigInteger)
+    order_type = db.Column('order_type', db.Text)  # Added missing field
     
-    # Movement details - only date_time exists in schema
+    # Movement details
+    movement_type = db.Column('movement_type', db.Text)  # Added missing field
+    description = db.Column('description', db.Text)  # Added missing field
     date_time = db.Column('date_time', db.DateTime, default=datetime.utcnow)
     
     # Warehouse information
@@ -236,6 +239,11 @@ class InventoryJournal(db.Model):
     
     # Product information (from FK constraint)
     product_id = db.Column('product_id', db.Integer)
+    
+    # Quantity tracking
+    qty = db.Column('qty', db.Numeric)  # Added missing field
+    inward_quantity = db.Column('inward_quantity', db.Numeric)  # Added missing field
+    outward_quantity = db.Column('outward_quantity', db.Numeric)  # Added missing field
     
     # Batch tracking
     batch_code = db.Column('batch_code', db.Text)
@@ -247,10 +255,16 @@ class InventoryJournal(db.Model):
         return {
             'journal_no': self.journal_no,
             'order_no': self.order_no,
+            'order_type': self.order_type,
+            'movement_type': self.movement_type,
+            'description': self.description,
             'date_time': self.date_time.strftime('%Y-%m-%d %H:%M:%S') if self.date_time else None,
             'origin_wh_id': self.origin_wh_id,
             'destination_wh_id': self.destination_wh_id,
             'product_id': self.product_id,
+            'qty': float(self.qty) if self.qty else 0.0,
+            'inward_quantity': float(self.inward_quantity) if self.inward_quantity else 0.0,
+            'outward_quantity': float(self.outward_quantity) if self.outward_quantity else 0.0,
             'batch_code': self.batch_code,
             'updated_stock': float(self.updated_stock) if self.updated_stock else 0.0
         }

@@ -409,7 +409,7 @@ class LoadoutService:
     @staticmethod
     def execute_loadout_transaction(wh_order_id: int, loadout_details: List[Dict], user_id: str, notes: str = '') -> Dict[str, Any]:
         """
-        Execute the complete loadout transaction with inventory updates
+        Execute the complete loadout transaction using unified inventory movement infrastructure
         
         Args:
             wh_order_id: Warehouse order ID
@@ -420,99 +420,68 @@ class LoadoutService:
         Returns:
             Dictionary with transaction results
         """
-        conn = None
-        cursor = None
-        
         try:
-            conn = get_db_connection() 
-            cursor = conn.cursor()
+            # Import inventory movement functions
+            from inventory_movement import process_loadout, InventoryMovementError
             
-            # Start transaction
-            conn.autocommit = False
+            # Get secondary invoice references if available (not implemented here but would come from order details)
+            secondary_order_refs = []  # TODO: Extract from warehouse order or detail records
             
-            # Validate loadout details and inventory availability
-            validation_result = LoadoutService._validate_loadout_inventory(cursor, wh_order_id, loadout_details)
-            if not validation_result['valid']:
-                conn.rollback()
-                return {
-                    'success': False,
-                    'error': 'Validation failed',
-                    'validation_errors': validation_result['errors']
-                }
-            
-            # Execute inventory updates for each batch
-            inventory_updates = []
-            for detail in loadout_details:
-                for batch in detail.get('batch_allocations', []):
-                    if batch['selected_qty'] > 0:
-                        # Update inventory quantity
-                        update_inventory_sql = """
-                            UPDATE inventory.inventories 
-                            SET quantity_available = quantity_available - %s,
-                                quantity_booked_outward = quantity_booked_outward + %s
-                            WHERE inventory_id = %s
-                              AND quantity_available >= %s  -- Additional safety check
-                        """
-                        
-                        cursor.execute(update_inventory_sql, (
-                            batch['selected_qty'], 
-                            batch['selected_qty'],
-                            batch['inventory_id'],
-                            batch['selected_qty']
-                        ))
-                        
-                        if cursor.rowcount != 1:
-                            raise Exception(f"Failed to update inventory for batch {batch['batch_code']}")
-                        
-                        inventory_updates.append({
-                            'inventory_id': batch['inventory_id'],
-                            'batch_code': batch['batch_code'],
-                            'quantity_reduced': batch['selected_qty']
-                        })
+            # Process the loadout using unified inventory infrastructure 
+            result = process_loadout(
+                wh_order_id=wh_order_id,
+                loadout_details=loadout_details,
+                secondary_order_refs=secondary_order_refs
+            )
             
             # Update warehouse order details with actual quantities
             for detail in loadout_details:
-                update_detail_sql = """
-                    UPDATE inventory.warehouseorderdetails
-                    SET actual_qty = %s,
-                        batch_code = %s,  -- Store primary batch used
-                        mfg_date = %s,
-                        exp_date = %s
-                    WHERE wh_order_detail_id = %s
-                """
-                
                 # Get primary batch info (first batch or batch with most quantity)
                 primary_batch = None
                 if detail.get('batch_allocations'):
-                    primary_batch = max(detail['batch_allocations'], 
-                                      key=lambda x: x.get('selected_qty', 0))
+                    batches_with_qty = [b for b in detail['batch_allocations'] if b.get('selected_qty', 0) > 0]
+                    if batches_with_qty:
+                        primary_batch = max(batches_with_qty, key=lambda x: x.get('selected_qty', 0))
                 
-                cursor.execute(update_detail_sql, (
-                    detail['actual_qty'],
-                    primary_batch['batch_code'] if primary_batch else None,
-                    primary_batch.get('mfg_date') if primary_batch else None,
-                    primary_batch.get('exp_date') if primary_batch else None,
-                    detail['wh_order_detail_id']
-                ))
+                # Update warehouse order detail record
+                update_detail_sql = text("""
+                    UPDATE inventory.warehouseorderdetails
+                    SET actual_qty = :actual_qty,
+                        batch_code = :batch_code,
+                        mfg_date = :mfg_date,
+                        exp_date = :exp_date
+                    WHERE wh_order_detail_id = :wh_order_detail_id
+                """)
+                
+                db.session.execute(update_detail_sql, {
+                    'actual_qty': detail['actual_qty'],
+                    'batch_code': primary_batch['batch_code'] if primary_batch else None,
+                    'mfg_date': primary_batch.get('mfg_date') if primary_batch else None,
+                    'exp_date': primary_batch.get('exp_date') if primary_batch else None,
+                    'wh_order_detail_id': detail['wh_order_detail_id']
+                })
             
             # Update warehouse order status to 'completed' or 'partially_loaded'
-            total_planned = sum(d['planned_qty'] for d in loadout_details)
-            total_actual = sum(d['actual_qty'] for d in loadout_details)
+            total_planned = sum(d.get('planned_qty', 0) for d in loadout_details)
+            total_actual = sum(d.get('actual_qty', 0) for d in loadout_details)
             
             new_status = 'completed' if total_actual >= total_planned else 'partially_loaded'
             
-            update_header_sql = """
+            update_header_sql = text("""
                 UPDATE inventory.warehouseorders
-                SET wh_order_status = %s,
+                SET wh_order_status = :status,
                     wh_order_actual_date = CURRENT_TIMESTAMP,
                     wh_current_date = CURRENT_TIMESTAMP
-                WHERE wh_order_id = %s
-            """
+                WHERE wh_order_id = :wh_order_id
+            """)
             
-            cursor.execute(update_header_sql, (new_status, wh_order_id))
+            db.session.execute(update_header_sql, {
+                'status': new_status,
+                'wh_order_id': wh_order_id
+            })
             
-            # Commit transaction
-            conn.commit()
+            # Commit all changes in a single transaction
+            db.session.commit()
             
             logger.info(f"Loadout completed for warehouse order {wh_order_id} by user {user_id}")
             
@@ -520,82 +489,31 @@ class LoadoutService:
                 'success': True,
                 'wh_order_id': wh_order_id,
                 'status': new_status,
-                'inventory_updates': inventory_updates,
+                'processed_items': result['processed_items'],
+                'journal_entries_created': result['journal_entries_created'],
+                'origin_wh_id': result['origin_wh_id'],
+                'destination_wh_id': result['destination_wh_id'],
                 'total_planned': total_planned,
                 'total_actual': total_actual,
-                'message': f'Loadout completed successfully. Status: {new_status}'
+                'message': f'Loadout completed successfully using unified inventory system. Status: {new_status}',
+                'secondary_order_refs': result.get('secondary_order_refs', [])
             }
             
+        except InventoryMovementError as ime:
+            db.session.rollback()
+            logger.error(f"Inventory movement error during loadout: {ime}")
+            return {
+                'success': False,
+                'error': f'Inventory error: {str(ime)}',
+                'error_code': getattr(ime, 'error_code', 'INVENTORY_ERROR')
+            }
         except Exception as e:
-            if conn:
-                conn.rollback()
+            db.session.rollback()
             logger.error(f"Error executing loadout transaction: {e}")
             return {
                 'success': False,
                 'error': str(e)
             }
-        finally:
-            if conn:
-                conn.autocommit = True
-            if cursor:
-                cursor.close()
-            if conn:
-                conn.close()
-    
-    @staticmethod
-    def _validate_loadout_inventory(cursor, wh_order_id: int, loadout_details: List[Dict]) -> Dict[str, Any]:
-        """
-        Validate that requested loadout quantities are available in inventory
-        
-        Args:
-            cursor: Database cursor
-            wh_order_id: Warehouse order ID
-            loadout_details: Loadout details to validate
-            
-        Returns:
-            Dictionary with validation results
-        """
-        errors = []
-        
-        try:
-            for detail in loadout_details:
-                for batch in detail.get('batch_allocations', []):
-                    if batch['selected_qty'] <= 0:
-                        continue
-                        
-                    # Check inventory availability
-                    check_sql = """
-                        SELECT quantity_available 
-                        FROM inventory.inventories 
-                        WHERE inventory_id = %s
-                    """
-                    
-                    cursor.execute(check_sql, (batch['inventory_id'],))
-                    result = cursor.fetchone()
-                    
-                    if not result:
-                        errors.append(f"Inventory record not found for batch {batch['batch_code']}")
-                        continue
-                        
-                    available_qty = result[0]
-                    if available_qty < batch['selected_qty']:
-                        errors.append(
-                            f"Insufficient inventory for batch {batch['batch_code']}: "
-                            f"requested {batch['selected_qty']}, available {available_qty}"
-                        )
-            
-            return {
-                'valid': len(errors) == 0,
-                'errors': errors
-            }
-            
-        except Exception as e:
-            logger.error(f"Error validating loadout inventory: {e}")
-            return {
-                'valid': False,
-                'errors': [str(e)]
-            }
-
 # API Endpoints
 
 @loadout_bp.route('/cities', methods=['GET'])

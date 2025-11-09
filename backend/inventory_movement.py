@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required
-from sqlalchemy import and_, or_
+from sqlalchemy import and_, or_, text
 from sqlalchemy.exc import SQLAlchemyError
 from datetime import datetime
 import logging
@@ -23,26 +23,56 @@ class InventoryMovementError(Exception):
         self.error_code = error_code
         super().__init__(self.message)
 
-def validate_and_decrement_source(warehouse_id, product_id, batch_code, quantity):
+def validate_and_decrement_source(warehouse_id, product_id, batch_code, quantity, inventory_id=None):
     """
     Validate source inventory and decrement with row-level locking
     Returns updated inventory record or raises InventoryMovementError
+    
+    Args:
+        warehouse_id: Source warehouse ID
+        product_id: Product ID
+        batch_code: Batch code
+        quantity: Quantity to decrement
+        inventory_id: Optional specific inventory record ID for precise operations
     """
     try:
         # Use row-level locking to prevent concurrent access issues
-        source_inventory = db.session.query(Inventory).filter(
-            and_(
-                Inventory.warehouse_id == warehouse_id,
-                Inventory.product_id == product_id,
-                Inventory.batch_code == batch_code
-            )
-        ).with_for_update().first()
-        
-        if not source_inventory:
-            raise InventoryMovementError(
-                f"Source inventory not found: warehouse_id={warehouse_id}, product_id={product_id}, batch_code={batch_code}",
-                error_code="INVENTORY_NOT_FOUND"
-            )
+        if inventory_id:
+            # Precise inventory_id lookup (used by loadout for exact batch selection)
+            source_inventory = db.session.query(Inventory).filter(
+                Inventory.inventory_id == inventory_id
+            ).with_for_update().first()
+            
+            if not source_inventory:
+                raise InventoryMovementError(
+                    f"Source inventory not found: inventory_id={inventory_id}",
+                    error_code="INVENTORY_NOT_FOUND"
+                )
+            
+            # Verify it matches expected warehouse/product/batch (safety check)
+            if (source_inventory.warehouse_id != warehouse_id or 
+                source_inventory.product_id != product_id or 
+                source_inventory.batch_code != batch_code):
+                raise InventoryMovementError(
+                    f"Inventory record mismatch: expected warehouse_id={warehouse_id}, product_id={product_id}, batch_code={batch_code}, "
+                    f"but inventory_id={inventory_id} has warehouse_id={source_inventory.warehouse_id}, product_id={source_inventory.product_id}, batch_code={source_inventory.batch_code}",
+                    error_code="INVENTORY_MISMATCH"
+                )
+        else:
+            # Standard lookup by warehouse/product/batch
+            source_inventory = db.session.query(Inventory).filter(
+                and_(
+                    Inventory.warehouse_id == warehouse_id,
+                    Inventory.product_id == product_id,
+                    Inventory.batch_code == batch_code
+                )
+            ).with_for_update().first()
+            
+            if not source_inventory:
+                raise InventoryMovementError(
+                    f"Source inventory not found: warehouse_id={warehouse_id}, product_id={product_id}, batch_code={batch_code}",
+                    error_code="INVENTORY_NOT_FOUND"
+                )
         
         # Check available quantity (considering booked quantities)
         available_qty = (source_inventory.quantity_available or 0) - (source_inventory.quantity_booked_outward or 0)
@@ -57,7 +87,7 @@ def validate_and_decrement_source(warehouse_id, product_id, batch_code, quantity
         source_inventory.quantity_available = (source_inventory.quantity_available or 0) - quantity
         
         logger.info(f"Decremented source inventory: warehouse_id={warehouse_id}, product_id={product_id}, "
-                   f"batch_code={batch_code}, quantity={quantity}, remaining={source_inventory.quantity_available}")
+                   f"batch_code={batch_code}, inventory_id={source_inventory.inventory_id}, quantity={quantity}, remaining={source_inventory.quantity_available}")
         
         return source_inventory
         
@@ -115,7 +145,7 @@ def increment_destination(warehouse_id, product_id, batch_code, quantity, mfg_da
         logger.error(f"Database error in increment_destination: {str(e)}")
         raise InventoryMovementError("Database error during destination update", error_code="DATABASE_ERROR")
 
-def create_journal_entries(order_no, order_type, movement_type, description, items):
+def create_journal_entries(order_no, order_type, movement_type, description, items, primary_order_id=None):
     """
     Create journal entries for inventory movements
     Creates one journal entry per product movement
@@ -123,37 +153,49 @@ def create_journal_entries(order_no, order_type, movement_type, description, ite
     journal_entries = []
     
     try:
-        # Extract numeric part from order number for database storage
-        # Convert "P-012" to 12, "S-045" to 45, etc.
-        order_no_numeric = None
-        if order_no:
-            match = re.search(r'(\d+)', order_no)
-            if match:
-                order_no_numeric = int(match.group(1))
+        # Get origin warehouse from primary order if this is a Primary Order
+        origin_wh_id = None
+        if primary_order_id and order_type == 'Primary Order':
+            primary_order = db.session.query(PrimaryOrder).filter(
+                PrimaryOrder.primary_order_id == primary_order_id
+            ).first()
+            if primary_order:
+                origin_wh_id = primary_order.origin_wh_id
         
         # Get the maximum journal_no and increment for new entries
         max_journal_no = db.session.query(db.func.max(InventoryJournal.journal_no)).scalar() or 0
         current_journal_no = max_journal_no + 1
         
         for item in items:
-            source_wh_id = item.get('source_warehouse_id')
+            source_wh_id = item.get('source_warehouse_id') or origin_wh_id
             dest_wh_id = item.get('destination_warehouse_id')
             product_id = item['product_id']
             quantity = item['quantity']
             batch_code = item.get('batch_code', '')
             
+            # Create product-level description
+            product_description = f"{movement_type}: Product {product_id} ({quantity} units)"
+            if batch_code:
+                product_description += f" [Batch: {batch_code}]"
+            
             # Create journal entry for each product movement
-            # This creates a record for tracking the movement
             journal_entry = InventoryJournal(
                 journal_no=current_journal_no,
-                order_no=order_no_numeric,
+                order_no=primary_order_id,  # Use primary_order_id directly
+                order_type=order_type,  # Set the order type
+                movement_type=movement_type,
+                description=product_description,  # Product-level description
                 date_time=datetime.utcnow(),
-                origin_wh_id=source_wh_id,
+                origin_wh_id=source_wh_id,  # From primary order or item
                 destination_wh_id=dest_wh_id,
                 product_id=product_id,
+                qty=quantity,  # Always positive
+                inward_quantity=quantity if movement_type in ['Primary Inwarding', 'Delivery'] else 0,
+                outward_quantity=quantity if movement_type in ['Loadout'] else 0,
                 batch_code=batch_code,
-                updated_stock=Decimal(str(item.get('dest_updated_stock', item.get('source_updated_stock', 0))))
+                updated_stock=item.get('dest_updated_stock', 0)
             )
+            
             journal_entries.append(journal_entry)
             current_journal_no += 1  # Increment for next entry
         
@@ -167,6 +209,110 @@ def create_journal_entries(order_no, order_type, movement_type, description, ite
     except Exception as e:
         logger.error(f"Error creating journal entries: {str(e)}")
         raise InventoryMovementError("Error creating journal entries", error_code="JOURNAL_ERROR")
+
+def process_loadout(wh_order_id, loadout_details, secondary_order_refs=None):
+    """
+    Process warehouse loadout using inventory movement infrastructure
+    
+    Args:
+        wh_order_id: Warehouse order ID
+        loadout_details: List of loadout details with batch allocations
+        secondary_order_refs: List of secondary invoice numbers
+        
+    Returns:
+        Dictionary with processed items and journal entries
+    """
+    try:
+        processed_items = []
+        
+        # Build description with secondary invoices
+        order_no = f"WH-{wh_order_id}"
+        secondary_refs_str = ", ".join(secondary_order_refs) if secondary_order_refs else "N/A"
+        base_description = f"Loadout for warehouse order {wh_order_id}; Secondary invoices: {secondary_refs_str}"
+        
+        # Get origin and destination warehouse info from the warehouse order
+        wh_order = db.session.execute(
+            text("SELECT origin_wh_id, destination_wh_id FROM inventory.warehouseorders WHERE wh_order_id = :wh_order_id"),
+            {"wh_order_id": wh_order_id}
+        ).first()
+        
+        if not wh_order:
+            raise InventoryMovementError(f"Warehouse order {wh_order_id} not found", error_code="ORDER_NOT_FOUND")
+        
+        origin_wh_id = wh_order[0]
+        destination_wh_id = wh_order[1]  # This should be the vehicle warehouse
+        
+        for detail in loadout_details:
+            product_id = detail['product_id']
+            
+            for batch in detail.get('batch_allocations', []):
+                if batch['selected_qty'] <= 0:
+                    continue
+                    
+                inventory_id = batch['inventory_id']
+                quantity = batch['selected_qty']
+                batch_code = batch['batch_code']
+                mfg_date = batch.get('mfg_date')
+                exp_date = batch.get('exp_date')
+                
+                # Validate and decrement source (warehouse)
+                source_inventory = validate_and_decrement_source(
+                    warehouse_id=origin_wh_id,
+                    product_id=product_id, 
+                    batch_code=batch_code,
+                    quantity=quantity,
+                    inventory_id=inventory_id  # Use precise inventory_id
+                )
+                
+                # Increment destination (vehicle)
+                dest_inventory = increment_destination(
+                    warehouse_id=destination_wh_id,
+                    product_id=product_id,
+                    batch_code=batch_code, 
+                    quantity=quantity,
+                    mfg_date=mfg_date,
+                    exp_date=exp_date
+                )
+                
+                # Track processed item with before/after quantities
+                item_result = {
+                    'product_id': product_id,
+                    'quantity': quantity,
+                    'batch_code': batch_code,
+                    'inventory_id': inventory_id,
+                    'source_warehouse_id': origin_wh_id,
+                    'destination_warehouse_id': destination_wh_id,
+                    'source_updated_stock': source_inventory.quantity_available,
+                    'dest_updated_stock': dest_inventory.quantity_available,
+                    'before_quantity': source_inventory.before_quantity if hasattr(source_inventory, 'before_quantity') else None,
+                    'after_quantity': dest_inventory.after_quantity if hasattr(dest_inventory, 'after_quantity') else None
+                }
+                
+                processed_items.append(item_result)
+        
+        # Create journal entries for the loadout
+        journal_entries = create_journal_entries(
+            order_no=order_no,
+            order_type='Secondary Order', 
+            movement_type='Loadout',
+            description=base_description,
+            items=processed_items
+        )
+        
+        logger.info(f"Successfully processed loadout for warehouse order {wh_order_id} with {len(processed_items)} items")
+        
+        return {
+            'processed_items': processed_items,
+            'journal_entries_created': len(journal_entries),
+            'wh_order_id': wh_order_id,
+            'origin_wh_id': origin_wh_id,
+            'destination_wh_id': destination_wh_id,
+            'secondary_order_refs': secondary_order_refs
+        }
+        
+    except Exception as e:
+        logger.error(f"Error processing loadout: {str(e)}")
+        raise InventoryMovementError(f"Error processing loadout: {str(e)}", error_code="LOADOUT_ERROR")
 
 @inventory_bp.route('/movement', methods=['POST'])
 @jwt_required()
@@ -263,7 +409,7 @@ def process_inventory_movement():
             
             # Create journal entries
             journal_entries = create_journal_entries(
-                order_no, order_type, movement_type, description, processed_items
+                order_no, order_type, movement_type, description, processed_items, primary_order_id
             )
             
             # Update primary order status if this is a Primary Inwarding
