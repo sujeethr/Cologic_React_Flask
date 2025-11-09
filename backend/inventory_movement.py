@@ -381,7 +381,18 @@ def process_loadout(wh_order_id, loadout_details, secondary_order_refs=None):
             items=processed_items
         )
         
-        logger.info(f"Successfully processed loadout for warehouse order {wh_order_id} with {len(processed_items)} items")
+        # Update warehouse order status to complete
+        update_status_sql = text("""
+            UPDATE inventory.warehouseorders
+            SET wh_order_status = 'complete',
+                wh_order_actual_date = CURRENT_TIMESTAMP,
+                wh_current_date = CURRENT_TIMESTAMP
+            WHERE wh_order_id = :wh_order_id
+        """)
+        
+        db.session.execute(update_status_sql, {"wh_order_id": wh_order_id})
+        
+        logger.info(f"Successfully processed loadout for warehouse order {wh_order_id} with {len(processed_items)} items and updated status to complete")
         
         return {
             'processed_items': processed_items,
@@ -389,7 +400,8 @@ def process_loadout(wh_order_id, loadout_details, secondary_order_refs=None):
             'wh_order_id': wh_order_id,
             'origin_wh_id': origin_wh_id,
             'destination_wh_id': destination_wh_id,
-            'secondary_order_refs': secondary_order_refs
+            'secondary_order_refs': secondary_order_refs,
+            'wh_order_status': 'complete'
         }
         
     except Exception as e:
