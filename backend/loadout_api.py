@@ -31,13 +31,13 @@ class LoadoutService:
     @staticmethod
     def get_warehouses_by_city(city: str = None) -> List[Dict[str, Any]]:
         """
-        Get warehouses filtered by city
+        Get warehouses filtered by city, returning operational warehouse data
         
         Args:
             city: City name filter (optional)
             
         Returns:
-            List of warehouse dictionaries with id, name, city
+            List of warehouse dictionaries with operational warehouse info
         """
         try:
             conn = get_db_connection()
@@ -45,11 +45,17 @@ class LoadoutService:
             
             base_query = """
                 SELECT DISTINCT 
-                    w.warehouse_id,
-                    w.warehouse_name,
+                    w.warehouse_id as logical_warehouse_id,
+                    w.warehouse_name as logical_warehouse_name,
                     w.warehouse_parent_city,
-                    w.wh_type
+                    w.wh_type,
+                    w.mapped_warehouse_id,
+                    -- Get operational warehouse details
+                    COALESCE(ow.warehouse_id, w.warehouse_id) as operational_warehouse_id,
+                    COALESCE(ow.warehouse_name, w.warehouse_name) as operational_warehouse_name,
+                    COALESCE(ow.warehouse_parent_city, w.warehouse_parent_city) as operational_warehouse_city
                 FROM inventory.warehouses w
+                LEFT JOIN inventory.warehouses ow ON w.mapped_warehouse_id = ow.warehouse_id
                 WHERE w.wh_type = 'own'  -- Loadouts only happen from own warehouses
             """
             
@@ -66,10 +72,15 @@ class LoadoutService:
             warehouses = []
             for row in rows:
                 warehouses.append({
-                    'warehouse_id': row[0],
-                    'warehouse_name': row[1],
-                    'warehouse_parent_city': row[2],
-                    'wh_type': row[3]
+                    'warehouse_id': row[5],  # Return operational_warehouse_id
+                    'warehouse_name': row[6],  # Return operational_warehouse_name  
+                    'warehouse_parent_city': row[2],  # Keep logical city for business context
+                    'operational_warehouse_city': row[7],  # Actual warehouse city
+                    'wh_type': row[3],
+                    'logical_warehouse_id': row[0],  # Keep reference to logical warehouse
+                    'logical_warehouse_name': row[1],
+                    'is_mapped': row[4] != row[0],  # True if mapped to different warehouse
+                    'mapped_warehouse_id': row[4]
                 })
                 
             return warehouses
@@ -303,6 +314,7 @@ class LoadoutService:
                 raise ValueError(f"Warehouse order {wh_order_id} not found")
             
             # Get order details with product and brand info, plus available batches
+            # Use mapped warehouse for inventory lookup to handle cases like Pune->Mumbai mapping
             details_query = """
                 SELECT 
                     wod.wh_order_detail_id,
@@ -320,7 +332,7 @@ class LoadoutService:
                     b.brand_id,
                     b.brand_name,
                     
-                    -- Available inventory batches for this product in origin warehouse
+                    -- Available inventory batches for this product in MAPPED warehouse
                     inv.inventory_id,
                     inv.quantity_available,
                     inv.batch_code,
@@ -330,9 +342,11 @@ class LoadoutService:
                 FROM inventory.warehouseorderdetails wod
                 JOIN inventory.products p ON wod.product_id = p.product_id
                 JOIN inventory.brands b ON p.brand_id = b.brand_id
+                -- Get the operational (mapped) warehouse for inventory lookup
+                JOIN inventory.warehouses origin_wh ON origin_wh.warehouse_id = %s
                 LEFT JOIN inventory.inventories inv ON (
                     wod.product_id = inv.product_id 
-                    AND inv.warehouse_id = %s  -- Origin warehouse
+                    AND inv.warehouse_id = COALESCE(origin_wh.mapped_warehouse_id, origin_wh.warehouse_id)  -- Use mapped warehouse
                     AND inv.quantity_available > 0  -- Only available stock
                 )
                 WHERE wod.wh_order_id = %s

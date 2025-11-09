@@ -23,19 +23,62 @@ class InventoryMovementError(Exception):
         self.error_code = error_code
         super().__init__(self.message)
 
+def get_operational_warehouse_id(logical_warehouse_id):
+    """
+    Get the operational warehouse ID for inventory operations
+    Handles warehouse mapping (e.g., Pune -> Mumbai)
+    
+    Args:
+        logical_warehouse_id: The logical warehouse ID from business logic
+        
+    Returns:
+        The actual warehouse ID where inventory is stored
+    """
+    try:
+        result = db.session.execute(text("""
+            SELECT COALESCE(mapped_warehouse_id, warehouse_id) as operational_warehouse_id
+            FROM inventory.warehouses 
+            WHERE warehouse_id = :warehouse_id
+        """), {"warehouse_id": logical_warehouse_id})
+        
+        row = result.fetchone()
+        if row:
+            return row[0]
+        else:
+            logger.warning(f"Warehouse {logical_warehouse_id} not found, using as-is")
+            return logical_warehouse_id
+            
+    except Exception as e:
+        logger.error(f"Error resolving warehouse mapping for {logical_warehouse_id}: {e}")
+        return logical_warehouse_id  # Fallback to original ID
+
+def normalize_batch_code(batch_code):
+    """Normalize batch codes to handle None/'NO-BATCH'/empty equivalency"""
+    if batch_code is None or batch_code == '' or batch_code == 'NO-BATCH':
+        return None
+    return batch_code
+
 def validate_and_decrement_source(warehouse_id, product_id, batch_code, quantity, inventory_id=None):
     """
     Validate source inventory and decrement with row-level locking
     Returns updated inventory record or raises InventoryMovementError
     
     Args:
-        warehouse_id: Source warehouse ID
+        warehouse_id: Source warehouse ID (logical)
         product_id: Product ID
-        batch_code: Batch code
+        batch_code: Batch code (None, 'NO-BATCH', or actual batch)
         quantity: Quantity to decrement
         inventory_id: Optional specific inventory record ID for precise operations
     """
     try:
+        # Resolve to operational warehouse (handles mapping like Pune->Mumbai)
+        operational_warehouse_id = get_operational_warehouse_id(warehouse_id)
+        
+        logger.info(f"Validating source: logical_warehouse_id={warehouse_id}, operational_warehouse_id={operational_warehouse_id}, product_id={product_id}, batch_code={batch_code}, quantity={quantity}")
+        
+        # Normalize batch code for consistent comparison
+        normalized_batch = normalize_batch_code(batch_code)
+        
         # Use row-level locking to prevent concurrent access issues
         if inventory_id:
             # Precise inventory_id lookup (used by loadout for exact batch selection)
@@ -49,24 +92,40 @@ def validate_and_decrement_source(warehouse_id, product_id, batch_code, quantity
                     error_code="INVENTORY_NOT_FOUND"
                 )
             
-            # Verify it matches expected warehouse/product/batch (safety check)
-            if (source_inventory.warehouse_id != warehouse_id or 
+            # Verify it matches expected warehouse/product/batch (safety check) with normalized comparison
+            normalized_inv_batch = normalize_batch_code(source_inventory.batch_code)
+            if (source_inventory.warehouse_id != operational_warehouse_id or 
                 source_inventory.product_id != product_id or 
-                source_inventory.batch_code != batch_code):
+                normalized_inv_batch != normalized_batch):
                 raise InventoryMovementError(
-                    f"Inventory record mismatch: expected warehouse_id={warehouse_id}, product_id={product_id}, batch_code={batch_code}, "
-                    f"but inventory_id={inventory_id} has warehouse_id={source_inventory.warehouse_id}, product_id={source_inventory.product_id}, batch_code={source_inventory.batch_code}",
+                    f"Inventory record mismatch: expected operational_warehouse_id={operational_warehouse_id}, product_id={product_id}, batch_code={normalized_batch}, "
+                    f"but inventory_id={inventory_id} has warehouse_id={source_inventory.warehouse_id}, product_id={source_inventory.product_id}, batch_code={normalized_inv_batch}",
                     error_code="INVENTORY_MISMATCH"
                 )
         else:
-            # Standard lookup by warehouse/product/batch
-            source_inventory = db.session.query(Inventory).filter(
-                and_(
-                    Inventory.warehouse_id == warehouse_id,
-                    Inventory.product_id == product_id,
-                    Inventory.batch_code == batch_code
-                )
-            ).with_for_update().first()
+            # Standard lookup by warehouse/product/batch with normalized batch comparison
+            if normalized_batch is None:
+                # Handle null/NO-BATCH equivalency
+                source_inventory = db.session.query(Inventory).filter(
+                    and_(
+                        Inventory.warehouse_id == operational_warehouse_id,
+                        Inventory.product_id == product_id,
+                        or_(
+                            Inventory.batch_code.is_(None),
+                            Inventory.batch_code == 'NO-BATCH',
+                            Inventory.batch_code == ''
+                        )
+                    )
+                ).with_for_update().first()
+            else:
+                # Standard batch matching
+                source_inventory = db.session.query(Inventory).filter(
+                    and_(
+                        Inventory.warehouse_id == operational_warehouse_id,
+                        Inventory.product_id == product_id,
+                        Inventory.batch_code == normalized_batch
+                    )
+                ).with_for_update().first()
             
             if not source_inventory:
                 raise InventoryMovementError(
@@ -101,14 +160,37 @@ def increment_destination(warehouse_id, product_id, batch_code, quantity, mfg_da
     Returns updated/created inventory record with before/after quantities
     """
     try:
-        # Try to find existing inventory record
-        dest_inventory = db.session.query(Inventory).filter(
-            and_(
-                Inventory.warehouse_id == warehouse_id,
-                Inventory.product_id == product_id,
-                Inventory.batch_code == batch_code
-            )
-        ).with_for_update().first()
+        # Resolve to operational warehouse (handles mapping like Pune->Mumbai)
+        operational_warehouse_id = get_operational_warehouse_id(warehouse_id)
+        
+        logger.info(f"Incrementing destination: logical_warehouse_id={warehouse_id}, operational_warehouse_id={operational_warehouse_id}, product_id={product_id}, batch_code={batch_code}, quantity={quantity}")
+        
+        # Normalize batch code for consistent handling
+        normalized_batch = normalize_batch_code(batch_code)
+        
+        # Try to find existing inventory record with normalized batch comparison
+        if normalized_batch is None:
+            # Handle null/NO-BATCH equivalency
+            dest_inventory = db.session.query(Inventory).filter(
+                and_(
+                    Inventory.warehouse_id == operational_warehouse_id,
+                    Inventory.product_id == product_id,
+                    or_(
+                        Inventory.batch_code.is_(None),
+                        Inventory.batch_code == 'NO-BATCH',
+                        Inventory.batch_code == ''
+                    )
+                )
+            ).with_for_update().first()
+        else:
+            # Standard batch matching
+            dest_inventory = db.session.query(Inventory).filter(
+                and_(
+                    Inventory.warehouse_id == operational_warehouse_id,
+                    Inventory.product_id == product_id,
+                    Inventory.batch_code == normalized_batch
+                )
+            ).with_for_update().first()
         
         before_quantity = 0
         
@@ -120,11 +202,11 @@ def increment_destination(warehouse_id, product_id, batch_code, quantity, mfg_da
                        f"product_id={product_id}, batch_code={batch_code}, quantity={quantity}, "
                        f"before={before_quantity}, after={dest_inventory.quantity_available}")
         else:
-            # Create new inventory record
+            # Create new inventory record with normalized batch code
             dest_inventory = Inventory(
-                warehouse_id=warehouse_id,
+                warehouse_id=operational_warehouse_id,  # Use operational warehouse
                 product_id=product_id,
-                batch_code=batch_code,
+                batch_code=normalized_batch,  # Store normalized batch code
                 quantity_available=quantity,
                 quantity_booked_inward=0,
                 quantity_booked_outward=0,
@@ -132,8 +214,8 @@ def increment_destination(warehouse_id, product_id, batch_code, quantity, mfg_da
                 exp_date=exp_date
             )
             db.session.add(dest_inventory)
-            logger.info(f"Created new destination inventory: warehouse_id={warehouse_id}, "
-                       f"product_id={product_id}, batch_code={batch_code}, quantity={quantity}")
+            logger.info(f"Created new destination inventory: operational_warehouse_id={operational_warehouse_id}, "
+                       f"product_id={product_id}, batch_code={normalized_batch}, quantity={quantity}")
         
         # Add before/after tracking to the inventory object
         dest_inventory.before_quantity = before_quantity
