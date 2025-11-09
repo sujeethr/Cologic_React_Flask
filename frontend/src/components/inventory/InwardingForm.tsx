@@ -49,6 +49,8 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
+  const [showSuccessDialog, setShowSuccessDialog] = useState(false);
+  const [successMessage, setSuccessMessage] = useState<string>('');
 
   useEffect(() => {
     loadOrderDetails();
@@ -159,16 +161,15 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
         console.log('Primary Inwarding successful:', response.data);
         
         // Show detailed success message with quantity changes
-        let successMessage = response.message;
+        let message = response.message;
         if (response.data?.quantity_details && response.data.quantity_details.length > 0) {
-          successMessage += '\n\nQuantity Changes:\n' + response.data.quantity_details.join('\n');
+          message += '\n\nQuantity Changes:\n' + response.data.quantity_details.join('\n');
         }
         
-        // You could show this in a success dialog or notification
-        alert(successMessage);
-        
+        // Show success dialog instead of alert
+        setSuccessMessage(message);
         setShowConfirmDialog(false);
-        onSave();
+        setShowSuccessDialog(true);
       } else {
         throw new Error(response.message || 'Failed to process Primary Inwarding');
       }
@@ -416,6 +417,28 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
             startIcon={saving ? <CircularProgress size={20} /> : <Save />}
           >
             {saving ? 'Processing...' : 'Confirm Inwarding'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Success Dialog */}
+      <Dialog open={showSuccessDialog} onClose={() => setShowSuccessDialog(false)}>
+        <DialogTitle>Inventory Movement Completed</DialogTitle>
+        <DialogContent>
+          <Typography component="div" sx={{ whiteSpace: 'pre-line' }}>
+            {successMessage}
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setShowSuccessDialog(false)}>Close</Button>
+          <Button 
+            onClick={() => {
+              setShowSuccessDialog(false);
+              onSave();
+            }} 
+            variant="contained"
+          >
+            OK
           </Button>
         </DialogActions>
       </Dialog>
