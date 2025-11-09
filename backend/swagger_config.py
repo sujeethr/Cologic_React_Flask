@@ -438,6 +438,71 @@ def create_swagger_docs():
         'message': fields.String(description='Response message', example='Retrieved 5 primary orders')
     })
     
+    # INVENTORY MOVEMENT MODELS
+    
+    inventory_movement_item = api.model('InventoryMovementItem', {
+        'product_id': fields.Integer(required=True, description='Product ID', example=101),
+        'quantity': fields.Integer(required=True, description='Movement quantity', example=10),
+        'batch_code': fields.String(required=False, description='Batch code', example='B2025001'),
+        'source_warehouse_id': fields.Integer(required=False, description='Source warehouse ID (for outward movements)', example=1),
+        'destination_warehouse_id': fields.Integer(required=False, description='Destination warehouse ID (for inward movements)', example=2),
+        'mfg_date': fields.String(required=False, description='Manufacturing date (YYYY-MM-DD)', example='2025-01-15'),
+        'exp_date': fields.String(required=False, description='Expiry date (YYYY-MM-DD)', example='2025-12-15')
+    })
+    
+    inventory_movement_request = api.model('InventoryMovementRequest', {
+        'order_no': fields.String(required=True, description='Order number', example='P-012'),
+        'order_type': fields.String(required=True, description='Order type', example='Primary Order', 
+                                   enum=['Primary Order', 'Secondary Order', 'Transfer Order', 'Adjustment']),
+        'movement_type': fields.String(required=True, description='Movement type', example='Primary Inwarding',
+                                      enum=['Primary Inwarding', 'Loadout', 'Delivery', 'Internal Transfer', 'Stock Adjustment']),
+        'description': fields.String(required=False, description='Movement description', 
+                                    example='Primary inwarding for order P-012'),
+        'items': fields.List(fields.Nested(inventory_movement_item), required=True, 
+                           description='List of items to process')
+    })
+    
+    inventory_movement_result_item = api.model('InventoryMovementResultItem', {
+        'product_id': fields.Integer(description='Product ID', example=101),
+        'quantity': fields.Integer(description='Movement quantity', example=10),
+        'batch_code': fields.String(description='Batch code', example='B2025001'),
+        'source_warehouse_id': fields.Integer(description='Source warehouse ID', example=1),
+        'source_updated_stock': fields.Integer(description='Updated stock level at source', example=90),
+        'destination_warehouse_id': fields.Integer(description='Destination warehouse ID', example=2),
+        'dest_updated_stock': fields.Integer(description='Updated stock level at destination', example=110)
+    })
+    
+    inventory_movement_response = api.model('InventoryMovementResponse', {
+        'isSuccess': fields.Boolean(description='Request success status', example=True),
+        'data': fields.Raw(description='Movement result data', example={
+            'order_no': 'P-012',
+            'order_type': 'Primary Order',
+            'movement_type': 'Primary Inwarding',
+            'processed_items': [
+                {
+                    'product_id': 101,
+                    'quantity': 10,
+                    'batch_code': 'B2025001',
+                    'destination_warehouse_id': 1,
+                    'dest_updated_stock': 110
+                }
+            ],
+            'journal_entries_created': 1
+        }),
+        'message': fields.String(description='Response message', 
+                                example='Inventory movement processed successfully for P-012')
+    })
+    
+    inventory_movement_error_response = api.model('InventoryMovementErrorResponse', {
+        'isSuccess': fields.Boolean(description='Request success status', example=False),
+        'data': fields.Raw(description='Error data', example=None),
+        'message': fields.String(description='Error message', 
+                                example='Insufficient stock: available=5, requested=10'),
+        'error_code': fields.String(description='Error code for programmatic handling', 
+                                   example='INSUFFICIENT_STOCK',
+                                   enum=['INVENTORY_NOT_FOUND', 'INSUFFICIENT_STOCK', 'DATABASE_ERROR', 'JOURNAL_ERROR'])
+    })
+    
     # Add the endpoint documentation
     try:
         from swagger_endpoints import add_swagger_endpoints
@@ -512,6 +577,11 @@ def create_swagger_docs():
             'product_option': product_option,
             'success_response': success_response,
             'error_response': error_response,
-            'pagination_info': pagination_info
+            'pagination_info': pagination_info,
+            'inventory_movement_item': inventory_movement_item,
+            'inventory_movement_request': inventory_movement_request,
+            'inventory_movement_result_item': inventory_movement_result_item,
+            'inventory_movement_response': inventory_movement_response,
+            'inventory_movement_error_response': inventory_movement_error_response
         }
     }

@@ -216,6 +216,45 @@ class Inventory(db.Model):
             'exp_date': self.exp_date.strftime('%Y-%m-%d') if self.exp_date else None
         }
 
+class InventoryJournal(db.Model):
+    """Maps to existing inventory.inventoryjournal table in PostgreSQL"""
+    __tablename__ = 'inventoryjournal'
+    __table_args__ = {'schema': 'inventory'}
+    
+    # Primary key - manually managed bigint
+    journal_no = db.Column('journal_no', db.BigInteger, primary_key=True)
+    
+    # Order information - order_no is bigint in database, not string
+    order_no = db.Column('order_no', db.BigInteger)
+    
+    # Movement details - only date_time exists in schema
+    date_time = db.Column('date_time', db.DateTime, default=datetime.utcnow)
+    
+    # Warehouse information
+    origin_wh_id = db.Column('origin_wh_id', db.Integer)
+    destination_wh_id = db.Column('destination_wh_id', db.Integer)
+    
+    # Product information (from FK constraint)
+    product_id = db.Column('product_id', db.Integer)
+    
+    # Batch tracking
+    batch_code = db.Column('batch_code', db.Text)
+    
+    # Stock level after transaction
+    updated_stock = db.Column('updated_stock', db.Numeric)
+    
+    def to_dict(self):
+        return {
+            'journal_no': self.journal_no,
+            'order_no': self.order_no,
+            'date_time': self.date_time.strftime('%Y-%m-%d %H:%M:%S') if self.date_time else None,
+            'origin_wh_id': self.origin_wh_id,
+            'destination_wh_id': self.destination_wh_id,
+            'product_id': self.product_id,
+            'batch_code': self.batch_code,
+            'updated_stock': float(self.updated_stock) if self.updated_stock else 0.0
+        }
+
 class SecondaryOrder(db.Model):
     """Maps to existing inventory.secondaryorders table in PostgreSQL"""
     __tablename__ = 'secondaryorders'

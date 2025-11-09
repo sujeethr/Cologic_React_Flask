@@ -28,6 +28,7 @@ import {
 } from '@mui/icons-material';
 import { PrimaryOrder, PrimaryOrderDetail } from '../../types/orders';
 import { primaryOrdersApiService } from '../../services/primaryOrdersApi';
+import inventoryMovementApiService from '../../services/inventoryMovementApi';
 
 interface InwardingFormProps {
   order: PrimaryOrder;
@@ -124,15 +125,56 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
     setError(null);
     
     try {
-      // Here you would call the API to save the inwarding data
-      // For now, we'll just simulate the save
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      
-      setShowConfirmDialog(false);
-      onSave();
+      // Validate that we have a destination warehouse
+      if (!order.destination_wh_id) {
+        throw new Error('Destination warehouse is required for Primary Inwarding');
+      }
+
+      // Validate that we have order details with actual quantities
+      const validDetails = orderDetails.filter(detail => 
+        detail.actual_qty && detail.actual_qty > 0 && detail.product_id
+      );
+
+      if (validDetails.length === 0) {
+        throw new Error('Please enter actual quantities for at least one product');
+      }
+
+      // Prepare items for inventory movement API
+      const movementItems = validDetails.map(detail => ({
+        product_id: detail.product_id!,
+        quantity: detail.actual_qty!,
+        batch_code: detail.batch_code || '',
+        mfg_date: detail.mfg_date || detail.manufacturing_date,
+        exp_date: detail.exp_date || detail.expiry_date
+      }));
+
+      // Call the inventory movement API for Primary Inwarding
+      const response = await inventoryMovementApiService.processPrimaryInwarding(
+        order.order_number || `P-${order.primary_order_id}`,
+        order.destination_wh_id,
+        movementItems
+      );
+
+      if (response.isSuccess) {
+        console.log('Primary Inwarding successful:', response.data);
+        
+        // Show detailed success message with quantity changes
+        let successMessage = response.message;
+        if (response.data?.quantity_details && response.data.quantity_details.length > 0) {
+          successMessage += '\n\nQuantity Changes:\n' + response.data.quantity_details.join('\n');
+        }
+        
+        // You could show this in a success dialog or notification
+        alert(successMessage);
+        
+        setShowConfirmDialog(false);
+        onSave();
+      } else {
+        throw new Error(response.message || 'Failed to process Primary Inwarding');
+      }
     } catch (err) {
       console.error('Error saving inwarding data:', err);
-      setError('Error saving inwarding data');
+      setError(err instanceof Error ? err.message : 'Error saving inwarding data');
     } finally {
       setSaving(false);
     }

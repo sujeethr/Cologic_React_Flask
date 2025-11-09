@@ -31,6 +31,13 @@ def add_swagger_endpoints(api, namespaces, models):
     activate_contract_request = models['activate_contract_request']
     activate_contract_response = models['activate_contract_response']
     
+    # Inventory movement models
+    inventory_movement_item = models['inventory_movement_item']
+    inventory_movement_request = models['inventory_movement_request']
+    inventory_movement_result_item = models['inventory_movement_result_item']
+    inventory_movement_response = models['inventory_movement_response']
+    inventory_movement_error_response = models['inventory_movement_error_response']
+    
     # Loadout models
     city_option = models['city_option']
     warehouse_option = models['warehouse_option']
@@ -550,6 +557,111 @@ def add_swagger_endpoints(api, namespaces, models):
             """🏢 **Get All Brands**
             
             Returns unique brands from database.
+            """
+            pass
+    
+    @ns_inventory.route('/movement')
+    class InventoryMovement(Resource):
+        @ns_inventory.doc('inventory_movement')
+        @ns_inventory.doc(security='Bearer')
+        @ns_inventory.expect(inventory_movement_request)
+        @ns_inventory.marshal_with(inventory_movement_response, code=200)
+        @ns_inventory.response(400, 'Validation error or business rule violation', inventory_movement_error_response)
+        @ns_inventory.response(500, 'Internal server error', inventory_movement_error_response)
+        def post(self):
+            """📦 **Process Inventory Movement**
+            
+            Process inventory movements with dual-entry bookkeeping and transaction safety.
+            
+            **Supported Movement Types:**
+            - **Primary Inwarding**: Receiving goods from suppliers into warehouse
+            - **Loadout**: Moving goods from warehouse to vehicles for delivery
+            - **Delivery**: Final delivery to customers (outward from system)
+            - **Internal Transfer**: Moving goods between warehouses
+            - **Stock Adjustment**: Manual inventory corrections
+            
+            **Business Logic:**
+            - Validates source inventory availability before processing
+            - Uses row-level locking (SELECT FOR UPDATE) to prevent concurrent access issues
+            - Creates dual-entry journal records for internal transfers
+            - Single-entry journal records for external movements (in/out of system)
+            - Automatically creates/updates destination inventory records
+            - Maintains audit trail with movement descriptions and timestamps
+            
+            **Transaction Safety:**
+            - Entire operation wrapped in database transaction
+            - Automatic rollback on any error (insufficient stock, validation failures, etc.)
+            - Comprehensive error codes for programmatic handling
+            
+            **Example Scenarios:**
+            
+            **1. Primary Inwarding (P-012)**
+            ```json
+            {
+                "order_no": "P-012",
+                "order_type": "Primary Order",
+                "movement_type": "Primary Inwarding",
+                "description": "Receiving goods from supplier",
+                "items": [
+                    {
+                        "product_id": 101,
+                        "quantity": 10,
+                        "batch_code": "B2025001",
+                        "destination_warehouse_id": 1,
+                        "mfg_date": "2025-01-15",
+                        "exp_date": "2025-12-15"
+                    }
+                ]
+            }
+            ```
+            
+            **2. Internal Transfer (WH-001 to WH-002)**
+            ```json
+            {
+                "order_no": "T-001",
+                "order_type": "Transfer Order",
+                "movement_type": "Internal Transfer",
+                "description": "Stock rebalancing between warehouses",
+                "items": [
+                    {
+                        "product_id": 101,
+                        "quantity": 5,
+                        "batch_code": "B2025001",
+                        "source_warehouse_id": 1,
+                        "destination_warehouse_id": 2
+                    }
+                ]
+            }
+            ```
+            
+            **3. Loadout for Delivery (S-045)**
+            ```json
+            {
+                "order_no": "S-045",
+                "order_type": "Secondary Order",
+                "movement_type": "Loadout",
+                "description": "Loading goods for delivery route 12",
+                "items": [
+                    {
+                        "product_id": 101,
+                        "quantity": 3,
+                        "batch_code": "B2025001",
+                        "source_warehouse_id": 1
+                    }
+                ]
+            }
+            ```
+            
+            **Error Handling:**
+            - `INVENTORY_NOT_FOUND`: Source inventory record doesn't exist
+            - `INSUFFICIENT_STOCK`: Not enough available quantity (considers booked stock)
+            - `DATABASE_ERROR`: SQL/connection issues during processing
+            - `JOURNAL_ERROR`: Failed to create audit trail entries
+            
+            **Response includes:**
+            - Updated stock levels for all affected inventory records
+            - Count of journal entries created for audit trail
+            - Detailed breakdown of processed items with before/after quantities
             """
             pass
     
