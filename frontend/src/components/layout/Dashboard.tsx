@@ -48,6 +48,7 @@ import ContractsDashboard from '../contracts/ContractsDashboard';
 import WarehouseLoadoutPage from '../warehouse/WarehouseLoadoutPage';
 import SyncFromLive from '../admin/SyncFromLive';
 import InwardStock from '../inventory/InwardStock';
+import StoresManagement from '../stores/StoresManagement';
 
 const drawerWidth = 280;
 const collapsedDrawerWidth = 72;
@@ -132,6 +133,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         );
       case 'contracts':
         return <ContractsDashboard />;
+      case 'stores-management':
+        return <StoresManagement />;
       case 'sync-from-live':
         return <SyncFromLive />;
       default:
@@ -503,7 +506,16 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                 '&:hover': {
                   backgroundColor: 'rgba(255,255,255,0.15)',
                 },
+                '&.Mui-selected': {
+                  backgroundColor: 'rgba(255,255,255,0.25)',
+                  borderLeft: '3px solid white',
+                  '&:hover': {
+                    backgroundColor: 'rgba(255,255,255,0.3)',
+                  },
+                },
               }}
+              onClick={() => handleMenuItemClick('stores-management')}
+              selected={activeView === 'stores-management'}
             >
               <ListItemIcon sx={{ minWidth: 40 }}>
                 <AccountTree sx={{ fontSize: 20 }} />

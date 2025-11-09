@@ -63,3 +63,6 @@ coverage/
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
+
+# WTF SFA folder (reference material, not part of project)
+WTF_SFA_Code/

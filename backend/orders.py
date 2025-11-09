@@ -1445,3 +1445,278 @@ def unassign_orders_from_trip():
             'message': 'Failed to unassign orders from trip',
             'errors': {'general': [str(e)]}
         }), 500
+
+@orders_bp.route('/stores', methods=['GET'])
+@jwt_required()
+def get_all_stores():
+    """Get all stores with full details for management"""
+    try:
+        # Get query parameters for filtering
+        status = request.args.get('status', '', type=str)
+        brand_master = request.args.get('brand_master', '', type=str)
+        warehouse_master = request.args.get('warehouse_master', '', type=str)
+        salesman_name = request.args.get('salesman_name', '', type=str)
+        search = request.args.get('search', '', type=str)
+        
+        # Build query
+        query = db.session.query(Store)
+        
+        # Apply filters
+        if status:
+            query = query.filter(Store.status == status)
+        if brand_master:
+            query = query.filter(Store.brand_master.ilike(f'%{brand_master}%'))
+        if warehouse_master:
+            query = query.filter(Store.warehouse_master.ilike(f'%{warehouse_master}%'))
+        if salesman_name:
+            query = query.filter(Store.salesman_name.ilike(f'%{salesman_name}%'))
+        if search:
+            query = query.filter(
+                db.or_(
+                    Store.store_name.ilike(f'%{search}%'),
+                    Store.address.ilike(f'%{search}%'),
+                    Store.store_locality.ilike(f'%{search}%')
+                )
+            )
+        
+        stores = query.order_by(Store.store_name).all()
+        
+        # Convert to detailed format
+        stores_data = []
+        for store in stores:
+            store_dict = {
+                'store_id': store.store_id,
+                'store_name': store.store_name or '',
+                'store_locality': store.store_locality or '',
+                'address': store.address or '',
+                'city_id': store.city_id,
+                'brand_master': store.brand_master or '',
+                'locality_1': store.locality_1 or '',
+                'salesman_name': store.salesman_name or '',
+                'status': store.status or 'active',
+                'warehouse_master': store.warehouse_master or '',
+                'latitude': float(store.latitude) if store.latitude else None,
+                'longitude': float(store.longitude) if store.longitude else None
+            }
+            stores_data.append(store_dict)
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': stores_data,
+            'message': 'Stores retrieved successfully'
+        })
+        
+    except Exception as e:
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error retrieving stores: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/stores', methods=['POST'])
+@jwt_required()
+def create_store():
+    """Create a new store"""
+    try:
+        data = request.get_json()
+        
+        if not data or not data.get('store_name') or not data.get('address'):
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Store name and address are required',
+                'errors': {'validation': ['Store name and address are required']}
+            }), 400
+        
+        # Create new store
+        new_store = Store(
+            store_name=data.get('store_name'),
+            store_locality=data.get('store_locality', ''),
+            address=data.get('address'),
+            city_id=data.get('city_id', 0),
+            brand_master=data.get('brand_master', ''),
+            locality_1=data.get('locality_1', ''),
+            salesman_name=data.get('salesman_name', ''),
+            status=data.get('status', 'active'),
+            warehouse_master=data.get('warehouse_master', ''),
+            latitude=data.get('latitude'),
+            longitude=data.get('longitude')
+        )
+        
+        db.session.add(new_store)
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Store created successfully',
+            'data': {'store_id': new_store.store_id}
+        }), 201
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error creating store: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/stores/<int:store_id>', methods=['PUT'])
+@jwt_required()
+def update_store(store_id):
+    """Update an existing store"""
+    try:
+        data = request.get_json()
+        
+        if not data:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'No data provided',
+                'errors': {'validation': ['No data provided']}
+            }), 400
+        
+        # Find store
+        store = Store.query.filter_by(store_id=store_id).first()
+        if not store:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Store not found',
+                'errors': {'general': ['Store not found']}
+            }), 404
+        
+        # Update store fields
+        if 'store_name' in data:
+            store.store_name = data['store_name']
+        if 'store_locality' in data:
+            store.store_locality = data['store_locality']
+        if 'address' in data:
+            store.address = data['address']
+        if 'city_id' in data:
+            store.city_id = data['city_id']
+        if 'brand_master' in data:
+            store.brand_master = data['brand_master']
+        if 'locality_1' in data:
+            store.locality_1 = data['locality_1']
+        if 'salesman_name' in data:
+            store.salesman_name = data['salesman_name']
+        if 'status' in data:
+            store.status = data['status']
+        if 'warehouse_master' in data:
+            store.warehouse_master = data['warehouse_master']
+        if 'latitude' in data:
+            store.latitude = data['latitude']
+        if 'longitude' in data:
+            store.longitude = data['longitude']
+        
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Store updated successfully'
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error updating store: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/stores/<int:store_id>', methods=['DELETE'])
+@jwt_required()
+def delete_store(store_id):
+    """Delete a store"""
+    try:
+        # Find store
+        store = Store.query.filter_by(store_id=store_id).first()
+        if not store:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Store not found',
+                'errors': {'general': ['Store not found']}
+            }), 404
+        
+        db.session.delete(store)
+        db.session.commit()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Store deleted successfully'
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error deleting store: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/geocode', methods=['POST'])
+@jwt_required()
+def geocode_address():
+    """Geocode an address using Google Maps API"""
+    try:
+        import requests
+        import os
+        
+        data = request.get_json()
+        address = data.get('address') if data else None
+        
+        if not address:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Address is required',
+                'errors': {'validation': ['Address is required']}
+            }), 400
+        
+        # Get Google Maps API key from environment
+        api_key = os.getenv('GOOGLE_MAPS_API_KEY')
+        if not api_key:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Google Maps API key not configured',
+                'errors': {'general': ['Google Maps API key not configured']}
+            }), 500
+        
+        # Call Google Maps Geocoding API
+        url = "https://maps.googleapis.com/maps/api/geocode/json"
+        params = {
+            'address': address,
+            'key': api_key
+        }
+        
+        response = requests.get(url, params=params)
+        response.raise_for_status()
+        
+        data = response.json()
+        
+        if data['status'] == 'OK' and data['results']:
+            result = data['results'][0]
+            location = result['geometry']['location']
+            
+            geocode_result = {
+                'lat': location['lat'],
+                'lng': location['lng'],
+                'formatted_address': result['formatted_address'],
+                'place_id': result['place_id'],
+                'types': result['types']
+            }
+            
+            return jsonify({
+                'isSuccess': True,
+                'data': geocode_result,
+                'message': 'Address geocoded successfully'
+            })
+        else:
+            return jsonify({
+                'isSuccess': False,
+                'message': f'Geocoding failed: {data.get("status", "Unknown error")}',
+                'errors': {'geocoding': [f'Geocoding failed: {data.get("status", "Unknown error")}']}
+            }), 400
+            
+    except Exception as e:
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error geocoding address: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500

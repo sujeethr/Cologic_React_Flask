@@ -1,0 +1,765 @@
+import React, { useState, useEffect, useRef } from 'react';
+import {
+  Box,
+  Card,
+  Typography,
+  Button,
+  TextField,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Paper,
+  IconButton,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  FormControl,
+  InputLabel,
+  Select,
+  MenuItem,
+  Chip,
+  Tabs,
+  Tab,
+  Autocomplete,
+  Alert,
+  Snackbar,
+  CircularProgress,
+  Tooltip,
+  useTheme,
+} from '@mui/material';
+import {
+  Add as AddIcon,
+  Edit as EditIcon,
+  Delete as DeleteIcon,
+  Map as MapIcon,
+  List as ListIcon,
+  LocationOn as LocationIcon,
+  Search as SearchIcon,
+  Refresh as RefreshIcon,
+  MyLocation as MyLocationIcon,
+  Save as SaveIcon,
+  Cancel as CancelIcon,
+} from '@mui/icons-material';
+import { Store, StoreFormData, GeocodingResult, MapPosition, StoreFilters, DropdownItem } from '../../types/stores';
+import { ordersApiService } from '../../services/ordersApi';
+
+const StoresManagement: React.FC = () => {
+  const theme = useTheme();
+  const mapRef = useRef<HTMLDivElement>(null);
+  const googleMapRef = useRef<google.maps.Map | null>(null);
+  const markersRef = useRef<google.maps.Marker[]>([]);
+  
+  // State management
+  const [stores, setStores] = useState<Store[]>([]);
+  const [filteredStores, setFilteredStores] = useState<Store[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
+  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false);
+  const [editingStore, setEditingStore] = useState<Store | null>(null);
+  const [formData, setFormData] = useState<StoreFormData>({
+    store_name: '',
+    store_locality: '',
+    address: '',
+    city_id: 0,
+    brand_master: '',
+    locality_1: '',
+    salesman_name: '',
+    status: 'active',
+    warehouse_master: '',
+  });
+  const [filters, setFilters] = useState<StoreFilters>({});
+  const [searchQuery, setSearchQuery] = useState('');
+  const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' as 'success' | 'error' });
+  const [geocoding, setGeocoding] = useState(false);
+  const [mapCenter, setMapCenter] = useState<MapPosition>({ lat: 28.6139, lng: 77.2090 }); // Default to Delhi
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [storeToDelete, setStoreToDelete] = useState<Store | null>(null);
+  
+  // Dropdown data
+  const [brands, setBrands] = useState<DropdownItem[]>([]);
+  const [cities, setCities] = useState<DropdownItem[]>([]);
+  const [loadingDropdowns, setLoadingDropdowns] = useState(false);
+
+  // Load stores data
+  useEffect(() => {
+    loadStores();
+  }, []);
+
+  // Load dropdown data
+  useEffect(() => {
+    loadDropdownData();
+  }, []);
+
+  // Filter stores based on search and filters
+  useEffect(() => {
+    let filtered = stores;
+
+    // Apply search query
+    if (searchQuery) {
+      filtered = filtered.filter(store =>
+        store.store_name.toLowerCase().includes(searchQuery.toLowerCase())
+      );
+    }
+
+    // Apply brand filter
+    if (filters.brandId) {
+      // Brand filtering logic will be implemented when you provide the logic
+      // For now, just keep all stores
+    }
+
+    // Apply city filter
+    if (filters.cityId) {
+      filtered = filtered.filter(store => store.city_id === filters.cityId);
+    }
+
+    setFilteredStores(filtered);
+  }, [stores, searchQuery, filters]);
+
+  // Initialize Google Maps
+  useEffect(() => {
+    if (viewMode === 'map' && mapRef.current && !googleMapRef.current) {
+      initializeMap();
+    }
+  }, [viewMode]);
+
+  // Update map markers when filtered stores change
+  useEffect(() => {
+    if (googleMapRef.current && viewMode === 'map') {
+      updateMapMarkers();
+    }
+  }, [filteredStores, viewMode]);
+
+  const loadStores = async () => {
+    try {
+      setLoading(true);
+      
+      // Use the ordersApiService to call the dropdown stores endpoint
+      const response = await ordersApiService.getDropdownStores(
+        filters.brandId?.toString(),
+        filters.cityId?.toString()
+      );
+      
+      if (response.isSuccess) {
+        // Convert dropdown format to store format for display
+        const storesData = response.data?.map((item: any) => ({
+          store_id: parseInt(item.Key),
+          store_name: item.Value,
+          store_locality: '',
+          address: '',
+          city_id: 0,
+          brand_master: '',
+          locality_1: '',
+          salesman_name: '',
+          status: 'active',
+          warehouse_master: '',
+          latitude: null,
+          longitude: null
+        })) || [];
+        
+        setStores(storesData);
+      } else {
+        showSnackbar(response.message || 'Failed to load stores', 'error');
+      }
+    } catch (error) {
+      console.error('Error loading stores:', error);
+      showSnackbar('Error loading stores', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const loadDropdownData = async () => {
+    try {
+      setLoadingDropdowns(true);
+      
+      // Load brands and cities using ordersApiService
+      const [brandsResponse, citiesResponse] = await Promise.all([
+        ordersApiService.getDropdownBrands(),
+        ordersApiService.getDropdownCities()
+      ]);
+
+      if (brandsResponse.isSuccess) {
+        setBrands(brandsResponse.data || []);
+      }
+
+      if (citiesResponse.isSuccess) {
+        setCities(citiesResponse.data || []);
+      }
+    } catch (error) {
+      console.error('Error loading dropdown data:', error);
+    } finally {
+      setLoadingDropdowns(false);
+    }
+  };
+
+  const initializeMap = () => {
+    if (!mapRef.current) return;
+
+    googleMapRef.current = new google.maps.Map(mapRef.current, {
+      center: mapCenter,
+      zoom: 10,
+      mapTypeId: google.maps.MapTypeId.ROADMAP,
+    });
+  };
+
+  const updateMapMarkers = () => {
+    if (!googleMapRef.current) return;
+
+    // Clear existing markers
+    markersRef.current.forEach(marker => marker.setMap(null));
+    markersRef.current = [];
+
+    // Add markers for stores with coordinates
+    filteredStores.forEach(store => {
+      if (store.latitude && store.longitude) {
+        const marker = new google.maps.Marker({
+          position: { lat: store.latitude, lng: store.longitude },
+          map: googleMapRef.current,
+          title: store.store_name,
+          icon: {
+            url: store.status === 'active' ? 
+              'https://maps.google.com/mapfiles/ms/icons/green-dot.png' : 
+              'https://maps.google.com/mapfiles/ms/icons/red-dot.png',
+          },
+        });
+
+        const infoWindow = new google.maps.InfoWindow({
+          content: `
+            <div style="padding: 8px;">
+              <h4 style="margin: 0 0 8px 0;">${store.store_name}</h4>
+              <p style="margin: 4px 0;"><strong>Address:</strong> ${store.address}</p>
+              <p style="margin: 4px 0;"><strong>Locality:</strong> ${store.store_locality}</p>
+              <p style="margin: 4px 0;"><strong>Brand:</strong> ${store.brand_master}</p>
+              <p style="margin: 4px 0;"><strong>Salesman:</strong> ${store.salesman_name}</p>
+              <p style="margin: 4px 0;"><strong>Status:</strong> 
+                <span style="color: ${store.status === 'active' ? 'green' : 'red'};">${store.status}</span>
+              </p>
+            </div>
+          `,
+        });
+
+        marker.addListener('click', () => {
+          infoWindow.open(googleMapRef.current, marker);
+        });
+
+        markersRef.current.push(marker);
+      }
+    });
+
+    // Adjust map bounds to fit all markers
+    if (markersRef.current.length > 0) {
+      const bounds = new google.maps.LatLngBounds();
+      markersRef.current.forEach(marker => {
+        bounds.extend(marker.getPosition()!);
+      });
+      googleMapRef.current.fitBounds(bounds);
+    }
+  };
+
+  const geocodeAddress = async (address: string): Promise<GeocodingResult | null> => {
+    try {
+      setGeocoding(true);
+      const response = await fetch('/api/v1/orders/geocode', {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('accessToken')}`,
+        },
+        body: JSON.stringify({ address }),
+      });
+
+      if (response.ok) {
+        const result = await response.json();
+        if (result.isSuccess) {
+          return result.data;
+        } else {
+          showSnackbar(result.message || 'Failed to geocode address', 'error');
+          return null;
+        }
+      } else {
+        throw new Error('Geocoding failed');
+      }
+    } catch (error) {
+      console.error('Geocoding error:', error);
+      showSnackbar('Failed to geocode address', 'error');
+      return null;
+    } finally {
+      setGeocoding(false);
+    }
+  };
+
+  const handleAddStore = () => {
+    setEditingStore(null);
+    setFormData({
+      store_name: '',
+      store_locality: '',
+      address: '',
+      city_id: 0,
+      brand_master: '',
+      locality_1: '',
+      salesman_name: '',
+      status: 'active',
+      warehouse_master: '',
+    });
+    setIsAddDialogOpen(true);
+  };
+
+  const handleEditStore = (store: Store) => {
+    setEditingStore(store);
+    setFormData({
+      store_name: store.store_name,
+      store_locality: store.store_locality,
+      address: store.address,
+      city_id: store.city_id,
+      brand_master: store.brand_master,
+      locality_1: store.locality_1,
+      salesman_name: store.salesman_name,
+      status: store.status as 'active' | 'inactive',
+      warehouse_master: store.warehouse_master,
+      latitude: store.latitude,
+      longitude: store.longitude,
+    });
+    setIsAddDialogOpen(true);
+  };
+
+  const handleSaveStore = async () => {
+    try {
+      // Geocode address if coordinates are missing
+      if (!formData.latitude || !formData.longitude) {
+        const fullAddress = `${formData.address}, ${formData.store_locality}`;
+        const geocodeResult = await geocodeAddress(fullAddress);
+        
+        if (geocodeResult) {
+          formData.latitude = geocodeResult.lat;
+          formData.longitude = geocodeResult.lng;
+        }
+      }
+
+      const url = editingStore ? `/api/v1/orders/stores/${editingStore.store_id}` : '/api/v1/orders/stores';
+      const method = editingStore ? 'PUT' : 'POST';
+
+      const response = await fetch(url, {
+        method,
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('accessToken')}`,
+        },
+        body: JSON.stringify(formData),
+      });
+
+      if (response.ok) {
+        const result = await response.json();
+        if (result.isSuccess) {
+          showSnackbar(
+            result.message || (editingStore ? 'Store updated successfully' : 'Store created successfully'),
+            'success'
+          );
+          setIsAddDialogOpen(false);
+          loadStores();
+        } else {
+          showSnackbar(result.message || 'Failed to save store', 'error');
+        }
+      } else {
+        throw new Error('Failed to save store');
+      }
+    } catch (error) {
+      console.error('Error saving store:', error);
+      showSnackbar('Failed to save store', 'error');
+    }
+  };
+
+  const handleDeleteStore = async (storeId: number) => {
+    try {
+      const response = await fetch(`/api/v1/orders/stores/${storeId}`, {
+        method: 'DELETE',
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('accessToken')}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (response.ok) {
+        const result = await response.json();
+        if (result.isSuccess) {
+          showSnackbar(result.message || 'Store deleted successfully', 'success');
+          loadStores();
+          setDeleteConfirmOpen(false);
+          setStoreToDelete(null);
+        } else {
+          showSnackbar(result.message || 'Failed to delete store', 'error');
+        }
+      } else {
+        throw new Error('Failed to delete store');
+      }
+    } catch (error) {
+      console.error('Error deleting store:', error);
+      showSnackbar('Failed to delete store', 'error');
+    }
+  };
+
+  const openDeleteConfirm = (store: Store) => {
+    setStoreToDelete(store);
+    setDeleteConfirmOpen(true);
+  };
+
+  const showSnackbar = (message: string, severity: 'success' | 'error') => {
+    setSnackbar({ open: true, message, severity });
+  };
+
+  const handleCloseSnackbar = () => {
+    setSnackbar({ ...snackbar, open: false });
+  };
+
+  return (
+    <Box sx={{ p: 3 }}>
+      <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
+        <Typography variant="h4" component="h1" sx={{ fontWeight: 600 }}>
+          Stores Management
+        </Typography>
+        <Box sx={{ display: 'flex', gap: 2 }}>
+          <Button
+            variant="outlined"
+            startIcon={<RefreshIcon />}
+            onClick={loadStores}
+            disabled={loading}
+          >
+            Refresh
+          </Button>
+          {/* Temporarily disabled until we have full CRUD endpoints */}
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={handleAddStore}
+            disabled={true}
+          >
+            Add Store (Coming Soon)
+          </Button>
+        </Box>
+      </Box>
+
+      {/* View Mode Tabs */}
+      <Box sx={{ mb: 3 }}>
+        <Tabs value={viewMode} onChange={(_, newValue) => setViewMode(newValue)}>
+          <Tab icon={<ListIcon />} label="List View" value="list" />
+          <Tab icon={<MapIcon />} label="Map View" value="map" />
+        </Tabs>
+      </Box>
+
+      {/* Search and Filters */}
+      <Card sx={{ p: 2, mb: 3 }}>
+        <Box sx={{ display: 'flex', flexDirection: { xs: 'column', md: 'row' }, gap: 2, alignItems: 'center' }}>
+          <TextField
+            size="small"
+            placeholder="Search stores..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            InputProps={{
+              startAdornment: <SearchIcon sx={{ mr: 1, color: 'text.secondary' }} />,
+            }}
+            sx={{ minWidth: 200 }}
+          />
+          
+          <FormControl size="small" sx={{ minWidth: 150 }}>
+            <InputLabel>City</InputLabel>
+            <Select
+              value={filters.cityId?.toString() || ''}
+              onChange={(e) => setFilters({ ...filters, cityId: e.target.value ? parseInt(e.target.value) : undefined })}
+              label="City"
+              disabled={loadingDropdowns}
+            >
+              <MenuItem value="">All Cities</MenuItem>
+              {cities.map((city) => (
+                <MenuItem key={city.Key} value={city.Key}>
+                  {city.Value}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          
+          <FormControl size="small" sx={{ minWidth: 150 }}>
+            <InputLabel>Brand</InputLabel>
+            <Select
+              value={filters.brandId?.toString() || ''}
+              onChange={(e) => setFilters({ ...filters, brandId: e.target.value ? parseInt(e.target.value) : undefined })}
+              label="Brand"
+              disabled={loadingDropdowns}
+            >
+              <MenuItem value="">All Brands</MenuItem>
+              {brands.map((brand) => (
+                <MenuItem key={brand.Key} value={brand.Key}>
+                  {brand.Value}
+                </MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+          
+          <Button
+            variant="outlined"
+            size="small"
+            onClick={() => {
+              setFilters({});
+              setSearchQuery('');
+            }}
+          >
+            Clear
+          </Button>
+        </Box>
+      </Card>
+
+      {/* Content */}
+      {loading ? (
+        <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}>
+          <CircularProgress />
+        </Box>
+      ) : viewMode === 'list' ? (
+        <Card>
+          <TableContainer>
+            <Table>
+              <TableHead>
+                <TableRow>
+                  <TableCell>Store Name</TableCell>
+                  <TableCell>Address</TableCell>
+                  <TableCell>Locality</TableCell>
+                  <TableCell>Brand</TableCell>
+                  <TableCell>Salesman</TableCell>
+                  <TableCell>Status</TableCell>
+                  <TableCell>Coordinates</TableCell>
+                  <TableCell>Actions</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {filteredStores.map((store) => (
+                  <TableRow key={store.store_id}>
+                    <TableCell>{store.store_name}</TableCell>
+                    <TableCell>{store.address}</TableCell>
+                    <TableCell>{store.store_locality}</TableCell>
+                    <TableCell>{store.brand_master}</TableCell>
+                    <TableCell>{store.salesman_name}</TableCell>
+                    <TableCell>
+                      <Chip
+                        label={store.status}
+                        color={store.status === 'active' ? 'success' : 'error'}
+                        size="small"
+                      />
+                    </TableCell>
+                    <TableCell>
+                      {store.latitude && store.longitude ? (
+                        <Tooltip title={`${store.latitude}, ${store.longitude}`}>
+                          <LocationIcon color="success" />
+                        </Tooltip>
+                      ) : (
+                        <Tooltip title="No coordinates">
+                          <LocationIcon color="disabled" />
+                        </Tooltip>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <IconButton
+                        size="small"
+                        onClick={() => handleEditStore(store)}
+                        disabled={true}
+                      >
+                        <EditIcon />
+                      </IconButton>
+                      <IconButton
+                        size="small"
+                        onClick={() => openDeleteConfirm(store)}
+                        color="error"
+                        disabled={true}
+                      >
+                        <DeleteIcon />
+                      </IconButton>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Card>
+      ) : (
+        <Card sx={{ height: '600px', position: 'relative' }}>
+          <div ref={mapRef} style={{ width: '100%', height: '100%' }} />
+          {filteredStores.filter(store => !store.latitude || !store.longitude).length > 0 && (
+            <Alert
+              severity="warning"
+              sx={{ position: 'absolute', top: 10, left: 10, right: 10, zIndex: 1000 }}
+            >
+              {filteredStores.filter(store => !store.latitude || !store.longitude).length} stores 
+              are missing coordinates and won't be shown on the map.
+            </Alert>
+          )}
+        </Card>
+      )}
+
+      {/* Add/Edit Store Dialog */}
+      <Dialog
+        open={isAddDialogOpen}
+        onClose={() => setIsAddDialogOpen(false)}
+        maxWidth="md"
+        fullWidth
+      >
+        <DialogTitle>
+          {editingStore ? 'Edit Store' : 'Add New Store'}
+        </DialogTitle>
+        <DialogContent>
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, mt: 1 }}>
+            <Box sx={{ display: 'flex', gap: 2 }}>
+              <TextField
+                fullWidth
+                label="Store Name"
+                value={formData.store_name}
+                onChange={(e) => setFormData({ ...formData, store_name: e.target.value })}
+                required
+              />
+              <TextField
+                fullWidth
+                label="Store Locality"
+                value={formData.store_locality}
+                onChange={(e) => setFormData({ ...formData, store_locality: e.target.value })}
+                required
+              />
+            </Box>
+            <TextField
+              fullWidth
+              label="Address"
+              value={formData.address}
+              onChange={(e) => setFormData({ ...formData, address: e.target.value })}
+              multiline
+              rows={2}
+              required
+            />
+            <Box sx={{ display: 'flex', gap: 2 }}>
+              <TextField
+                fullWidth
+                label="Brand Master"
+                value={formData.brand_master}
+                onChange={(e) => setFormData({ ...formData, brand_master: e.target.value })}
+              />
+              <TextField
+                fullWidth
+                label="Warehouse Master"
+                value={formData.warehouse_master}
+                onChange={(e) => setFormData({ ...formData, warehouse_master: e.target.value })}
+              />
+            </Box>
+            <Box sx={{ display: 'flex', gap: 2 }}>
+              <TextField
+                fullWidth
+                label="Salesman Name"
+                value={formData.salesman_name}
+                onChange={(e) => setFormData({ ...formData, salesman_name: e.target.value })}
+              />
+              <FormControl fullWidth>
+                <InputLabel>Status</InputLabel>
+                <Select
+                  value={formData.status}
+                  onChange={(e) => setFormData({ ...formData, status: e.target.value as 'active' | 'inactive' })}
+                  label="Status"
+                >
+                  <MenuItem value="active">Active</MenuItem>
+                  <MenuItem value="inactive">Inactive</MenuItem>
+                </Select>
+              </FormControl>
+            </Box>
+            <Box sx={{ display: 'flex', gap: 2 }}>
+              <TextField
+                fullWidth
+                label="Latitude"
+                type="number"
+                value={formData.latitude || ''}
+                onChange={(e) => setFormData({ ...formData, latitude: e.target.value ? parseFloat(e.target.value) : undefined })}
+                InputProps={{
+                  endAdornment: geocoding && <CircularProgress size={20} />,
+                }}
+              />
+              <TextField
+                fullWidth
+                label="Longitude"
+                type="number"
+                value={formData.longitude || ''}
+                onChange={(e) => setFormData({ ...formData, longitude: e.target.value ? parseFloat(e.target.value) : undefined })}
+              />
+            </Box>
+            <Button
+              variant="outlined"
+              startIcon={<MyLocationIcon />}
+              onClick={async () => {
+                if (formData.address && formData.store_locality) {
+                  const fullAddress = `${formData.address}, ${formData.store_locality}`;
+                  const result = await geocodeAddress(fullAddress);
+                  if (result) {
+                    setFormData({
+                      ...formData,
+                      latitude: result.lat,
+                      longitude: result.lng,
+                    });
+                  }
+                } else {
+                  showSnackbar('Please enter address and locality first', 'error');
+                }
+              }}
+              disabled={geocoding || !formData.address || !formData.store_locality}
+            >
+              {geocoding ? 'Geocoding...' : 'Get Coordinates'}
+            </Button>
+          </Box>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setIsAddDialogOpen(false)} startIcon={<CancelIcon />}>
+            Cancel
+          </Button>
+          <Button
+            onClick={handleSaveStore}
+            variant="contained"
+            startIcon={<SaveIcon />}
+            disabled={!formData.store_name || !formData.address}
+          >
+            {editingStore ? 'Update' : 'Create'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Delete Confirmation Dialog */}
+      <Dialog
+        open={deleteConfirmOpen}
+        onClose={() => setDeleteConfirmOpen(false)}
+      >
+        <DialogTitle>Confirm Delete</DialogTitle>
+        <DialogContent>
+          <Typography>
+            Are you sure you want to delete the store "{storeToDelete?.store_name}"? This action cannot be undone.
+          </Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setDeleteConfirmOpen(false)}>
+            Cancel
+          </Button>
+          <Button
+            onClick={() => storeToDelete && handleDeleteStore(storeToDelete.store_id)}
+            color="error"
+            variant="contained"
+          >
+            Delete
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Snackbar */}
+      <Snackbar
+        open={snackbar.open}
+        autoHideDuration={6000}
+        onClose={handleCloseSnackbar}
+      >
+        <Alert onClose={handleCloseSnackbar} severity={snackbar.severity}>
+          {snackbar.message}
+        </Alert>
+      </Snackbar>
+    </Box>
+  );
+};
+
+export default StoresManagement;
