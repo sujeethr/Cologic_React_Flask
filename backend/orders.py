@@ -636,15 +636,24 @@ def get_dropdown_stores():
         # Get filter parameters
         brand_id = request.args.get('brandId', type=int)
         city_id = request.args.get('cityId', type=int)
+        detailed = request.args.get('detailed', 'false').lower() == 'true'
         
-        # Build query - stores table doesn't have brand_id, it has brand_master (text)
-        query = db.session.query(
-            Store.store_id.label('Key'),
-            Store.store_name.label('Value')
-        ).filter(
-            Store.store_name.isnot(None),
-            Store.store_name != ''
-        )
+        # Build base query
+        if detailed:
+            # Return full store details for stores management
+            query = db.session.query(Store).filter(
+                Store.store_name.isnot(None),
+                Store.store_name != ''
+            )
+        else:
+            # Return minimal data for dropdown compatibility
+            query = db.session.query(
+                Store.store_id.label('Key'),
+                Store.store_name.label('Value')
+            ).filter(
+                Store.store_name.isnot(None),
+                Store.store_name != ''
+            )
         
         # Apply city filter if provided
         if city_id:
@@ -659,8 +668,31 @@ def get_dropdown_stores():
             
         stores = query.order_by(Store.store_name).all()
         
-        # Convert to dropdown format
-        dropdown_data = [{'Key': str(s.Key), 'Value': s.Value} for s in stores]
+        # Convert to appropriate format
+        if detailed:
+            # Return full store objects with all fields
+            dropdown_data = []
+            for store in stores:
+                store_dict = {
+                    'Key': str(store.store_id),
+                    'Value': store.store_name or '',
+                    'store_id': store.store_id,
+                    'store_name': store.store_name,
+                    'store_locality': store.store_locality,
+                    'address': store.address,
+                    'city_id': store.city_id,
+                    'brand_master': store.brand_master,
+                    'locality_1': store.locality_1,
+                    'salesman_name': store.salesman_name,
+                    'status': store.status,
+                    'warehouse_master': store.warehouse_master,
+                    'latitude': float(store.latitude) if store.latitude else None,
+                    'longitude': float(store.longitude) if store.longitude else None
+                }
+                dropdown_data.append(store_dict)
+        else:
+            # Return simple dropdown format for backward compatibility
+            dropdown_data = [{'Key': str(s.Key), 'Value': s.Value} for s in stores]
         
         return jsonify({
             'isSuccess': True,

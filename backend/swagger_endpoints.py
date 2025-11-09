@@ -416,16 +416,26 @@ def add_swagger_endpoints(api, namespaces, models):
         @ns_dropdown.doc(security='Bearer')
         @ns_dropdown.param('brandId', 'Filter stores by brand ID', type=int)
         @ns_dropdown.param('cityId', 'Filter stores by city ID', type=int)
+        @ns_dropdown.param('detailed', 'Return full store details (default: false)', type=bool, default=False)
         @ns_dropdown.marshal_list_with(dropdown_option, code=200)
         def get(self):
             """🏪 **Get Stores Dropdown**
             
             Returns stores filtered by brand and/or city.
             
+            **Parameters:**
+            - `detailed=false` (default): Returns minimal dropdown format {Key, Value}
+            - `detailed=true`: Returns complete store information including address, coordinates, etc.
+            
             **Cascading Logic:**
             1. Select Brand → Filters available stores
             2. Select City → Further filters stores  
             3. Returns stores available in both brand and city
+            
+            **Detailed Format includes:**
+            - All basic store info (name, locality, address)
+            - Geographic data (city_id, latitude, longitude)
+            - Business data (brand_master, salesman_name, status)
             """
             pass
     

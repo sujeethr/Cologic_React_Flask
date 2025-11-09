@@ -142,30 +142,16 @@ const StoresManagement: React.FC = () => {
     try {
       setLoading(true);
       
-      // Use the ordersApiService to call the dropdown stores endpoint
+      // Use the ordersApiService to call the dropdown stores endpoint with detailed=true
       const response = await ordersApiService.getDropdownStores(
         filters.brandId?.toString(),
-        filters.cityId?.toString()
+        filters.cityId?.toString(),
+        true // Request detailed store information
       );
       
       if (response.isSuccess) {
-        // Convert dropdown format to store format for display
-        const storesData = response.data?.map((item: any) => ({
-          store_id: parseInt(item.Key),
-          store_name: item.Value,
-          store_locality: '',
-          address: '',
-          city_id: 0,
-          brand_master: '',
-          locality_1: '',
-          salesman_name: '',
-          status: 'active',
-          warehouse_master: '',
-          latitude: null,
-          longitude: null
-        })) || [];
-        
-        setStores(storesData);
+        // Data is now already in the full store format
+        setStores(response.data || []);
       } else {
         showSnackbar(response.message || 'Failed to load stores', 'error');
       }

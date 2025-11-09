@@ -156,10 +156,11 @@ class OrdersApiService {
   }
 
   // Get stores for dropdown selection, filtered by brand and/or city
-  async getDropdownStores(brandId?: string, cityId?: string) {
+  async getDropdownStores(brandId?: string, cityId?: string, detailed?: boolean) {
     const queryParams = new URLSearchParams();
     if (brandId) queryParams.append('brandId', brandId);
     if (cityId) queryParams.append('cityId', cityId);
+    if (detailed) queryParams.append('detailed', 'true');
 
     const response = await fetch(
       `${API_BASE_URL}/orders/dropdown/stores?${queryParams}`,
