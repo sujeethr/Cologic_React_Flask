@@ -495,7 +495,9 @@ class LoadoutService:
             })
             
             # Commit all changes in a single transaction
+            logger.info(f"DEBUG: About to commit transaction for loadout {wh_order_id}")
             db.session.commit()
+            logger.info(f"DEBUG: Successfully committed transaction for loadout {wh_order_id}")
             
             logger.info(f"Loadout completed for warehouse order {wh_order_id} by user {user_id}")
             

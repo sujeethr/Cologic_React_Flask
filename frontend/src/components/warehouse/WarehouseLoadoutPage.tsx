@@ -29,7 +29,12 @@ import {
   Alert,
   CircularProgress,
   Card,
-  CardContent
+  CardContent,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  DialogContentText
 } from '@mui/material';
 import {
   LocalShipping as TruckIcon,
@@ -60,6 +65,8 @@ const WarehouseLoadoutPage: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [autoWarehouseSelection, setAutoWarehouseSelection] = useState(true);
+  const [successModalOpen, setSuccessModalOpen] = useState(false);
+  const [loadoutResult, setLoadoutResult] = useState<any>(null);
 
   // Load initial data
   useEffect(() => {
@@ -187,16 +194,108 @@ const WarehouseLoadoutPage: React.FC = () => {
     setSuccess(null);
   };
 
-  // Auto-allocation handler (placeholder)
-  const handleAutoAllocate = (orderId: number) => {
-    console.log('Auto-allocating for order:', orderId);
-    // TODO: Implement auto-allocation logic
+  // Execute loadout directly
+  const handleExecuteLoadout = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      setSuccess(null);
+      
+      if (!orderDetails || !selectedOrderId) {
+        setError('No order selected for loadout');
+        return;
+      }
+      
+      // Get all actual quantity inputs from the form
+      const actualQtyInputs = document.querySelectorAll('input[type="number"]') as NodeListOf<HTMLInputElement>;
+      const actualQuantities: { [productId: number]: number } = {};
+      
+      // Parse actual quantities from inputs (match with products in order)
+      orderDetails.products.forEach((product: any, index: number) => {
+        if (actualQtyInputs[index]) {
+          const actualQty = parseFloat(actualQtyInputs[index].value) || 0;
+          actualQuantities[product.product_id] = actualQty;
+        }
+      });
+      
+      // Build loadout details using existing batch allocations from order data
+      const loadoutDetails = orderDetails.products
+        .filter((product: any) => {
+          const actualQty = actualQuantities[product.product_id] || 0;
+          return actualQty > 0;
+        })
+        .map((product: any) => {
+          // Use existing batch allocations from the order, don't modify them
+          const batchAllocations = product.available_batches?.map((batch: any) => ({
+            inventory_id: batch.inventory_id,
+            batch_code: batch.batch_code,
+            selected_qty: batch.selected_qty, // Use existing selected_qty from upstream
+            mfg_date: batch.mfg_date,
+            exp_date: batch.exp_date
+          })) || [];
+          
+          return {
+            wh_order_detail_id: product.wh_order_detail_id,
+            product_id: product.product_id,
+            product_name: product.product_name,
+            planned_qty: product.planned_qty,
+            actual_qty: actualQuantities[product.product_id] || 0,
+            batch_allocations: batchAllocations // Pass through existing batch data
+          };
+        });
+      
+      if (loadoutDetails.length === 0) {
+        setError('No products with valid quantities to load out');
+        return;
+      }
+      
+      const loadoutRequest = {
+        wh_order_id: selectedOrderId,
+        loadout_details: loadoutDetails,
+        user_id: 'current_user', // TODO: Get from auth context
+        notes: `Loadout executed via web interface - ${new Date().toISOString()}`
+      };
+      
+      console.log('Executing loadout request:', loadoutRequest);
+      
+      const response = await loadoutService.executeLoadout(loadoutRequest);
+      
+      if (response.success) {
+        // Store the result and show success modal
+        setLoadoutResult({
+          orderId: selectedOrderId,
+          productsCount: loadoutDetails.length,
+          totalQuantity: loadoutDetails.reduce((sum: number, item: any) => sum + (item.actual_qty || 0), 0),
+          response: response
+        });
+        setSuccessModalOpen(true);
+        
+        // Refresh the entire page data
+        if (selectedWarehouse) {
+          // Refresh warehouse orders list
+          const orders = await loadoutService.getWarehouseOrders(selectedWarehouse);
+          setWarehouseOrders(orders);
+          
+          // Clear current order details to force re-selection
+          setOrderDetails(null);
+          setSelectedOrderId(null);
+        }
+      } else {
+        throw new Error(response.error || 'Failed to execute loadout');
+      }
+      
+    } catch (err) {
+      console.error('Error executing loadout:', err);
+      setError(err instanceof Error ? err.message : 'Failed to execute loadout');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  // Execute loadout handler (placeholder)
-  const handleExecuteLoadout = () => {
-    console.log('Executing loadout for all orders');
-    // TODO: Implement loadout execution logic
+  // Close success modal
+  const handleCloseSuccessModal = () => {
+    setSuccessModalOpen(false);
+    setLoadoutResult(null);
   };
 
   return (
@@ -438,7 +537,6 @@ const WarehouseLoadoutPage: React.FC = () => {
                   <TableCell><strong>Available Qty</strong></TableCell>
                   <TableCell><strong>Before → After</strong></TableCell>
                   <TableCell><strong>Status</strong></TableCell>
-                  <TableCell align="center"><strong>Actions</strong></TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -524,21 +622,6 @@ const WarehouseLoadoutPage: React.FC = () => {
                             sx={{ fontWeight: 'bold' }}
                           />
                         </TableCell>
-                        
-                        {/* Only show action on first batch row */}
-                        {batchIndex === 0 && (
-                          <TableCell rowSpan={product.available_batches.length} align="center">
-                            <Button
-                              variant="outlined"
-                              size="small"
-                              startIcon={<AutoIcon />}
-                              sx={{ minWidth: 120 }}
-                              onClick={() => handleAutoAllocate(product.product_id)}
-                            >
-                              Auto Allocate (FEFO)
-                            </Button>
-                          </TableCell>
-                        )}
                       </TableRow>
                     ))
                   ) : (
@@ -572,7 +655,7 @@ const WarehouseLoadoutPage: React.FC = () => {
                           inputProps={{ min: 0, max: product.planned_qty }}
                         />
                       </TableCell>
-                      <TableCell colSpan={7}>
+                      <TableCell colSpan={6}>
                         <Alert severity="warning">
                           No inventory batches available for this product
                         </Alert>
@@ -605,6 +688,67 @@ const WarehouseLoadoutPage: React.FC = () => {
           </Typography>
         </Paper>
       )}
+
+      {/* Success Modal */}
+      <Dialog
+        open={successModalOpen}
+        onClose={handleCloseSuccessModal}
+        maxWidth="sm"
+        fullWidth
+      >
+        <DialogTitle>
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, color: 'success.main' }}>
+            <CheckIcon fontSize="large" />
+            <Typography variant="h6" color="success.main">
+              Loadout Executed Successfully!
+            </Typography>
+          </Box>
+        </DialogTitle>
+        
+        <DialogContent>
+          {loadoutResult && (
+            <Box sx={{ textAlign: 'center', py: 2 }}>
+              <Typography variant="h4" sx={{ fontWeight: 'bold', color: 'success.main', mb: 2 }}>
+                ✅ Order #{loadoutResult.orderId}
+              </Typography>
+              
+              <Paper sx={{ p: 3, bgcolor: 'success.50', border: '1px solid', borderColor: 'success.200', mb: 2 }}>
+                <Typography variant="h6" sx={{ mb: 1, color: 'success.dark' }}>
+                  Loadout Summary
+                </Typography>
+                <Typography variant="body1" sx={{ mb: 1 }}>
+                  <strong>{loadoutResult.productsCount}</strong> products loaded
+                </Typography>
+                <Typography variant="body1" sx={{ color: 'text.secondary' }}>
+                  <strong>{loadoutResult.totalQuantity}</strong> total units transferred
+                </Typography>
+              </Paper>
+              
+              <Alert severity="success" sx={{ mb: 2 }}>
+                <Typography variant="body2">
+                  Inventory has been updated and the warehouse order status has been marked as complete.
+                  You can now proceed with the next loadout operation.
+                </Typography>
+              </Alert>
+              
+              <Typography variant="body2" color="text.secondary">
+                The page has been refreshed to show the latest order status.
+              </Typography>
+            </Box>
+          )}
+        </DialogContent>
+        
+        <DialogActions sx={{ justifyContent: 'center', p: 2 }}>
+          <Button
+            onClick={handleCloseSuccessModal}
+            variant="contained"
+            size="large"
+            sx={{ minWidth: 120 }}
+          >
+            Continue
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 };
