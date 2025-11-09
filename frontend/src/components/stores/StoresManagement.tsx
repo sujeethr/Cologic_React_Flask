@@ -46,6 +46,7 @@ import {
 } from '@mui/icons-material';
 import { Store, StoreFormData, GeocodingResult, MapPosition, StoreFilters, DropdownItem } from '../../types/stores';
 import { ordersApiService } from '../../services/ordersApi';
+import MapAdjustmentModal from './MapAdjustmentModal';
 
 const StoresManagement: React.FC = () => {
   const theme = useTheme();
@@ -78,6 +79,10 @@ const StoresManagement: React.FC = () => {
   const [mapCenter, setMapCenter] = useState<MapPosition>({ lat: 28.6139, lng: 77.2090 }); // Default to Delhi
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [storeToDelete, setStoreToDelete] = useState<Store | null>(null);
+  
+  // Map adjustment modal state
+  const [mapAdjustmentOpen, setMapAdjustmentOpen] = useState(false);
+  const [adjustingStore, setAdjustingStore] = useState<Store | null>(null);
   
   // Dropdown data
   const [brands, setBrands] = useState<DropdownItem[]>([]);
@@ -326,6 +331,53 @@ const StoresManagement: React.FC = () => {
     setIsAddDialogOpen(true);
   };
 
+  // Map adjustment handlers
+  const handleOpenMapAdjustment = (store: Store) => {
+    // Check if store has coordinates
+    if (!store.latitude || !store.longitude) {
+      showSnackbar('Store coordinates not available. Please add an address first.', 'error');
+      return;
+    }
+    
+    setAdjustingStore(store);
+    setMapAdjustmentOpen(true);
+  };
+
+  const handleMapLocationConfirm = async (newLocation: { lat: number; lng: number }) => {
+    if (!adjustingStore) return;
+    
+    try {
+      // Update the stores data
+      const updatedStores = stores.map(store => 
+        store.store_id === adjustingStore.store_id
+          ? { ...store, latitude: newLocation.lat, longitude: newLocation.lng }
+          : store
+      );
+      setStores(updatedStores);
+      
+      // If we're currently editing this store, update the form data too
+      if (editingStore && editingStore.store_id === adjustingStore.store_id) {
+        setFormData(prev => ({
+          ...prev,
+          latitude: newLocation.lat,
+          longitude: newLocation.lng
+        }));
+      }
+      
+      showSnackbar('Store location updated successfully!', 'success');
+      setMapAdjustmentOpen(false);
+      setAdjustingStore(null);
+      
+      // Update map markers if in map view
+      if (viewMode === 'map') {
+        updateMapMarkers();
+      }
+    } catch (error) {
+      console.error('Error updating store location:', error);
+      showSnackbar('Failed to update store location', 'error');
+    }
+  };
+
   const handleSaveStore = async () => {
     try {
       // Geocode address if coordinates are missing
@@ -561,7 +613,7 @@ const StoresManagement: React.FC = () => {
                       <IconButton
                         size="small"
                         onClick={() => handleEditStore(store)}
-                        disabled={true}
+                        disabled={false}
                       >
                         <EditIcon />
                       </IconButton>
@@ -684,28 +736,41 @@ const StoresManagement: React.FC = () => {
                 onChange={(e) => setFormData({ ...formData, longitude: e.target.value ? parseFloat(e.target.value) : undefined })}
               />
             </Box>
-            <Button
-              variant="outlined"
-              startIcon={<MyLocationIcon />}
-              onClick={async () => {
-                if (formData.address && formData.store_locality) {
-                  const fullAddress = `${formData.address}, ${formData.store_locality}`;
-                  const result = await geocodeAddress(fullAddress);
-                  if (result) {
-                    setFormData({
-                      ...formData,
-                      latitude: result.lat,
-                      longitude: result.lng,
-                    });
+            <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
+              <Button
+                variant="outlined"
+                startIcon={<MyLocationIcon />}
+                onClick={async () => {
+                  if (formData.address && formData.store_locality) {
+                    const fullAddress = `${formData.address}, ${formData.store_locality}`;
+                    const result = await geocodeAddress(fullAddress);
+                    if (result) {
+                      setFormData({
+                        ...formData,
+                        latitude: result.lat,
+                        longitude: result.lng,
+                      });
+                    }
+                  } else {
+                    showSnackbar('Please enter address and locality first', 'error');
                   }
-                } else {
-                  showSnackbar('Please enter address and locality first', 'error');
-                }
-              }}
-              disabled={geocoding || !formData.address || !formData.store_locality}
-            >
-              {geocoding ? 'Geocoding...' : 'Get Coordinates'}
-            </Button>
+                }}
+                disabled={geocoding || !formData.address || !formData.store_locality}
+              >
+                {geocoding ? 'Geocoding...' : 'Get Coordinates'}
+              </Button>
+              
+              {editingStore && formData.latitude && formData.longitude && (
+                <Button
+                  variant="outlined"
+                  color="primary"
+                  startIcon={<LocationIcon />}
+                  onClick={() => handleOpenMapAdjustment(editingStore)}
+                >
+                  Adjust on Map
+                </Button>
+              )}
+            </Box>
           </Box>
         </DialogContent>
         <DialogActions>
@@ -747,6 +812,23 @@ const StoresManagement: React.FC = () => {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {/* Map Adjustment Modal */}
+      {adjustingStore && (
+        <MapAdjustmentModal
+          open={mapAdjustmentOpen}
+          initialLocation={{
+            lat: adjustingStore.latitude || 0,
+            lng: adjustingStore.longitude || 0
+          }}
+          storeName={adjustingStore.store_name}
+          onClose={() => {
+            setMapAdjustmentOpen(false);
+            setAdjustingStore(null);
+          }}
+          onConfirm={handleMapLocationConfirm}
+        />
+      )}
 
       {/* Snackbar */}
       <Snackbar
