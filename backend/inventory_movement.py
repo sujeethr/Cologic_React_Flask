@@ -199,6 +199,7 @@ def process_inventory_movement():
         order_no = data['order_no']
         order_type = data['order_type']
         movement_type = data['movement_type']
+        primary_order_id = data.get('primary_order_id')  # Optional field for Primary Orders
         description = data.get('description', f'{movement_type} for {order_no}')
         items = data['items']
         
@@ -268,22 +269,20 @@ def process_inventory_movement():
             # Update primary order status if this is a Primary Inwarding
             if order_type == 'Primary Order' and movement_type == 'Primary Inwarding':
                 try:
-                    # Extract numeric part from order number
-                    order_id_match = re.search(r'(\d+)', order_no)
-                    if order_id_match:
-                        order_id = int(order_id_match.group(1))
-                        
-                        # Find and update the primary order
+                    if primary_order_id:
+                        # Use the provided primary_order_id directly
                         primary_order = db.session.query(PrimaryOrder).filter(
-                            PrimaryOrder.primary_order_id == order_id
+                            PrimaryOrder.primary_order_id == primary_order_id
                         ).first()
                         
                         if primary_order:
                             primary_order.primary_order_status = 'Completed'
                             primary_order.primary_order_actual_date = datetime.utcnow()
-                            logger.info(f"Updated primary order {order_no} status to Completed")
+                            logger.info(f"Updated primary order {order_no} (ID: {primary_order_id}) status to Completed")
                         else:
-                            logger.warning(f"Primary order {order_no} not found for status update")
+                            logger.warning(f"Primary order {order_no} (ID: {primary_order_id}) not found for status update")
+                    else:
+                        logger.warning(f"No primary_order_id provided for Primary Inwarding {order_no}")
                 
                 except Exception as e:
                     logger.error(f"Error updating primary order status: {str(e)}")

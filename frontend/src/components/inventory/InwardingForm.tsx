@@ -153,6 +153,7 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
       // Call the inventory movement API for Primary Inwarding
       const response = await inventoryMovementApiService.processPrimaryInwarding(
         order.order_number || `P-${order.primary_order_id}`,
+        order.primary_order_id,  // Pass the actual primary order ID
         order.destination_wh_id,
         movementItems
       );

@@ -15,6 +15,7 @@ export interface InventoryMovementRequest {
   order_no: string;
   order_type: 'Primary Order' | 'Secondary Order' | 'Transfer Order' | 'Adjustment';
   movement_type: 'Primary Inwarding' | 'Loadout' | 'Delivery' | 'Internal Transfer' | 'Stock Adjustment';
+  primary_order_id?: number;  // Optional: actual primary order ID for reliable status updates
   description?: string;
   items: InventoryMovementItem[];
 }
@@ -86,12 +87,14 @@ class InventoryMovementApiService {
   /**
    * Process Primary Inwarding for a primary order
    * @param orderNo - Primary order number (e.g., "P-012")
+   * @param primaryOrderId - Actual primary order ID from database
    * @param warehouseId - Destination warehouse ID
    * @param items - Array of items with product_id, quantity, batch_code, mfg_date, exp_date
    * @returns Promise<InventoryMovementResponse>
    */
   async processPrimaryInwarding(
     orderNo: string,
+    primaryOrderId: number,
     warehouseId: number,
     items: Array<{
       product_id: number;
@@ -105,6 +108,7 @@ class InventoryMovementApiService {
       order_no: orderNo,
       order_type: 'Primary Order',
       movement_type: 'Primary Inwarding',
+      primary_order_id: primaryOrderId,  // Include the actual primary order ID
       description: `Primary inwarding for order ${orderNo}`,
       items: items.map(item => ({
         ...item,
