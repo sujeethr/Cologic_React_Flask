@@ -62,10 +62,10 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
       const response = await primaryOrdersApiService.getPrimaryOrder(order.primary_order_id);
       
       if (response.isSuccess && response.data.details) {
-        // Initialize actual_qty with planned_qty if not already set
+        // Initialize actual_qty with planned_qty so that prefilled values are stored in state
         const detailsWithActualQty = response.data.details.map((detail: PrimaryOrderDetail) => ({
           ...detail,
-          actual_qty: detail.actual_qty ?? detail.planned_qty
+          actual_qty: detail.actual_qty || detail.planned_qty
         }));
         setOrderDetails(detailsWithActualQty);
       } else {
@@ -113,7 +113,7 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
   };
 
   const calculateTotalActualQty = () => {
-    return orderDetails.reduce((sum, detail) => sum + (detail.actual_qty ?? detail.planned_qty ?? 0), 0);
+    return orderDetails.reduce((sum, detail) => sum + (detail.actual_qty || 0), 0);
   };
 
   const calculateTotalPlannedQty = () => {
@@ -131,10 +131,8 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
       }
 
       // Validate that we have order details with actual quantities
-      // Include all items with actual_qty > 0 (this includes prefilled items)
       const validDetails = orderDetails.filter(detail => {
-        const actualQty = detail.actual_qty ?? detail.planned_qty ?? 0;
-        return actualQty > 0 && detail.product_id;
+        return (detail.actual_qty || 0) > 0 && detail.product_id;
       });
 
       if (validDetails.length === 0) {
@@ -144,7 +142,7 @@ const InwardingForm: React.FC<InwardingFormProps> = ({ order, onClose, onSave })
       // Prepare items for inventory movement API
       const movementItems = validDetails.map(detail => ({
         product_id: detail.product_id!,
-        quantity: detail.actual_qty ?? detail.planned_qty ?? 0, // Use actual_qty or fall back to planned_qty
+        quantity: detail.actual_qty || 0,
         batch_code: detail.batch_code || '',
         mfg_date: detail.mfg_date || detail.manufacturing_date,
         exp_date: detail.exp_date || detail.expiry_date
