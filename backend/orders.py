@@ -4,6 +4,12 @@ from models import db, SecondaryOrder, SecondaryOrderDetail, Inventory, CologicU
 from sqlalchemy import text, func
 from datetime import datetime, UTC, timedelta, date
 import uuid
+import os
+import logging
+
+# Configure logging
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
 orders_bp = Blueprint('orders', __name__)
 
@@ -1571,7 +1577,8 @@ def create_store():
             status=data.get('status', 'active'),
             warehouse_master=data.get('warehouse_master', ''),
             latitude=data.get('latitude'),
-            longitude=data.get('longitude')
+            longitude=data.get('longitude'),
+            google_place_id=data.get('google_place_id')
         )
         
         db.session.add(new_store)
@@ -1637,6 +1644,8 @@ def update_store(store_id):
             store.latitude = data['latitude']
         if 'longitude' in data:
             store.longitude = data['longitude']
+        if 'google_place_id' in data:
+            store.google_place_id = data['google_place_id']
         
         db.session.commit()
         
@@ -1750,5 +1759,140 @@ def geocode_address():
         return jsonify({
             'isSuccess': False,
             'message': f'Error geocoding address: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/stores/bulk-geocode', methods=['POST'])
+@jwt_required()
+def bulk_geocode_stores():
+    """Trigger bulk geocoding for all stores with missing coordinates"""
+    try:
+        print("🚀 Starting bulk geocoding endpoint...")
+        import subprocess
+        import threading
+        from datetime import datetime
+        
+        # Check if a bulk geocoding is already running
+        script_path = os.path.join(os.path.dirname(__file__), 'bulk_geocode_stores.py')
+        print(f"📄 Script path: {script_path}")
+        
+        if not os.path.exists(script_path):
+            print("❌ Bulk geocoding script not found")
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Bulk geocoding script not found',
+                'errors': {'script': ['Geocoding script file not found']}
+            }), 500
+        
+        def run_bulk_geocoding():
+            """Run bulk geocoding in background"""
+            try:
+                print("🔧 Setting up environment for bulk geocoding...")
+                # Set environment variables
+                env = os.environ.copy()
+                env['GOOGLE_MAPS_API_KEY'] = os.getenv('GOOGLE_MAPS_API_KEY')
+                env['DATABASE_URL'] = os.getenv('DATABASE_URL')
+                
+                print(f"🗺️  API Key available: {bool(env.get('GOOGLE_MAPS_API_KEY'))}")
+                print(f"🗄️  Database URL available: {bool(env.get('DATABASE_URL'))}")
+                
+                # Run the script
+                print("▶️  Executing bulk geocoding script...")
+                result = subprocess.run([
+                    'python', script_path
+                ], env=env, capture_output=True, text=True, timeout=3600)  # 1 hour timeout
+                
+                # Log the result
+                print(f"✅ Bulk geocoding completed with return code: {result.returncode}")
+                logger.info(f"Bulk geocoding completed with return code: {result.returncode}")
+                if result.stdout:
+                    print(f"📤 Stdout: {result.stdout[:500]}...")  # First 500 chars
+                    logger.info(f"Bulk geocoding stdout: {result.stdout}")
+                if result.stderr:
+                    print(f"📥 Stderr: {result.stderr[:500]}...")  # First 500 chars
+                    logger.error(f"Bulk geocoding stderr: {result.stderr}")
+                
+            except subprocess.TimeoutExpired:
+                print("⏰ Bulk geocoding timed out after 1 hour")
+                logger.error("Bulk geocoding timed out after 1 hour")
+            except Exception as e:
+                print(f"❌ Error running bulk geocoding: {e}")
+                logger.error(f"Error running bulk geocoding: {e}")
+        
+        # Start bulk geocoding in background thread
+        print("🧵 Starting background thread for bulk geocoding...")
+        thread = threading.Thread(target=run_bulk_geocoding)
+        thread.daemon = True
+        thread.start()
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Bulk geocoding started successfully. Check logs for progress.',
+            'data': {
+                'started_at': datetime.now().isoformat(),
+                'status': 'running'
+            }
+        })
+        
+    except Exception as e:
+        logger.error(f"Error starting bulk geocoding: {e}")
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error starting bulk geocoding: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/stores/geocoding-status', methods=['GET'])
+@jwt_required()
+def get_geocoding_status():
+    """Get status of stores that need geocoding"""
+    try:
+        print("🔍 Getting geocoding status...")
+        
+        # Count stores needing geocoding
+        query = """
+        SELECT 
+            COUNT(*) as total_stores_with_address,
+            COUNT(CASE WHEN latitude IS NULL OR longitude IS NULL 
+                       OR latitude = 0 OR longitude = 0
+                       OR (latitude BETWEEN -0.001 AND 0.001 AND longitude BETWEEN -0.001 AND 0.001) 
+                  THEN 1 END) as need_geocoding,
+            COUNT(CASE WHEN latitude IS NOT NULL AND longitude IS NOT NULL 
+                       AND NOT (latitude = 0 AND longitude = 0)
+                       AND NOT (latitude BETWEEN -0.001 AND 0.001 AND longitude BETWEEN -0.001 AND 0.001)
+                  THEN 1 END) as geocoded,
+            (SELECT COUNT(*) FROM inventory.stores) as total_stores_in_db,
+            (SELECT COUNT(*) FROM inventory.stores WHERE address IS NULL OR TRIM(address) = '') as stores_without_address
+        FROM inventory.stores
+        WHERE (address IS NOT NULL AND TRIM(address) != '')
+        """
+        
+        print(f"📊 Executing query: {query}")
+        result = db.session.execute(text(query)).fetchone()
+        print(f"📈 Query result: {result}")
+        
+        response_data = {
+            'isSuccess': True,
+            'data': {
+                'total_stores': result.total_stores_with_address,  # Only stores eligible for geocoding
+                'need_geocoding': result.need_geocoding,
+                'geocoded': result.geocoded,
+                'completion_percentage': round((result.geocoded / result.total_stores_with_address) * 100, 1) if result.total_stores_with_address > 0 else 0,
+                # Additional info for transparency
+                'total_stores_in_database': result.total_stores_in_db,
+                'stores_without_address': result.stores_without_address,
+                'eligible_for_geocoding': result.total_stores_with_address
+            }
+        }
+        
+        print(f"✅ Returning response: {response_data}")
+        return jsonify(response_data)
+        
+    except Exception as e:
+        print(f"❌ Error getting geocoding status: {e}")
+        logger.error(f"Error getting geocoding status: {e}")
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error getting geocoding status: {str(e)}',
             'errors': {'general': [str(e)]}
         }), 500

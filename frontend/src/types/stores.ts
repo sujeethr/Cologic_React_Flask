@@ -11,6 +11,7 @@ export interface Store {
   warehouse_master: string;
   latitude?: number;
   longitude?: number;
+  google_place_id?: string;
 }
 
 export interface StoreFormData {
@@ -25,6 +26,7 @@ export interface StoreFormData {
   warehouse_master: string;
   latitude?: number;
   longitude?: number;
+  google_place_id?: string;
 }
 
 export interface GeocodingResult {
@@ -48,4 +50,14 @@ export interface StoreFilters {
 export interface DropdownItem {
   Key: string;
   Value: string;
+}
+
+export interface GeocodingStatus {
+  total_stores: number;
+  need_geocoding: number;
+  geocoded: number;
+  completion_percentage: number;
+  total_stores_in_database?: number;
+  stores_without_address?: number;
+  eligible_for_geocoding?: number;
 }

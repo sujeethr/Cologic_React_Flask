@@ -11,6 +11,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TablePagination,
   Paper,
   IconButton,
   Dialog,
@@ -43,10 +44,12 @@ import {
   MyLocation as MyLocationIcon,
   Save as SaveIcon,
   Cancel as CancelIcon,
+  Update as UpdateIcon,
 } from '@mui/icons-material';
-import { Store, StoreFormData, GeocodingResult, MapPosition, StoreFilters, DropdownItem } from '../../types/stores';
+import { Store, StoreFormData, GeocodingResult, MapPosition, StoreFilters, DropdownItem, GeocodingStatus } from '../../types/stores';
 import { ordersApiService } from '../../services/ordersApi';
 import MapAdjustmentModal from './MapAdjustmentModal';
+import BulkGeocodingModal from './BulkGeocodingModal';
 
 const StoresManagement: React.FC = () => {
   const theme = useTheme();
@@ -84,10 +87,20 @@ const StoresManagement: React.FC = () => {
   const [mapAdjustmentOpen, setMapAdjustmentOpen] = useState(false);
   const [adjustingStore, setAdjustingStore] = useState<Store | null>(null);
   
+  // Bulk geocoding state
+  const [bulkGeocodingInProgress, setBulkGeocodingInProgress] = useState(false);
+  const [bulkGeocodingModalOpen, setBulkGeocodingModalOpen] = useState(false);
+  const [geocodingStatus, setGeocodingStatus] = useState<GeocodingStatus | null>(null);
+  
   // Dropdown data
   const [brands, setBrands] = useState<DropdownItem[]>([]);
   const [cities, setCities] = useState<DropdownItem[]>([]);
   const [loadingDropdowns, setLoadingDropdowns] = useState(false);
+
+  // Pagination state
+  const [page, setPage] = useState(0);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+  const [paginatedStores, setPaginatedStores] = useState<Store[]>([]);
 
   // Load stores data
   useEffect(() => {
@@ -97,6 +110,7 @@ const StoresManagement: React.FC = () => {
   // Load dropdown data
   useEffect(() => {
     loadDropdownData();
+    loadGeocodingStatus(); // Load geocoding status on mount
   }, []);
 
   // Filter stores based on search and filters
@@ -123,6 +137,13 @@ const StoresManagement: React.FC = () => {
 
     setFilteredStores(filtered);
   }, [stores, searchQuery, filters]);
+
+  // Handle pagination
+  useEffect(() => {
+    const startIndex = page * rowsPerPage;
+    const endIndex = startIndex + rowsPerPage;
+    setPaginatedStores(filteredStores.slice(startIndex, endIndex));
+  }, [filteredStores, page, rowsPerPage]);
 
   // Initialize Google Maps
   useEffect(() => {
@@ -295,6 +316,7 @@ const StoresManagement: React.FC = () => {
       salesman_name: '',
       status: 'active',
       warehouse_master: '',
+      google_place_id: '',
     });
     setIsAddDialogOpen(true);
   };
@@ -313,6 +335,7 @@ const StoresManagement: React.FC = () => {
       warehouse_master: store.warehouse_master,
       latitude: store.latitude,
       longitude: store.longitude,
+      google_place_id: store.google_place_id,
     });
     setIsAddDialogOpen(true);
   };
@@ -448,8 +471,109 @@ const StoresManagement: React.FC = () => {
     setSnackbar({ open: true, message, severity });
   };
 
+  // Pagination handlers
+  const handleChangePage = (event: unknown, newPage: number) => {
+    setPage(newPage);
+  };
+
+  const handleChangeRowsPerPage = (event: React.ChangeEvent<HTMLInputElement>) => {
+    setRowsPerPage(parseInt(event.target.value, 10));
+    setPage(0);
+  };
+
   const handleCloseSnackbar = () => {
     setSnackbar({ ...snackbar, open: false });
+  };
+
+  // Bulk geocoding functions
+  const loadGeocodingStatus = async () => {
+    try {
+      const token = localStorage.getItem('access_token'); // Use correct token key
+      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api/v1';
+      
+      const response = await fetch(`${API_BASE_URL}/orders/stores/geocoding-status`, {
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      if (response.ok) {
+        const result = await response.json();
+        if (result.isSuccess) {
+          setGeocodingStatus(result.data);
+        }
+      }
+    } catch (error) {
+      console.error('Error loading geocoding status:', error);
+    }
+  };
+
+  const handleBulkGeocode = async () => {
+    try {
+      console.log('🚀 handleBulkGeocode: Starting bulk geocoding...');
+      setBulkGeocodingInProgress(true);
+      
+      const token = localStorage.getItem('access_token'); // Use correct token key
+      console.log('🔑 Token available:', !!token);
+      
+      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api/v1';
+      console.log('📞 Making request to', `${API_BASE_URL}/orders/stores/bulk-geocode`);
+      const response = await fetch(`${API_BASE_URL}/orders/stores/bulk-geocode`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      console.log('📡 Bulk geocode response status:', response.status);
+      
+      if (response.ok) {
+        const responseText = await response.text();
+        console.log('📄 Raw bulk geocode response:', responseText);
+        
+        try {
+          const result = JSON.parse(responseText);
+          console.log('✅ Parsed bulk geocode result:', result);
+          
+          if (result.isSuccess) {
+            showSnackbar(result.message || 'Bulk geocoding started successfully', 'success');
+            
+            // Poll for updates every 5 seconds
+            const pollInterval = setInterval(async () => {
+              console.log('🔄 Polling for geocoding status updates...');
+              await loadGeocodingStatus();
+              await loadStores();
+            }, 5000);
+
+            // Stop polling after 5 minutes
+            setTimeout(() => {
+              console.log('⏰ Stopping polling after 5 minutes...');
+              clearInterval(pollInterval);
+              setBulkGeocodingInProgress(false);
+              showSnackbar('Bulk geocoding process completed. Check logs for details.', 'success');
+            }, 300000); // 5 minutes
+          } else {
+            console.error('❌ Bulk geocoding API error:', result.message);
+            showSnackbar(result.message || 'Failed to start bulk geocoding', 'error');
+            setBulkGeocodingInProgress(false);
+          }
+        } catch (parseError) {
+          console.error('❌ JSON parse error in bulk geocode:', parseError);
+          console.error('Raw response that failed to parse:', responseText);
+          throw new Error('Invalid JSON response from bulk geocode endpoint');
+        }
+      } else {
+        const errorText = await response.text();
+        console.error('❌ HTTP Error in bulk geocode:', response.status, errorText);
+        throw new Error('Failed to start bulk geocoding');
+      }
+    } catch (error) {
+      console.error('❌ Error starting bulk geocoding:', error);
+      showSnackbar('Failed to start bulk geocoding', 'error');
+      setBulkGeocodingInProgress(false);
+    }
   };
 
   return (
@@ -467,6 +591,15 @@ const StoresManagement: React.FC = () => {
           >
             Refresh
           </Button>
+          <Button
+            variant="outlined"
+            startIcon={<UpdateIcon />}
+            onClick={() => setBulkGeocodingModalOpen(true)}
+            disabled={bulkGeocodingInProgress}
+            color="primary"
+          >
+            {bulkGeocodingInProgress ? 'Updating...' : 'Update All Coordinates'}
+          </Button>
           {/* Temporarily disabled until we have full CRUD endpoints */}
           <Button
             variant="contained"
@@ -478,6 +611,48 @@ const StoresManagement: React.FC = () => {
           </Button>
         </Box>
       </Box>
+
+      {/* Geocoding Status Card */}
+      {geocodingStatus && (
+        <Card sx={{ p: 2, mb: 3, border: bulkGeocodingInProgress ? '2px solid' : '1px solid', borderColor: bulkGeocodingInProgress ? 'primary.main' : 'divider' }}>
+          <Typography variant="h6" gutterBottom>
+            Geocoding Status
+            {bulkGeocodingInProgress && <CircularProgress size={20} sx={{ ml: 2 }} />}
+          </Typography>
+          <Box sx={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+            <Chip 
+              label={`Eligible for Geocoding: ${geocodingStatus.total_stores}`} 
+              color="default" 
+              variant="outlined" 
+            />
+            <Chip 
+              label={`Geocoded: ${geocodingStatus.geocoded}`} 
+              color="success" 
+              variant="outlined" 
+            />
+            <Chip 
+              label={`Need Geocoding: ${geocodingStatus.need_geocoding}`} 
+              color={geocodingStatus.need_geocoding > 0 ? "warning" : "success"} 
+              variant="outlined" 
+            />
+            <Chip 
+              label={`Completion: ${geocodingStatus.completion_percentage}%`} 
+              color={geocodingStatus.completion_percentage === 100 ? "success" : "primary"} 
+              variant="filled" 
+            />
+            {geocodingStatus.total_stores_in_database && geocodingStatus.stores_without_address && (
+              <Tooltip title={`${geocodingStatus.stores_without_address} stores have no address data and are excluded from geocoding`}>
+                <Chip 
+                  label={`Total in DB: ${geocodingStatus.total_stores_in_database}`} 
+                  color="info" 
+                  variant="outlined" 
+                  size="small"
+                />
+              </Tooltip>
+            )}
+          </Box>
+        </Card>
+      )}
 
       {/* View Mode Tabs */}
       <Box sx={{ mb: 3 }}>
@@ -555,28 +730,36 @@ const StoresManagement: React.FC = () => {
         </Box>
       ) : viewMode === 'list' ? (
         <Card>
+          <Box sx={{ p: 2, borderBottom: 1, borderColor: 'divider', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Typography variant="body2" color="text.secondary">
+              Showing {page * rowsPerPage + 1}-{Math.min((page + 1) * rowsPerPage, filteredStores.length)} of {filteredStores.length} stores
+              {filteredStores.length !== stores.length && ` (filtered from ${stores.length} total)`}
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              {geocodingStatus && `${geocodingStatus.geocoded}/${geocodingStatus.total_stores} geocoded (${geocodingStatus.completion_percentage}%)`}
+            </Typography>
+          </Box>
           <TableContainer>
             <Table>
               <TableHead>
                 <TableRow>
+                  <TableCell>Store ID</TableCell>
                   <TableCell>Store Name</TableCell>
                   <TableCell>Address</TableCell>
                   <TableCell>Locality</TableCell>
-                  <TableCell>Brand</TableCell>
-                  <TableCell>Salesman</TableCell>
                   <TableCell>Status</TableCell>
                   <TableCell>Coordinates</TableCell>
+                  <TableCell>Place ID</TableCell>
                   <TableCell>Actions</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
-                {filteredStores.map((store) => (
+                {paginatedStores.map((store) => (
                   <TableRow key={store.store_id}>
+                    <TableCell>{store.store_id}</TableCell>
                     <TableCell>{store.store_name}</TableCell>
                     <TableCell>{store.address}</TableCell>
                     <TableCell>{store.store_locality}</TableCell>
-                    <TableCell>{store.brand_master}</TableCell>
-                    <TableCell>{store.salesman_name}</TableCell>
                     <TableCell>
                       <Chip
                         label={store.status}
@@ -592,6 +775,28 @@ const StoresManagement: React.FC = () => {
                       ) : (
                         <Tooltip title="No coordinates">
                           <LocationIcon color="disabled" />
+                        </Tooltip>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      {store.google_place_id ? (
+                        <Tooltip title={store.google_place_id}>
+                          <Chip
+                            label="Google"
+                            size="small"
+                            color="primary"
+                            variant="outlined"
+                            icon={<LocationIcon fontSize="small" />}
+                          />
+                        </Tooltip>
+                      ) : (
+                        <Tooltip title="No Place ID">
+                          <Chip
+                            label="No ID"
+                            size="small"
+                            color="default"
+                            variant="outlined"
+                          />
                         </Tooltip>
                       )}
                     </TableCell>
@@ -617,6 +822,15 @@ const StoresManagement: React.FC = () => {
               </TableBody>
             </Table>
           </TableContainer>
+          <TablePagination
+            rowsPerPageOptions={[5, 10, 25, 50]}
+            component="div"
+            count={filteredStores.length}
+            rowsPerPage={rowsPerPage}
+            page={page}
+            onPageChange={handleChangePage}
+            onRowsPerPageChange={handleChangeRowsPerPage}
+          />
         </Card>
       ) : (
         <Card sx={{ height: '600px', position: 'relative' }}>
@@ -722,6 +936,17 @@ const StoresManagement: React.FC = () => {
                 onChange={(e) => setFormData({ ...formData, longitude: e.target.value ? parseFloat(e.target.value) : undefined })}
               />
             </Box>
+            <TextField
+              fullWidth
+              label="Google Place ID"
+              value={formData.google_place_id || ''}
+              onChange={(e) => setFormData({ ...formData, google_place_id: e.target.value })}
+              placeholder="e.g., ChIJ..."
+              helperText="Google Place ID for stable location reference"
+              inputProps={{
+                style: { fontSize: '0.875rem' }
+              }}
+            />
             <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
               <Button
                 variant="outlined"
@@ -735,6 +960,7 @@ const StoresManagement: React.FC = () => {
                         ...formData,
                         latitude: result.lat,
                         longitude: result.lng,
+                        google_place_id: result.place_id,
                       });
                     }
                   } else {
@@ -815,6 +1041,13 @@ const StoresManagement: React.FC = () => {
           onConfirm={handleMapLocationConfirm}
         />
       )}
+
+      {/* Bulk Geocoding Modal */}
+      <BulkGeocodingModal
+        open={bulkGeocodingModalOpen}
+        onClose={() => setBulkGeocodingModalOpen(false)}
+        onStart={handleBulkGeocode}
+      />
 
       {/* Snackbar */}
       <Snackbar

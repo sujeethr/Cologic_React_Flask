@@ -132,6 +132,7 @@ class Store(db.Model):
     warehouse_master = db.Column('warehouse_master', db.Text)
     latitude = db.Column('latitude', db.Numeric(12, 8))
     longitude = db.Column('longitude', db.Numeric(12, 8))
+    google_place_id = db.Column('google_place_id', db.String(255))
     
     def to_dict(self):
         return {
@@ -142,7 +143,12 @@ class Store(db.Model):
             'store_locality': self.store_locality,
             'city_id': self.city_id,
             'brand_master': self.brand_master,
-            'address': self.address
+            'address': self.address,
+            'status': self.status,
+            'warehouse_master': self.warehouse_master,
+            'latitude': float(self.latitude) if self.latitude else None,
+            'longitude': float(self.longitude) if self.longitude else None,
+            'google_place_id': self.google_place_id
         }
 
 class Product(db.Model):
