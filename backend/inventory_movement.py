@@ -202,8 +202,13 @@ def increment_destination(warehouse_id, product_id, batch_code, quantity, mfg_da
                        f"product_id={product_id}, batch_code={batch_code}, quantity={quantity}, "
                        f"before={before_quantity}, after={dest_inventory.quantity_available}")
         else:
+            # Generate next inventory_id manually (following existing app pattern)
+            last_inventory = Inventory.query.order_by(Inventory.inventory_id.desc()).first()
+            next_inventory_id = (last_inventory.inventory_id + 1) if last_inventory else 1
+            
             # Create new inventory record with normalized batch code
             dest_inventory = Inventory(
+                inventory_id=next_inventory_id,  # Manually assign ID like SecondaryOrder pattern
                 warehouse_id=operational_warehouse_id,  # Use operational warehouse
                 product_id=product_id,
                 batch_code=normalized_batch,  # Store normalized batch code
@@ -214,7 +219,8 @@ def increment_destination(warehouse_id, product_id, batch_code, quantity, mfg_da
                 exp_date=exp_date
             )
             db.session.add(dest_inventory)
-            logger.info(f"Created new destination inventory: operational_warehouse_id={operational_warehouse_id}, "
+            logger.info(f"Created new destination inventory: inventory_id={next_inventory_id}, "
+                       f"operational_warehouse_id={operational_warehouse_id}, "
                        f"product_id={product_id}, batch_code={normalized_batch}, quantity={quantity}")
         
         # Add before/after tracking to the inventory object
@@ -232,7 +238,6 @@ def create_journal_entries(order_no, order_type, movement_type, description, ite
     Create journal entries for inventory movements
     Creates one journal entry per product movement
     """
-    logger.info(f"DEBUG: create_journal_entries called with order_no={order_no}, order_type={order_type}, movement_type={movement_type}, items_count={len(items)}")
     journal_entries = []
     
     try:
@@ -248,10 +253,8 @@ def create_journal_entries(order_no, order_type, movement_type, description, ite
         # Get the maximum journal_no and increment for new entries
         max_journal_no = db.session.query(db.func.max(InventoryJournal.journal_no)).scalar() or 0
         current_journal_no = max_journal_no + 1
-        logger.info(f"DEBUG: Starting journal entries from journal_no={current_journal_no}")
         
         for item in items:
-            logger.info(f"DEBUG: Processing item for journal: {item}")
             source_wh_id = item.get('source_warehouse_id') or origin_wh_id
             dest_wh_id = item.get('destination_warehouse_id')
             product_id = item['product_id']
@@ -265,7 +268,6 @@ def create_journal_entries(order_no, order_type, movement_type, description, ite
             
             # Determine correct order_no for journal entry
             journal_order_no = primary_order_id if order_type == 'Primary Order' and primary_order_id else order_no
-            logger.info(f"DEBUG: Creating journal entry - journal_no={current_journal_no}, order_no={journal_order_no}, product_id={product_id}, qty={quantity}")
             
             # Create journal entry for each product movement
             journal_entry = InventoryJournal(
@@ -285,23 +287,12 @@ def create_journal_entries(order_no, order_type, movement_type, description, ite
                 updated_stock=item.get('dest_updated_stock', 0)
             )
             
-            logger.info(f"DEBUG: Journal entry created: {journal_entry.__dict__}")
             journal_entries.append(journal_entry)
             current_journal_no += 1  # Increment for next entry
         
         # Add all journal entries to session
-        logger.info(f"DEBUG: Adding {len(journal_entries)} journal entries to database session")
         for entry in journal_entries:
             db.session.add(entry)
-            logger.info(f"DEBUG: Added journal entry to session: journal_no={entry.journal_no}, order_no={entry.order_no}")
-        
-        # Try to commit or flush to see if there are any database issues
-        try:
-            db.session.flush()  # This will execute the INSERT but not commit yet
-            logger.info(f"DEBUG: Successfully flushed {len(journal_entries)} journal entries to database")
-        except Exception as flush_error:
-            logger.error(f"DEBUG: Error flushing journal entries to database: {flush_error}")
-            raise
         
         logger.info(f"Created {len(journal_entries)} journal entries for order {order_no}")
         return journal_entries
@@ -345,14 +336,14 @@ def process_loadout(wh_order_id, loadout_details, secondary_order_refs=None):
         for detail in loadout_details:
             product_id = detail['product_id']
             
-            # Process batch allocations (from upstream allocation)
+            # Process batch allocations
             for batch in detail.get('batch_allocations', []):
                 if batch['selected_qty'] <= 0:
                     continue
                     
-                inventory_id = batch['inventory_id']
+                inventory_id = batch.get('inventory_id')  # May be None for any-batch processing
                 quantity = batch['selected_qty']
-                batch_code = batch['batch_code']
+                batch_code = batch.get('batch_code')  # May be None for any-batch processing
                 mfg_date = batch.get('mfg_date')
                 exp_date = batch.get('exp_date')
                 
@@ -360,16 +351,16 @@ def process_loadout(wh_order_id, loadout_details, secondary_order_refs=None):
                 source_inventory = validate_and_decrement_source(
                     warehouse_id=origin_wh_id,
                     product_id=product_id, 
-                    batch_code=batch_code,
+                    batch_code=batch_code,  # None will match any batch
                     quantity=quantity,
-                    inventory_id=inventory_id  # Use precise inventory_id
+                    inventory_id=inventory_id  # None allows any inventory record
                 )
                 
                 # Increment destination (vehicle)
                 dest_inventory = increment_destination(
                     warehouse_id=destination_wh_id,
                     product_id=product_id,
-                    batch_code=batch_code, 
+                    batch_code=batch_code or 'NO-BATCH',  # Use original batch_code or default
                     quantity=quantity,
                     mfg_date=mfg_date,
                     exp_date=exp_date
@@ -379,7 +370,7 @@ def process_loadout(wh_order_id, loadout_details, secondary_order_refs=None):
                 item_result = {
                     'product_id': product_id,
                     'quantity': quantity,
-                    'batch_code': batch_code,
+                    'batch_code': batch_code or 'NO-BATCH',
                     'inventory_id': inventory_id,
                     'source_warehouse_id': origin_wh_id,
                     'destination_warehouse_id': destination_wh_id,
@@ -392,9 +383,6 @@ def process_loadout(wh_order_id, loadout_details, secondary_order_refs=None):
                 processed_items.append(item_result)
         
         # Create journal entries for the loadout
-        logger.info(f"DEBUG: About to create journal entries for loadout - order_no={order_no}, items_count={len(processed_items)}")
-        logger.info(f"DEBUG: Processed items: {processed_items}")
-        
         journal_entries = create_journal_entries(
             order_no=order_no,
             order_type='Secondary Order', 
@@ -402,13 +390,6 @@ def process_loadout(wh_order_id, loadout_details, secondary_order_refs=None):
             description=base_description,
             items=processed_items
         )
-        
-        logger.info(f"DEBUG: Journal entries created - count={len(journal_entries) if journal_entries else 0}")
-        if journal_entries:
-            for i, entry in enumerate(journal_entries):
-                logger.info(f"DEBUG: Journal entry {i}: journal_no={entry.journal_no}, order_no={entry.order_no}, product_id={entry.product_id}, qty={entry.qty}")
-        else:
-            logger.error("DEBUG: No journal entries returned from create_journal_entries!")
         
         
         # Update warehouse order status to complete

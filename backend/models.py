@@ -189,7 +189,7 @@ class Inventory(db.Model):
     __table_args__ = {'schema': 'inventory'}
     
     # Primary key
-    inventory_id = db.Column('inventory_id', db.BigInteger, primary_key=True)
+    inventory_id = db.Column('inventory_id', db.BigInteger, primary_key=True, autoincrement=True)
     
     # Actual database columns
     warehouse_id = db.Column('warehouse_id', db.Integer)

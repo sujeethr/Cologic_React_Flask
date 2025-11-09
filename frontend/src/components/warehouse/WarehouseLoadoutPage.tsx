@@ -225,22 +225,32 @@ const WarehouseLoadoutPage: React.FC = () => {
           return actualQty > 0;
         })
         .map((product: any) => {
-          // Use existing batch allocations from the order, don't modify them
-          const batchAllocations = product.available_batches?.map((batch: any) => ({
-            inventory_id: batch.inventory_id,
-            batch_code: batch.batch_code,
-            selected_qty: batch.selected_qty, // Use existing selected_qty from upstream
-            mfg_date: batch.mfg_date,
-            exp_date: batch.exp_date
-          })) || [];
+          const actualQty = actualQuantities[product.product_id] || 0;
+          
+          // Create batch allocations based on available batches with actual_qty as selected_qty
+          const batchAllocations = product.available_batches?.length > 0 
+            ? product.available_batches.map((batch: any) => ({
+                inventory_id: batch.inventory_id,
+                batch_code: batch.batch_code || null, // Handle null/blank batch codes
+                selected_qty: actualQty, // Use the actual quantity entered by user
+                mfg_date: batch.mfg_date,
+                exp_date: batch.exp_date
+              }))
+            : [{
+                inventory_id: null, // No specific inventory ID
+                batch_code: null,   // Null batch code - will match any batch in backend
+                selected_qty: actualQty, // Use the actual quantity entered by user
+                mfg_date: null,
+                exp_date: null
+              }];
           
           return {
             wh_order_detail_id: product.wh_order_detail_id,
             product_id: product.product_id,
             product_name: product.product_name,
             planned_qty: product.planned_qty,
-            actual_qty: actualQuantities[product.product_id] || 0,
-            batch_allocations: batchAllocations // Pass through existing batch data
+            actual_qty: actualQty,
+            batch_allocations: batchAllocations // Properly constructed batch data
           };
         });
       
