@@ -13,7 +13,7 @@ sync_bp = Blueprint('sync', __name__)
 
 # Live database configuration
 LIVE_DB_CONFIG = {
-    'host': '34.121.161.198',
+    'host': '34.55.139.116',
     'database': 'UATCologic',
     'user': 'uatuser_ro',
     'password': 'gE5RtMsbrvkqBYw',

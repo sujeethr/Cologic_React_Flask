@@ -9,7 +9,7 @@ from pathlib import Path
 def run_migration():
     # Database connection parameters from Flask app config
     conn_params = {
-        'host': os.getenv('DB_HOST', '34.121.161.198'),
+        'host': os.getenv('DB_HOST', '34.55.139.116'),
         'database': os.getenv('DB_NAME', 'cologictest'),
         'user': os.getenv('DB_USER', 'testuser'),
         'password': os.getenv('DB_PASSWORD', 'gE5RtMsbrvkqBYw'),

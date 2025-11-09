@@ -22,7 +22,7 @@ app.config['JWT_REFRESH_TOKEN_EXPIRES'] = timedelta(days=30)
 app.config['SQLALCHEMY_DATABASE_URI'] = (
     f"postgresql://{os.getenv('DB_USER', 'testuser')}:"
     f"{os.getenv('DB_PASSWORD', 'gE5RtMsbrvkqBYw')}@"
-    f"{os.getenv('DB_HOST', '34.121.161.198')}:"
+    f"{os.getenv('DB_HOST', '34.55.139.116')}:"
     f"{os.getenv('DB_PORT', '5432')}/"
     f"{os.getenv('DB_NAME', 'cologictest')}"
 )
