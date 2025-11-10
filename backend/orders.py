@@ -1784,17 +1784,29 @@ def bulk_geocode_stores():
                 'errors': {'script': ['Geocoding script file not found']}
             }), 500
         
+        # Capture database URL while in application context
+        from flask import current_app
+        database_url = current_app.config['SQLALCHEMY_DATABASE_URI']
+        
         def run_bulk_geocoding():
             """Run bulk geocoding in background"""
             try:
                 print("🔧 Setting up environment for bulk geocoding...")
-                # Set environment variables
+                # Set environment variables (ensure all values are strings)
                 env = os.environ.copy()
-                env['GOOGLE_MAPS_API_KEY'] = os.getenv('GOOGLE_MAPS_API_KEY')
-                env['DATABASE_URL'] = os.getenv('DATABASE_URL')
                 
-                print(f"🗺️  API Key available: {bool(env.get('GOOGLE_MAPS_API_KEY'))}")
-                print(f"🗄️  Database URL available: {bool(env.get('DATABASE_URL'))}")
+                # Get environment variables and ensure they're strings
+                google_api_key = os.getenv('GOOGLE_MAPS_API_KEY')
+                
+                # Use the database URL passed from the main thread
+                if google_api_key:
+                    env['GOOGLE_MAPS_API_KEY'] = str(google_api_key)
+                if database_url:
+                    env['DATABASE_URL'] = str(database_url)
+                
+                print(f"🗺️  API Key available: {bool(google_api_key)}")
+                print(f"🗄️  Database URL available: {bool(database_url)}")
+                print(f"🔗 Database URL: {database_url}")  # Debug info
                 
                 # Run the script
                 print("▶️  Executing bulk geocoding script...")
@@ -1803,8 +1815,13 @@ def bulk_geocode_stores():
                 ], env=env, capture_output=True, text=True, timeout=3600)  # 1 hour timeout
                 
                 # Log the result
-                print(f"✅ Bulk geocoding completed with return code: {result.returncode}")
-                logger.info(f"Bulk geocoding completed with return code: {result.returncode}")
+                if result.returncode == 0:
+                    print(f"✅ Bulk geocoding completed successfully (return code: {result.returncode})")
+                    logger.info(f"Bulk geocoding completed successfully with return code: {result.returncode}")
+                else:
+                    print(f"❌ Bulk geocoding failed (return code: {result.returncode})")
+                    logger.error(f"Bulk geocoding failed with return code: {result.returncode}")
+                
                 if result.stdout:
                     print(f"📤 Stdout: {result.stdout[:500]}...")  # First 500 chars
                     logger.info(f"Bulk geocoding stdout: {result.stdout}")
@@ -1847,8 +1864,6 @@ def bulk_geocode_stores():
 def get_geocoding_status():
     """Get status of stores that need geocoding"""
     try:
-        print("🔍 Getting geocoding status...")
-        
         # Count stores needing geocoding
         query = """
         SELECT 
@@ -1867,9 +1882,7 @@ def get_geocoding_status():
         WHERE (address IS NOT NULL AND TRIM(address) != '')
         """
         
-        print(f"📊 Executing query: {query}")
         result = db.session.execute(text(query)).fetchone()
-        print(f"📈 Query result: {result}")
         
         response_data = {
             'isSuccess': True,
@@ -1885,11 +1898,9 @@ def get_geocoding_status():
             }
         }
         
-        print(f"✅ Returning response: {response_data}")
         return jsonify(response_data)
         
     except Exception as e:
-        print(f"❌ Error getting geocoding status: {e}")
         logger.error(f"Error getting geocoding status: {e}")
         return jsonify({
             'isSuccess': False,

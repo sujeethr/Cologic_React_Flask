@@ -225,6 +225,18 @@ class BulkGeocoder:
                 
                 data = response.json()
                 
+                # Print full API response for debugging
+                # print(f"[API] Google Maps API Response:")
+                # print(f"   Status: {data.get('status', 'Unknown')}")
+                # print(f"   Results count: {len(data.get('results', []))}")
+                # if data.get('results'):
+                #     result = data['results'][0]
+                #     print(f"   Formatted address: {result.get('formatted_address', 'N/A')}")
+                #     location = result.get('geometry', {}).get('location', {})
+                #     print(f"   Coordinates: {location.get('lat', 'N/A')}, {location.get('lng', 'N/A')}")
+                #     print(f"   Place ID: {result.get('place_id', 'N/A')}")
+                #     print(f"   Types: {result.get('types', [])}")
+                
                 if data['status'] == 'OK' and data['results']:
                     result = data['results'][0]
                     location = result['geometry']['location']
@@ -290,55 +302,42 @@ class BulkGeocoder:
             SET 
                 latitude = %s,
                 longitude = %s,
-                google_place_id = %s,
-                updated_at = NOW()
+                google_place_id = %s
             WHERE store_id = %s
             """
+            
+            # Print SQL and parameters for debugging
+            # print(f"[SQL] Executing SQL UPDATE:")
+            # print(f"   Query: {update_query.strip()}")
+            # print(f"   Params: latitude={latitude}, longitude={longitude}, place_id={google_place_id}, store_id={store_id}")
             
             cursor.execute(update_query, (latitude, longitude, google_place_id, store_id))
             conn.commit()
             
+            # Check if row was actually updated
+            rows_affected = cursor.rowcount
+            # print(f"[SQL] Rows affected: {rows_affected}")
+            
             cursor.close()
             conn.close()
             
-            logger.debug(f"Updated store {store_id} coordinates: ({latitude}, {longitude}) [Place ID: {google_place_id}]")
-            return True
+            if rows_affected > 0:
+                # print(f"[SUCCESS] Successfully updated store {store_id} coordinates: ({latitude}, {longitude}) [Place ID: {google_place_id}]")
+                return True
+            else:
+                print(f"[WARNING] No rows updated for store {store_id} - store may not exist")
+                return False
             
         except Exception as e:
+            print(f"[ERROR] Database error updating store {store_id}: {e}")
             logger.error(f"Error updating store {store_id} coordinates: {e}")
             return False
-    
-    def create_backup(self) -> bool:
-        """Create backup of current store coordinates"""
-        try:
-            conn = self.get_database_connection()
-            cursor = conn.cursor()
-            
-            backup_table = f"stores_coordinates_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}"
-            
-            backup_query = f"""
-            CREATE TABLE backup.{backup_table} AS 
-            SELECT store_id, store_name, latitude, longitude, updated_at 
-            FROM inventory.stores 
-            WHERE latitude IS NOT NULL AND longitude IS NOT NULL
-            """
-            
-            cursor.execute(backup_query)
-            conn.commit()
-            
-            cursor.close()
-            conn.close()
-            
-            logger.info(f"Created backup table: backup.{backup_table}")
-            return True
-            
-        except Exception as e:
-            logger.error(f"Error creating backup: {e}")
-            return False
-    
+
     def process_stores(self, stores: List[Dict]) -> None:
         """Process a list of stores for geocoding"""
         total_stores = len(stores)
+        
+        print(f"Processing {total_stores} stores for bulk geocoding...")
         
         for i, store in enumerate(stores, 1):
             store_id = store['store_id']
@@ -371,13 +370,13 @@ class BulkGeocoder:
                 # Update database
                 if self.update_store_coordinates(store_id, latitude, longitude, place_id):
                     self.stats['successful_updates'] += 1
-                    logger.info(f"✅ Updated store {store_id} coordinates: ({latitude:.6f}, {longitude:.6f}) [Place ID: {place_id}]")
+                    logger.info(f"Updated store {store_id} coordinates: ({latitude:.6f}, {longitude:.6f}) [Place ID: {place_id}]")
                 else:
                     self.stats['database_errors'] += 1
-                    logger.error(f"❌ Failed to update store {store_id} in database")
+                    logger.error(f"Failed to update store {store_id} in database")
             else:
                 self.stats['failed_geocoding'] += 1
-                logger.warning(f"⚠️  Failed to geocode store {store_id}: {full_address}")
+                logger.warning(f"Failed to geocode store {store_id}: {full_address}")
             
             self.stats['total_processed'] += 1
             
@@ -394,14 +393,11 @@ class BulkGeocoder:
     
     def run(self):
         """Main execution method"""
-        logger.info("🚀 Starting bulk geocoding process...")
+        logger.info("Starting bulk geocoding process...")
         
         try:
-            # Create backup
-            logger.info("Creating backup of existing coordinates...")
-            if not self.create_backup():
-                logger.error("Failed to create backup. Aborting.")
-                return False
+            # Skip backup for now - will implement later if needed
+            logger.info("Starting bulk geocoding process...")
             
             # Get stores needing geocoding
             logger.info("Fetching stores needing geocoding...")
@@ -421,7 +417,7 @@ class BulkGeocoder:
             end_time = time.time()
             duration = end_time - start_time
             
-            logger.info("🎉 Bulk geocoding completed!")
+            logger.info("Bulk geocoding completed!")
             logger.info("=== Final Statistics ===")
             for key, value in self.stats.items():
                 logger.info(f"{key.replace('_', ' ').title()}: {value}")
@@ -440,7 +436,7 @@ class BulkGeocoder:
 
 def main():
     """Main entry point"""
-    print("🗺️  Cologic Store Bulk Geocoding Script")
+    print("Cologic Store Bulk Geocoding Script")
     print("=" * 50)
     
     try:
@@ -448,14 +444,14 @@ def main():
         success = geocoder.run()
         
         if success:
-            print("\n✅ Bulk geocoding completed successfully!")
+            print("\n[SUCCESS] Bulk geocoding completed successfully!")
             return 0
         else:
-            print("\n❌ Bulk geocoding failed!")
+            print("\n[ERROR] Bulk geocoding failed!")
             return 1
             
     except Exception as e:
-        print(f"\n💥 Fatal error: {e}")
+        print(f"\n[FATAL] Fatal error: {e}")
         return 1
 
 if __name__ == "__main__":

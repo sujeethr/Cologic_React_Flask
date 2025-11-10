@@ -540,20 +540,18 @@ const StoresManagement: React.FC = () => {
           if (result.isSuccess) {
             showSnackbar(result.message || 'Bulk geocoding started successfully', 'success');
             
-            // Poll for updates every 5 seconds
-            const pollInterval = setInterval(async () => {
-              console.log('🔄 Polling for geocoding status updates...');
+            // Instead of polling, we'll update the geocoding status locally
+            // The bulk geocoding modal will handle progress tracking
+            setBulkGeocodingInProgress(true);
+            
+            // Set a timeout to refresh data once at the end (estimated completion time)
+            setTimeout(async () => {
+              console.log('⏰ Refreshing data after bulk geocoding completion...');
               await loadGeocodingStatus();
               await loadStores();
-            }, 5000);
-
-            // Stop polling after 5 minutes
-            setTimeout(() => {
-              console.log('⏰ Stopping polling after 5 minutes...');
-              clearInterval(pollInterval);
               setBulkGeocodingInProgress(false);
               showSnackbar('Bulk geocoding process completed. Check logs for details.', 'success');
-            }, 300000); // 5 minutes
+            }, 1800000); // 30 minutes estimated completion time for ~728 stores
           } else {
             console.error('❌ Bulk geocoding API error:', result.message);
             showSnackbar(result.message || 'Failed to start bulk geocoding', 'error');
