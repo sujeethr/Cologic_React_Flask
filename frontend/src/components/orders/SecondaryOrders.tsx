@@ -49,6 +49,7 @@ import {
 import { SecondaryOrder } from '../../types/orders';
 import { ordersApiService } from '../../services/ordersApi';
 import SecondaryOrderForm from './SecondaryOrderForm';
+import RouteOptimizationModal from './RouteOptimizationModal';
 
 // Resizable Table Cell Component
 const ResizableTableCell: React.FC<{
@@ -158,6 +159,11 @@ const SecondaryOrders: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<string>('order_date');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  
+  // Route optimization modal state
+  const [routeModalOpen, setRouteModalOpen] = useState(false);
+  const [selectedTripId, setSelectedTripId] = useState<number | null>(null);
+  
   const [columnFilters, setColumnFilters] = useState<{[key: string]: string}>({});
   const [columnWidths, setColumnWidths] = useState<{[key: string]: number}>({
     order_number: 120,
@@ -338,6 +344,13 @@ const SecondaryOrders: React.FC = () => {
   const handleChangeRowsPerPage = (event: React.ChangeEvent<HTMLInputElement>) => {
     setRowsPerPage(parseInt(event.target.value, 10));
     setPage(0);
+  };
+
+  const handleTripClick = (tripId?: number) => {
+    if (tripId) {
+      setSelectedTripId(tripId);
+      setRouteModalOpen(true);
+    }
   };
 
   if (loading) {
@@ -692,7 +705,30 @@ const SecondaryOrders: React.FC = () => {
                       <TableCell align="right" sx={{ fontSize: '0.8rem', fontWeight: 500 }}>
                         {order.cologic_charges || '-'}
                       </TableCell>
-                      <TableCell sx={{ fontSize: '0.8rem' }}>{order.driver || '-'}</TableCell>
+                      <TableCell sx={{ fontSize: '0.8rem' }}>
+                        {order.driver && order.driver !== '-' ? (
+                          <Button
+                            variant="text"
+                            size="small"
+                            onClick={() => handleTripClick(order.trip_assigned)}
+                            sx={{
+                              fontSize: '0.8rem',
+                              textTransform: 'none',
+                              minWidth: 'auto',
+                              padding: '2px 4px',
+                              color: 'primary.main',
+                              '&:hover': {
+                                backgroundColor: 'primary.light',
+                                color: 'primary.contrastText'
+                              }
+                            }}
+                          >
+                            {order.driver}
+                          </Button>
+                        ) : (
+                          order.driver || '-'
+                        )}
+                      </TableCell>
                       <TableCell sx={{ fontSize: '0.8rem' }}>
                         {order.order_date ? new Date(order.order_date).toLocaleDateString('en-US', {
                           year: '2-digit',
@@ -845,6 +881,16 @@ const SecondaryOrders: React.FC = () => {
           }}
         />
       </Dialog>
+
+      {/* Route Optimization Modal */}
+      <RouteOptimizationModal
+        open={routeModalOpen}
+        tripId={selectedTripId}
+        onClose={() => {
+          setRouteModalOpen(false);
+          setSelectedTripId(null);
+        }}
+      />
     </Box>
   );
 };

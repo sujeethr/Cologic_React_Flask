@@ -19,6 +19,16 @@ class OrdersApiService {
     return response.json();
   }
 
+  // Generic GET method
+  async get(endpoint: string) {
+    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method: 'GET',
+      headers: this.getAuthHeaders(),
+    });
+
+    return this.handleResponse(response);
+  }
+
   // Secondary Orders API
   async getSecondaryOrders(params?: {
     page?: number;

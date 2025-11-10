@@ -178,6 +178,8 @@ class Warehouse(db.Model):
     wh_type = db.Column('wh_type', db.Text)
     brand_id = db.Column('brand_id', db.Integer)
     warehouse_parent_city_id = db.Column('warehouse_parent_city_id', db.Integer)
+    latitude = db.Column('latitude', db.Numeric(12, 8))
+    longitude = db.Column('longitude', db.Numeric(12, 8))
     
     def to_dict(self):
         return {
@@ -186,7 +188,9 @@ class Warehouse(db.Model):
             'warehouse_parent_city': self.warehouse_parent_city,
             'wh_type': self.wh_type,
             'brand_id': self.brand_id,
-            'warehouse_parent_city_id': self.warehouse_parent_city_id
+            'warehouse_parent_city_id': self.warehouse_parent_city_id,
+            'latitude': float(self.latitude) if self.latitude else None,
+            'longitude': float(self.longitude) if self.longitude else None
         }
 
 class Inventory(db.Model):

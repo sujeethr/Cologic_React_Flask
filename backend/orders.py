@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from models import db, SecondaryOrder, SecondaryOrderDetail, Inventory, CologicUser, Brand, Store, Product, Trip, Vehicle
+from models import db, SecondaryOrder, SecondaryOrderDetail, Inventory, CologicUser, Brand, Store, Product, Trip, Vehicle, Warehouse
 from sqlalchemy import text, func
 from datetime import datetime, UTC, timedelta, date
 import uuid
@@ -1905,5 +1905,212 @@ def get_geocoding_status():
         return jsonify({
             'isSuccess': False,
             'message': f'Error getting geocoding status: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+
+# ==================== TRIP ROUTES ENDPOINTS ====================
+
+@orders_bp.route('/trip-routes/<int:trip_id>', methods=['GET'])
+@jwt_required()
+def get_trip_routes(trip_id):
+    """Get trip details with outlets, coordinates, orders, and their status for route optimization"""
+    try:
+        print(f"🗺️ Getting trip routes for trip_id: {trip_id}")
+        
+        # Get trip information
+        trip = db.session.query(Trip).filter(Trip.trip_id == trip_id).first()
+        if not trip:
+            return jsonify({
+                'isSuccess': False,
+                'message': f'Trip {trip_id} not found',
+                'errors': {'trip': ['Trip not found']}
+            }), 404
+        
+        # Get vehicle information
+        vehicle = None
+        if trip.trip_vehicle_id:
+            vehicle = db.session.query(Vehicle).filter(
+                Vehicle.vehicleid == trip.trip_vehicle_id
+            ).first()
+        
+        # Get warehouse information for the starting point
+        warehouse = None
+        warehouse_lat = None
+        warehouse_lng = None
+        
+        # Get all orders for this trip to check warehouse consistency
+        trip_orders = db.session.query(SecondaryOrder).filter(
+            SecondaryOrder.trip_assigned == trip_id
+        ).all()
+        
+        if not trip_orders:
+            print(f"⚠️ No orders found for trip {trip_id}")
+            return jsonify({
+                'isSuccess': False,
+                'message': f'No orders found for trip {trip_id}',
+                'errors': {'trip': ['No orders assigned to this trip']}
+            }), 404
+        
+        # Check warehouse consistency across all orders
+        origin_warehouses = set()
+        for order in trip_orders:
+            if order.origin_warehouse_id:
+                origin_warehouses.add(order.origin_warehouse_id)
+        
+        if len(origin_warehouses) > 1:
+            print(f"⚠️ Trip {trip_id} has orders from multiple warehouses: {origin_warehouses}")
+        elif len(origin_warehouses) == 0:
+            print(f"⚠️ Trip {trip_id} has no orders with warehouse information")
+        
+        # Use the most common warehouse (or first one if tied)
+        if origin_warehouses:
+            primary_warehouse_id = max(origin_warehouses, 
+                key=lambda wh_id: sum(1 for order in trip_orders if order.origin_warehouse_id == wh_id))
+            
+            warehouse = db.session.query(Warehouse).filter(
+                Warehouse.warehouse_id == primary_warehouse_id
+            ).first()
+            
+            if warehouse:
+                # Use warehouse coordinates if available
+                if warehouse.latitude and warehouse.longitude:
+                    warehouse_lat = float(warehouse.latitude)
+                    warehouse_lng = float(warehouse.longitude)
+                    print(f"✅ Using warehouse coordinates: {warehouse.warehouse_name} ({warehouse_lat}, {warehouse_lng})")
+                else:
+                    print(f"⚠️ Warehouse {warehouse.warehouse_name} has no coordinates")
+        
+        # If no warehouse coordinates, log the fallback strategy
+        if not warehouse_lat or not warehouse_lng:
+            print(f"🔄 Will use outlet centroid as fallback for trip {trip_id}")
+        
+        # Get all orders for this trip with store and brand information
+        orders_query = db.session.query(
+            SecondaryOrder,
+            Store.store_name,
+            Store.latitude,
+            Store.longitude,
+            Store.address,
+            Brand.brand_name
+        ).join(
+            Store, SecondaryOrder.store_id == Store.store_id
+        ).outerjoin(
+            Brand, SecondaryOrder.order_brand == Brand.brand_id
+        ).filter(
+            SecondaryOrder.trip_assigned == trip_id
+        ).order_by(SecondaryOrder.order_no)
+        
+        orders_data = orders_query.all()
+        
+        if not orders_data:
+            print(f"⚠️ No orders found for trip {trip_id}")
+            return jsonify({
+                'isSuccess': True,
+                'data': {
+                    'trip_info': trip.to_dict(),
+                    'vehicle_info': vehicle.to_dict() if vehicle else None,
+                    'outlets': []
+                }
+            })
+        
+        # Group orders by store (outlet)
+        outlets_dict = {}
+        for order, store_name, lat, lng, address, brand_name in orders_data:
+            store_id = order.store_id
+            
+            if store_id not in outlets_dict:
+                outlets_dict[store_id] = {
+                    'store_id': store_id,
+                    'store_name': store_name or f'Store {store_id}',
+                    'address': address or '',
+                    'latitude': float(lat) if lat else None,
+                    'longitude': float(lng) if lng else None,
+                    'orders': []
+                }
+            
+            # Add order details
+            order_detail = {
+                'order_no': order.order_no,
+                'order_number': order.order_number or f'ORD-{order.order_no}',
+                'brand_name': brand_name or 'Unknown Brand',
+                'status': order.order_status or 'Pending',
+                'order_qty': order.order_qty or 0,
+                'invoice_amount': float(order.invoice_amount) if order.invoice_amount else 0.0,
+                'delivery_reqd_date': order.delivery_reqd_date.strftime('%Y-%m-%d') if order.delivery_reqd_date else None,
+                'booking_date': order.booking_date.isoformat() if order.booking_date else None,
+                'invoice_id': order.invoice_id or '',
+                'order_city': order.order_city or '',
+                'order_locality': order.order_locality or ''
+            }
+            outlets_dict[store_id]['orders'].append(order_detail)
+        
+        # Convert to list and add summary info for each outlet
+        outlets = []
+        for store_id, outlet_data in outlets_dict.items():
+            # Calculate outlet summary
+            total_orders = len(outlet_data['orders'])
+            total_qty = sum(order['order_qty'] for order in outlet_data['orders'])
+            total_amount = sum(order['invoice_amount'] for order in outlet_data['orders'])
+            
+            # Determine outlet status based on orders
+            statuses = [order['status'] for order in outlet_data['orders']]
+            if all(status in ['Completed', 'Delivered'] for status in statuses):
+                outlet_status = 'Completed'
+            elif any(status in ['In Progress', 'Loading'] for status in statuses):
+                outlet_status = 'In Progress'
+            else:
+                outlet_status = 'Pending'
+            
+            outlet_data.update({
+                'total_orders': total_orders,
+                'total_qty': total_qty,
+                'total_amount': total_amount,
+                'status': outlet_status
+            })
+            
+            outlets.append(outlet_data)
+        
+        # Sort outlets by store_id for consistent ordering
+        outlets.sort(key=lambda x: x['store_id'])
+        
+        print(f"✅ Found {len(outlets)} outlets with {len(orders_data)} total orders for trip {trip_id}")
+        
+        response_data = {
+            'trip_info': {
+                'trip_id': trip.trip_id,
+                'trip_date': trip.trip_date.isoformat() if trip.trip_date else None,
+                'trip_city': trip.trip_city,
+                'trip_type': trip.trip_type,
+                'trip_vehicle_id': trip.trip_vehicle_id,
+                'assigned_driver': trip.assigned_driver
+            },
+            'vehicle_info': {
+                'vehicleid': vehicle.vehicleid,
+                'vehiclename': vehicle.vehiclename,
+                'vehicletype': vehicle.vehicletype,
+                'vehiclecapacity': vehicle.vehiclecapacity,
+                'city': vehicle.city
+            } if vehicle else None,
+            'warehouse_info': {
+                'warehouse_id': warehouse.warehouse_id if warehouse else None,
+                'warehouse_name': warehouse.warehouse_name if warehouse else None,
+                'warehouse_city': warehouse.warehouse_parent_city if warehouse else trip.trip_city,
+                'latitude': warehouse_lat,
+                'longitude': warehouse_lng
+            },
+            'outlets': outlets
+        }
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': response_data
+        })
+        
+    except Exception as e:
+        logger.error(f"Error getting trip routes for trip {trip_id}: {e}")
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error getting trip routes: {str(e)}',
             'errors': {'general': [str(e)]}
         }), 500
