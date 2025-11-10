@@ -44,6 +44,7 @@ import SecondaryOrders from '../orders/SecondaryOrders';
 import PrimaryOrders from '../orders/PrimaryOrders';
 import WarehouseOrders from '../orders/WarehouseOrders';
 import TripPlanningPage from '../orders/TripPlanningPage';
+import DriverAssignmentPage from '../orders/DriverAssignmentPage';
 import ContractsDashboard from '../contracts/ContractsDashboard';
 import WarehouseLoadoutPage from '../warehouse/WarehouseLoadoutPage';
 import SyncFromLive from '../admin/SyncFromLive';
@@ -118,6 +119,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <WarehouseOrders />;
       case 'trip-planning':
         return <TripPlanningPage />;
+      case 'driver-assignment':
+        return <DriverAssignmentPage />;
       case 'warehouse-loadout':
         return <WarehouseLoadoutPage />;
       case 'inward-stock':
@@ -288,21 +291,92 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         {/* Trip Planning Section */}
         <ListItem disablePadding>
           <Tooltip title={!sidebarExpanded ? "Trip Planning" : ""} placement="right">
-            <ListItemButton onClick={() => handleMenuItemClick('trip-planning')}>
+            <ListItemButton onClick={() => sidebarExpanded && handleMenuToggle('tripPlanning')}>
               <ListItemIcon sx={{ minWidth: sidebarExpanded ? 56 : 'auto', justifyContent: 'center' }}>
                 <Route />
               </ListItemIcon>
               {sidebarExpanded && (
-                <ListItemText 
-                  primary="Trip Planning" 
-                  primaryTypographyProps={{ 
-                    fontWeight: 'bold' 
-                  }} 
-                />
+                <>
+                  <ListItemText 
+                    primary="Trip Planning" 
+                    primaryTypographyProps={{ 
+                      fontWeight: 'bold' 
+                    }} 
+                  />
+                  {menuState.tripPlanning ? <ExpandLess /> : <ExpandMore />}
+                </>
               )}
             </ListItemButton>
           </Tooltip>
         </ListItem>
+        <Collapse in={menuState.tripPlanning && sidebarExpanded} timeout="auto" unmountOnExit>
+          <List component="div" disablePadding>
+            <ListItemButton 
+              sx={{ 
+                pl: 5, 
+                backgroundColor: 'rgba(255,255,255,0.05)',
+                '&:hover': {
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                },
+                '&.Mui-selected': {
+                  backgroundColor: 'rgba(255,255,255,0.25)',
+                  borderLeft: '3px solid white',
+                  '&:hover': {
+                    backgroundColor: 'rgba(255,255,255,0.35)',
+                  },
+                },
+              }}
+              selected={activeView === 'trip-planning'}
+              onClick={() => handleMenuItemClick('trip-planning')}
+            >
+              <ListItemIcon sx={{ minWidth: 40 }}>
+                <LocalShipping sx={{ 
+                  fontSize: 20,
+                  color: '#87CEEB' // Light blue color
+                }} />
+              </ListItemIcon>
+              <ListItemText 
+                primary="Vehicle Assignment" 
+                primaryTypographyProps={{ 
+                  fontSize: '14px',
+                  color: activeView === 'trip-planning' ? 'white' : 'rgba(255,255,255,0.9)' 
+                }} 
+              />
+            </ListItemButton>
+            <ListItemButton 
+              sx={{ 
+                pl: 5, 
+                backgroundColor: 'rgba(255,255,255,0.05)',
+                '&:hover': {
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                },
+                '&.Mui-selected': {
+                  backgroundColor: 'rgba(255,255,255,0.25)',
+                  borderLeft: '3px solid white',
+                  '&:hover': {
+                    backgroundColor: 'rgba(255,255,255,0.35)',
+                  },
+                },
+              }}
+              selected={activeView === 'driver-assignment'}
+              onClick={() => handleMenuItemClick('driver-assignment')}
+            >
+              <ListItemIcon sx={{ minWidth: 40 }}>
+                <Assignment sx={{ 
+                  fontSize: 20,
+                  color: '#98FB98' // Light green color
+                }} />
+              </ListItemIcon>
+              <ListItemText 
+                primary="Driver Assignment" 
+                primaryTypographyProps={{ 
+                  fontSize: '14px',
+                  color: activeView === 'driver-assignment' ? 'white' : 'rgba(255,255,255,0.9)' 
+                }} 
+              />
+            </ListItemButton>
+          </List>
+        </Collapse>
 
         {/* Inventory Operations Section */}
         <ListItem disablePadding>

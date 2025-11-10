@@ -594,3 +594,111 @@ class TripAssignment(db.Model):
             })
         
         return result
+
+
+# ============================================================================
+# APP USER MANAGEMENT MODELS (Beat Management System)
+# ============================================================================
+
+class AppUser(db.Model):
+    """Application users including drivers, salesmen, and admins"""
+    __tablename__ = 'appusers'
+    __table_args__ = {'schema': 'inventory'}
+    
+    user_id = db.Column('user_id', db.Integer, primary_key=True)
+    email = db.Column('email', db.String(255), unique=True, nullable=False)
+    name = db.Column('name', db.String(255), nullable=False)
+    role = db.Column('role', db.String(50), nullable=False)  # admin, warehouse_manager, driver, salesman
+    city = db.Column('city', db.String(100))
+    city_id = db.Column('city_id', db.Integer)
+    warehouse_id = db.Column('warehouse_id', db.Integer, db.ForeignKey('inventory.warehouses.warehouse_id'))
+    phone = db.Column('phone', db.String(20))
+    photo_url = db.Column('photo_url', db.Text)
+    is_active = db.Column('is_active', db.Boolean, default=True)
+    last_login = db.Column('last_login', db.DateTime)
+    created_at = db.Column('created_at', db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column('updated_at', db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    created_by = db.Column('created_by', db.Integer)
+    updated_by = db.Column('updated_by', db.Integer)
+    
+    # Relationships
+    warehouse = db.relationship('Warehouse', backref=db.backref('users', lazy=True))
+    trip_assignments = db.relationship('TripDriverAssignment', backref='assigned_user', lazy=True)
+    
+    def to_dict(self, include_assignments=False):
+        result = {
+            'user_id': self.user_id,
+            'email': self.email,
+            'name': self.name,
+            'role': self.role,
+            'city': self.city,
+            'city_id': self.city_id,
+            'warehouse_id': self.warehouse_id,
+            'warehouse_name': self.warehouse.warehouse_name if self.warehouse else None,
+            'phone': self.phone,
+            'photo_url': self.photo_url,
+            'is_active': self.is_active,
+            'last_login': self.last_login.isoformat() if self.last_login else None,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+        }
+        
+        if include_assignments:
+            result['current_assignments'] = [
+                assignment.to_dict() for assignment in self.trip_assignments 
+                if assignment.status in ['assigned', 'accepted', 'in_progress']
+            ]
+        
+        return result
+
+
+class TripDriverAssignment(db.Model):
+    """Beat management: assigns drivers to trips (routes) with vehicles on specific dates"""
+    __tablename__ = 'trip_driver_assignments'
+    __table_args__ = {'schema': 'inventory'}
+    
+    assignment_id = db.Column('assignment_id', db.Integer, primary_key=True)
+    trip_id = db.Column('trip_id', db.Integer, db.ForeignKey('inventory.trips.trip_id'), nullable=False)
+    user_id = db.Column('user_id', db.Integer, db.ForeignKey('inventory.appusers.user_id'), nullable=False)
+    vehicle_id = db.Column('vehicle_id', db.Integer, db.ForeignKey('inventory.vehicles.vehicleiid'))
+    assignment_date = db.Column('assignment_date', db.Date, nullable=False)
+    status = db.Column('status', db.String(20), default='assigned')  # assigned, accepted, in_progress, completed, cancelled
+    assigned_at = db.Column('assigned_at', db.DateTime, default=datetime.utcnow)
+    accepted_at = db.Column('accepted_at', db.DateTime)
+    started_at = db.Column('started_at', db.DateTime)
+    completed_at = db.Column('completed_at', db.DateTime)
+    notes = db.Column('notes', db.Text)
+    created_by = db.Column('created_by', db.Integer)
+    updated_by = db.Column('updated_by', db.Integer)
+    created_at = db.Column('created_at', db.DateTime, default=datetime.utcnow)
+    updated_at = db.Column('updated_at', db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    
+    # Relationships
+    trip = db.relationship('Trip', backref=db.backref('driver_assignments', lazy=True))
+    vehicle = db.relationship('Vehicle', backref=db.backref('driver_assignments', lazy=True))
+    
+    def to_dict(self, include_details=False):
+        result = {
+            'assignment_id': self.assignment_id,
+            'trip_id': self.trip_id,
+            'user_id': self.user_id,
+            'vehicle_id': self.vehicle_id,
+            'assignment_date': self.assignment_date.isoformat() if self.assignment_date else None,
+            'status': self.status,
+            'assigned_at': self.assigned_at.isoformat() if self.assigned_at else None,
+            'accepted_at': self.accepted_at.isoformat() if self.accepted_at else None,
+            'started_at': self.started_at.isoformat() if self.started_at else None,
+            'completed_at': self.completed_at.isoformat() if self.completed_at else None,
+            'notes': self.notes,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+        }
+        
+        if include_details:
+            result.update({
+                'trip_info': self.trip.to_dict() if self.trip else None,
+                'vehicle_info': self.vehicle.to_dict() if self.vehicle else None,
+                'user_info': self.assigned_user.to_dict() if self.assigned_user else None
+            })
+        
+        return result

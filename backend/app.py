@@ -73,6 +73,7 @@ from loadout_api import loadout_bp
 from sync_api import sync_bp
 from primary_orders import primary_orders_bp
 from inventory_movement import inventory_bp
+from beat_management import beat_management_bp
 app.register_blueprint(auth_bp, url_prefix='/api/v1/auth')
 app.register_blueprint(orders_bp, url_prefix='/api/v1/orders')
 app.register_blueprint(primary_orders_bp, url_prefix='/api/v1/primary-orders')
@@ -81,6 +82,7 @@ app.register_blueprint(warehouse_orders_bp, url_prefix='/api/v1')
 app.register_blueprint(loadout_bp, url_prefix='/api/v1/loadout')
 app.register_blueprint(sync_bp, url_prefix='/api/v1/sync')
 app.register_blueprint(inventory_bp, url_prefix='/api/v1/inventory')
+app.register_blueprint(beat_management_bp, url_prefix='/api/v1/beat-management')
 
 # Swagger documentation setup
 swagger_enabled = False
