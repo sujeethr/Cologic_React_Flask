@@ -1384,9 +1384,14 @@ def assign_orders_to_trip():
                 # Convert to list for route optimization
                 outlets = list(outlets_dict.values())
                 
-                # Filter outlets with valid coordinates
+                # Separate outlets with and without coordinates
                 valid_outlets = [outlet for outlet in outlets if outlet['latitude'] and outlet['longitude']]
+                invalid_outlets = [outlet for outlet in outlets if not outlet['latitude'] or not outlet['longitude']]
                 
+                # Create trip assignments
+                assignments_created = []
+                
+                # First, handle outlets WITH coordinates (route optimization)
                 if valid_outlets:
                     # Run route optimization (reuse existing TSP logic)
                     if warehouse_lat and warehouse_lng:
@@ -1397,11 +1402,9 @@ def assign_orders_to_trip():
                         center_lng = sum(outlet['longitude'] for outlet in valid_outlets) / len(valid_outlets)
                         optimized_outlets = solve_trip_tsp(valid_outlets, center_lat, center_lng)
                     
-                    print(f"🗺️ Optimized route for {len(optimized_outlets)} outlets")
+                    print(f"🗺️ Optimized route for {len(optimized_outlets)} outlets with coordinates")
                     
-                    # Create trip assignments with optimized sequence
-                    assignments_created = []
-                    
+                    # Create assignments for optimized outlets (sequence 1, 2, 3, ...)
                     for sequence, outlet in enumerate(optimized_outlets, start=1):
                         store_id = outlet['store_id']
                         
@@ -1425,23 +1428,98 @@ def assign_orders_to_trip():
                                 'invoice_id': order_data['invoice_id'],
                                 'delivery_sequence': sequence
                             })
+
+                # Second, handle outlets WITHOUT coordinates (sequence = 0)
+                if invalid_outlets:
+                    print(f"⚠️ Adding {len(invalid_outlets)} outlets without coordinates (sequence = 0)")
+                    
+                    for outlet in invalid_outlets:
+                        store_id = outlet['store_id']
+                        
+                        # Create assignment for each order/invoice at this store with sequence = 0
+                        for order_data in outlet['orders']:
+                            assignment = TripAssignment(
+                                trip_id=trip.trip_id,
+                                store_id=store_id,
+                                invoice_id=order_data['invoice_id'],
+                                delivery_sequence=0,  # Sequence 0 indicates unknown/manual planning required
+                                assignment_status='assigned',
+                                assigned_by=current_user_id,
+                                assigned_date=datetime.utcnow(),
+                                last_updated=datetime.utcnow()
+                            )
+                            
+                            db.session.add(assignment)
+                            assignments_created.append({
+                                'store_id': store_id,
+                                'store_name': outlet['store_name'],
+                                'invoice_id': order_data['invoice_id'],
+                                'delivery_sequence': 0
+                            })
+                    
+                    route_warnings.append(f"{len(invalid_outlets)} stores without coordinates assigned with sequence = 0 (manual planning required)")
                     
                     # Commit all assignments
                     db.session.commit()
                     
                     print(f"✅ Auto-created {len(assignments_created)} trip assignments for trip {trip.trip_id}")
+                    if invalid_outlets:
+                        print(f"   📍 {len([a for a in assignments_created if a['delivery_sequence'] > 0])} with optimized sequence")
+                        print(f"   ⚠️  {len([a for a in assignments_created if a['delivery_sequence'] == 0])} without coordinates (sequence = 0)")
                     
                     route_optimization_result = {
                         'success': True,
                         'assignments_created': len(assignments_created),
                         'optimized_sequence': assignments_created,
+                        'outlets_with_coordinates': len(valid_outlets),
+                        'outlets_without_coordinates': len(invalid_outlets),
                         'warehouse_coordinates': {
                             'latitude': warehouse_lat,
                             'longitude': warehouse_lng
                         } if warehouse_lat and warehouse_lng else None
                     }
                 else:
-                    route_warnings.append("No outlets with valid coordinates for route optimization")
+                    # No outlets with coordinates, but may have outlets without coordinates
+                    if invalid_outlets:
+                        # Still create assignments for stores without coordinates
+                        for outlet in invalid_outlets:
+                            store_id = outlet['store_id']
+                            
+                            for order_data in outlet['orders']:
+                                assignment = TripAssignment(
+                                    trip_id=trip.trip_id,
+                                    store_id=store_id,
+                                    invoice_id=order_data['invoice_id'],
+                                    delivery_sequence=0,
+                                    assignment_status='assigned',
+                                    assigned_by=current_user_id,
+                                    assigned_date=datetime.utcnow(),
+                                    last_updated=datetime.utcnow()
+                                )
+                                
+                                db.session.add(assignment)
+                                assignments_created.append({
+                                    'store_id': store_id,
+                                    'store_name': outlet['store_name'],
+                                    'invoice_id': order_data['invoice_id'],
+                                    'delivery_sequence': 0
+                                })
+                        
+                        db.session.commit()
+                        print(f"✅ Created {len(assignments_created)} trip assignments (all without coordinates, sequence = 0)")
+                        
+                        route_optimization_result = {
+                            'success': True,
+                            'assignments_created': len(assignments_created),
+                            'optimized_sequence': assignments_created,
+                            'outlets_with_coordinates': 0,
+                            'outlets_without_coordinates': len(invalid_outlets),
+                            'warehouse_coordinates': None
+                        }
+                        
+                        route_warnings.append("All outlets lack coordinates - route optimization not possible, assigned with sequence = 0")
+                    else:
+                        route_warnings.append("No outlets with valid coordinates for route optimization")
             else:
                 route_warnings.append("No orders found for route optimization")
                 
