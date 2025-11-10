@@ -533,3 +533,64 @@ class PrimaryOrderDetail(db.Model):
             'manufacturing_date': self.mfg_date.strftime('%d/%m/%Y') if self.mfg_date else '',
             'expiry_date': self.exp_date.strftime('%d/%m/%Y') if self.exp_date else '',
         }
+
+class TripAssignment(db.Model):
+    """Trip Assignment table for managing trip-store-order relationships"""
+    __tablename__ = 'trip_assignments'
+    __table_args__ = {'schema': 'inventory'}
+    
+    # Primary key
+    assignment_id = db.Column('assignment_id', db.Integer, primary_key=True)
+    
+    # Foreign keys
+    trip_id = db.Column('trip_id', db.Integer, db.ForeignKey('inventory.trips.trip_id'), nullable=False)
+    store_id = db.Column('store_id', db.Integer, db.ForeignKey('inventory.stores.store_id'), nullable=False)
+    invoice_id = db.Column('invoice_id', db.String(50), nullable=False)
+    
+    # Core assignment data
+    delivery_sequence = db.Column('delivery_sequence', db.Integer, nullable=False)
+    assignment_status = db.Column('assignment_status', db.String(20), default='assigned')
+    
+    # Operational tracking
+    estimated_arrival_time = db.Column('estimated_arrival_time', db.DateTime)
+    actual_arrival_time = db.Column('actual_arrival_time', db.DateTime)
+    delivery_notes = db.Column('delivery_notes', db.Text)
+    
+    # Audit trail
+    assigned_date = db.Column('assigned_date', db.DateTime, default=datetime.utcnow)
+    assigned_by = db.Column('assigned_by', db.Integer)
+    last_updated = db.Column('last_updated', db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    updated_by = db.Column('updated_by', db.Integer)
+    
+    # Relationships
+    trip = db.relationship('Trip', backref=db.backref('assignments', lazy=True))
+    store = db.relationship('Store', backref=db.backref('trip_assignments', lazy=True))
+    
+    def to_dict(self, include_store_details=False):
+        """Convert to dictionary"""
+        result = {
+            'assignment_id': self.assignment_id,
+            'trip_id': self.trip_id,
+            'store_id': self.store_id,
+            'invoice_id': self.invoice_id,
+            'delivery_sequence': self.delivery_sequence,
+            'assignment_status': self.assignment_status,
+            'estimated_arrival_time': self.estimated_arrival_time.isoformat() if self.estimated_arrival_time else None,
+            'actual_arrival_time': self.actual_arrival_time.isoformat() if self.actual_arrival_time else None,
+            'delivery_notes': self.delivery_notes,
+            'assigned_date': self.assigned_date.isoformat() if self.assigned_date else None,
+            'assigned_by': self.assigned_by,
+            'last_updated': self.last_updated.isoformat() if self.last_updated else None,
+            'updated_by': self.updated_by
+        }
+        
+        # Include store details if requested
+        if include_store_details and self.store:
+            result.update({
+                'store_name': self.store.store_name,
+                'store_address': self.store.address,
+                'store_latitude': float(self.store.latitude) if self.store.latitude else None,
+                'store_longitude': float(self.store.longitude) if self.store.longitude else None
+            })
+        
+        return result

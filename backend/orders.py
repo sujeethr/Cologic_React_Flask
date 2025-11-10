@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from models import db, SecondaryOrder, SecondaryOrderDetail, Inventory, CologicUser, Brand, Store, Product, Trip, Vehicle, Warehouse
+from models import db, SecondaryOrder, SecondaryOrderDetail, Inventory, CologicUser, Brand, Store, Product, Trip, Vehicle, Warehouse, TripAssignment
 from sqlalchemy import text, func
 from datetime import datetime, UTC, timedelta, date
 import uuid
@@ -2112,5 +2112,424 @@ def get_trip_routes(trip_id):
         return jsonify({
             'isSuccess': False,
             'message': f'Error getting trip routes: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+# ==================== TRIP CONFIRMATION ENDPOINTS ====================
+
+@orders_bp.route('/trips/<int:trip_id>/confirm', methods=['POST'])
+@jwt_required()
+def confirm_trip_with_route_optimization(trip_id):
+    """
+    Confirm trip and create optimized assignments in trip_assignments table
+    1. Get all orders assigned to trip (from secondary_orders.trip_assigned)
+    2. Run route optimization to get delivery sequence
+    3. Populate trip_assignments table with optimized sequence
+    4. Update trip status to 'confirmed'
+    """
+    try:
+        current_user_id = get_jwt_identity()
+        print(f"🎯 Confirming trip {trip_id} with route optimization...")
+        
+        # Check if trip exists
+        trip = db.session.query(Trip).filter(Trip.trip_id == trip_id).first()
+        if not trip:
+            return jsonify({
+                'isSuccess': False,
+                'message': f'Trip {trip_id} not found',
+                'errors': {'trip': ['Trip not found']}
+            }), 404
+        
+        # Get all orders currently assigned to this trip
+        orders_query = db.session.query(
+            SecondaryOrder,
+            Store.store_name,
+            Store.latitude,
+            Store.longitude,
+            Store.address
+        ).join(
+            Store, SecondaryOrder.store_id == Store.store_id
+        ).filter(
+            SecondaryOrder.trip_assigned == trip_id
+        ).order_by(SecondaryOrder.order_no)
+        
+        orders_data = orders_query.all()
+        
+        if not orders_data:
+            return jsonify({
+                'isSuccess': False,
+                'message': f'No orders found for trip {trip_id}',
+                'errors': {'orders': ['No orders assigned to this trip']}
+            }), 400
+        
+        # Get warehouse coordinates for starting point
+        warehouse_lat = None
+        warehouse_lng = None
+        
+        # Get unique origin warehouses from orders
+        trip_orders = [order for order, _, _, _, _ in orders_data]
+        origin_warehouses = list(set([
+            order.origin_warehouse_id for order in trip_orders 
+            if order.origin_warehouse_id is not None
+        ]))
+        
+        if origin_warehouses:
+            # Use the most common warehouse
+            primary_warehouse_id = max(origin_warehouses, 
+                key=lambda wh_id: sum(1 for order in trip_orders if order.origin_warehouse_id == wh_id))
+            
+            warehouse = db.session.query(Warehouse).filter(
+                Warehouse.warehouse_id == primary_warehouse_id
+            ).first()
+            
+            if warehouse and warehouse.latitude and warehouse.longitude:
+                warehouse_lat = float(warehouse.latitude)
+                warehouse_lng = float(warehouse.longitude)
+                print(f"✅ Using warehouse coordinates: {warehouse.warehouse_name} ({warehouse_lat}, {warehouse_lng})")
+        
+        # Group orders by store for route optimization
+        outlets_dict = {}
+        for order, store_name, lat, lng, address in orders_data:
+            store_id = order.store_id
+            
+            if store_id not in outlets_dict:
+                outlets_dict[store_id] = {
+                    'store_id': store_id,
+                    'store_name': store_name or f'Store {store_id}',
+                    'latitude': float(lat) if lat else None,
+                    'longitude': float(lng) if lng else None,
+                    'address': address or '',
+                    'orders': []
+                }
+            
+            outlets_dict[store_id]['orders'].append({
+                'order_no': order.order_no,
+                'invoice_id': order.invoice_id or f'INV-{order.order_no}'
+            })
+        
+        # Convert to list for route optimization
+        outlets = list(outlets_dict.values())
+        
+        # Filter outlets with valid coordinates
+        valid_outlets = [outlet for outlet in outlets if outlet['latitude'] and outlet['longitude']]
+        
+        if not valid_outlets:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'No outlets have valid coordinates for route optimization',
+                'errors': {'coordinates': ['All stores must have latitude/longitude coordinates']}
+            }), 400
+        
+        # Run route optimization (reuse existing TSP logic)
+        if warehouse_lat and warehouse_lng:
+            optimized_outlets = solve_trip_tsp(valid_outlets, warehouse_lat, warehouse_lng)
+        else:
+            # Fallback: use outlet centroid as starting point
+            center_lat = sum(outlet['latitude'] for outlet in valid_outlets) / len(valid_outlets)
+            center_lng = sum(outlet['longitude'] for outlet in valid_outlets) / len(valid_outlets)
+            optimized_outlets = solve_trip_tsp(valid_outlets, center_lat, center_lng)
+        
+        print(f"🗺️ Optimized route for {len(optimized_outlets)} outlets")
+        
+        # Create trip assignments with optimized sequence
+        assignments_created = []
+        
+        for sequence, outlet in enumerate(optimized_outlets, start=1):
+            store_id = outlet['store_id']
+            
+            # Create assignment for each order/invoice at this store
+            for order_data in outlet['orders']:
+                assignment = TripAssignment(
+                    trip_id=trip_id,
+                    store_id=store_id,
+                    invoice_id=order_data['invoice_id'],
+                    delivery_sequence=sequence,
+                    assignment_status='assigned',
+                    assigned_by=current_user_id,
+                    assigned_date=datetime.utcnow(),
+                    last_updated=datetime.utcnow()
+                )
+                
+                db.session.add(assignment)
+                assignments_created.append({
+                    'store_id': store_id,
+                    'store_name': outlet['store_name'],
+                    'invoice_id': order_data['invoice_id'],
+                    'delivery_sequence': sequence
+                })
+        
+        # Commit all assignments
+        db.session.commit()
+        
+        print(f"✅ Created {len(assignments_created)} trip assignments for trip {trip_id}")
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': f'Trip {trip_id} confirmed with optimized route',
+            'data': {
+                'trip_id': trip_id,
+                'assignments_created': len(assignments_created),
+                'optimized_sequence': assignments_created,
+                'warehouse_coordinates': {
+                    'latitude': warehouse_lat,
+                    'longitude': warehouse_lng
+                } if warehouse_lat and warehouse_lng else None
+            }
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error confirming trip {trip_id}: {e}")
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error confirming trip: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+def solve_trip_tsp(outlets, start_lat, start_lng):
+    """
+    Solve TSP for trip route optimization
+    Reuses the existing TSP logic from the route optimization modal
+    """
+    import math
+    
+    def calculate_distance(lat1, lng1, lat2, lng2):
+        """Calculate distance between two points using Haversine formula"""
+        R = 6371  # Earth's radius in kilometers
+        
+        lat1_rad = math.radians(lat1)
+        lng1_rad = math.radians(lng1)
+        lat2_rad = math.radians(lat2)
+        lng2_rad = math.radians(lng2)
+        
+        dlat = lat2_rad - lat1_rad
+        dlng = lng2_rad - lng1_rad
+        
+        a = math.sin(dlat/2)**2 + math.cos(lat1_rad) * math.cos(lat2_rad) * math.sin(dlng/2)**2
+        c = 2 * math.asin(math.sqrt(a))
+        
+        return R * c
+    
+    if not outlets:
+        return []
+    
+    if len(outlets) == 1:
+        return outlets
+    
+    # Create points list including warehouse as starting point
+    points = [{'lat': start_lat, 'lng': start_lng, 'outlet': None}]  # Warehouse
+    points.extend([{'lat': outlet['latitude'], 'lng': outlet['longitude'], 'outlet': outlet} for outlet in outlets])
+    
+    # Create distance matrix
+    n = len(points)
+    distance_matrix = []
+    
+    for i in range(n):
+        row = []
+        for j in range(n):
+            if i == j:
+                row.append(0)
+            else:
+                distance = calculate_distance(
+                    points[i]['lat'], points[i]['lng'],
+                    points[j]['lat'], points[j]['lng']
+                )
+                row.append(distance)
+        distance_matrix.append(row)
+    
+    # Solve TSP using nearest neighbor algorithm
+    visited = {0}  # Start with warehouse
+    route = []
+    current_index = 0
+    
+    while len(visited) < n:
+        nearest_distance = float('inf')
+        nearest_index = -1
+        
+        for i in range(1, n):  # Skip warehouse (index 0) for destinations
+            if i not in visited:
+                distance = distance_matrix[current_index][i]
+                if distance < nearest_distance:
+                    nearest_distance = distance
+                    nearest_index = i
+        
+        if nearest_index != -1:
+            visited.add(nearest_index)
+            route.append(nearest_index)
+            current_index = nearest_index
+    
+    # Return outlets in optimal order (excluding warehouse)
+    return [points[index]['outlet'] for index in route if points[index]['outlet'] is not None]
+
+@orders_bp.route('/trips/<int:trip_id>/assignments', methods=['GET'])
+@jwt_required()
+def get_trip_assignments(trip_id):
+    """
+    Get pre-computed trip assignments with delivery sequence
+    This replaces the real-time route optimization in the frontend
+    """
+    try:
+        print(f"🗺️ Getting pre-computed assignments for trip {trip_id}")
+        
+        # Get trip information
+        trip = db.session.query(Trip).filter(Trip.trip_id == trip_id).first()
+        if not trip:
+            return jsonify({
+                'isSuccess': False,
+                'message': f'Trip {trip_id} not found',
+                'errors': {'trip': ['Trip not found']}
+            }), 404
+        
+        # Get vehicle information
+        vehicle = None
+        if trip.trip_vehicle_id:
+            vehicle = db.session.query(Vehicle).filter(
+                Vehicle.vehicleid == trip.trip_vehicle_id
+            ).first()
+        
+        # Get warehouse information
+        warehouse_info = {}
+        assignments = db.session.query(TripAssignment).filter(
+            TripAssignment.trip_id == trip_id
+        ).first()
+        
+        if assignments:
+            # Get warehouse info from the first order's warehouse
+            orders_with_warehouse = db.session.query(SecondaryOrder).filter(
+                SecondaryOrder.trip_assigned == trip_id,
+                SecondaryOrder.origin_warehouse_id.isnot(None)
+            ).first()
+            
+            if orders_with_warehouse:
+                warehouse = db.session.query(Warehouse).filter(
+                    Warehouse.warehouse_id == orders_with_warehouse.origin_warehouse_id
+                ).first()
+                
+                if warehouse:
+                    warehouse_info = {
+                        'warehouse_id': warehouse.warehouse_id,
+                        'warehouse_name': warehouse.warehouse_name,
+                        'warehouse_city': warehouse.warehouse_parent_city or trip.trip_city,
+                        'latitude': float(warehouse.latitude) if warehouse.latitude else None,
+                        'longitude': float(warehouse.longitude) if warehouse.longitude else None
+                    }
+        
+        # Get all assignments with store and order details
+        assignments_query = db.session.query(
+            TripAssignment,
+            Store.store_name,
+            Store.latitude,
+            Store.longitude,
+            Store.address,
+            SecondaryOrder.order_no,
+            SecondaryOrder.order_qty,
+            SecondaryOrder.invoice_amount,
+            SecondaryOrder.order_status,
+            Brand.brand_name
+        ).join(
+            Store, TripAssignment.store_id == Store.store_id
+        ).join(
+            SecondaryOrder, TripAssignment.invoice_id == SecondaryOrder.invoice_id
+        ).outerjoin(
+            Brand, SecondaryOrder.order_brand == Brand.brand_id
+        ).filter(
+            TripAssignment.trip_id == trip_id
+        ).order_by(TripAssignment.delivery_sequence, SecondaryOrder.order_no)
+        
+        assignments_data = assignments_query.all()
+        
+        if not assignments_data:
+            return jsonify({
+                'isSuccess': True,
+                'message': f'No assignments found for trip {trip_id}. Trip may not be confirmed yet.',
+                'data': {
+                    'trip_info': trip.to_dict(),
+                    'vehicle_info': vehicle.to_dict() if vehicle else None,
+                    'warehouse_info': warehouse_info,
+                    'outlets': []
+                }
+            })
+        
+        # Group assignments by store and delivery sequence
+        outlets_dict = {}
+        for assignment, store_name, lat, lng, address, order_no, order_qty, invoice_amount, order_status, brand_name in assignments_data:
+            store_id = assignment.store_id
+            sequence = assignment.delivery_sequence
+            
+            # Create unique key for store-sequence combination
+            store_key = f"{store_id}_{sequence}"
+            
+            if store_key not in outlets_dict:
+                outlets_dict[store_key] = {
+                    'store_id': store_id,
+                    'store_name': store_name or f'Store {store_id}',
+                    'address': address or '',
+                    'latitude': float(lat) if lat else None,
+                    'longitude': float(lng) if lng else None,
+                    'delivery_sequence': sequence,
+                    'assignment_status': assignment.assignment_status,
+                    'orders': []
+                }
+            
+            # Add order details
+            order_detail = {
+                'assignment_id': assignment.assignment_id,
+                'order_no': order_no,
+                'invoice_id': assignment.invoice_id,
+                'brand_name': brand_name or 'Unknown Brand',
+                'status': order_status or 'Pending',
+                'order_qty': order_qty or 0,
+                'invoice_amount': float(invoice_amount) if invoice_amount else 0.0
+            }
+            outlets_dict[store_key]['orders'].append(order_detail)
+        
+        # Convert to list and calculate summaries
+        outlets = []
+        for store_key, outlet_data in outlets_dict.items():
+            # Calculate outlet summary
+            total_orders = len(outlet_data['orders'])
+            total_qty = sum(order['order_qty'] for order in outlet_data['orders'])
+            total_amount = sum(order['invoice_amount'] for order in outlet_data['orders'])
+            
+            # Determine outlet status based on assignment status and orders
+            if outlet_data['assignment_status'] == 'completed':
+                outlet_status = 'Completed'
+            elif outlet_data['assignment_status'] == 'loaded-out':
+                outlet_status = 'In Progress'
+            else:
+                outlet_status = 'Pending'
+            
+            outlet_data.update({
+                'total_orders': total_orders,
+                'total_qty': total_qty,
+                'total_amount': total_amount,
+                'status': outlet_status
+            })
+            
+            outlets.append(outlet_data)
+        
+        # Sort by delivery sequence
+        outlets.sort(key=lambda x: x['delivery_sequence'])
+        
+        print(f"✅ Found {len(outlets)} outlets with pre-computed sequences for trip {trip_id}")
+        
+        response_data = {
+            'trip_info': trip.to_dict(),
+            'vehicle_info': vehicle.to_dict() if vehicle else None,
+            'warehouse_info': warehouse_info,
+            'outlets': outlets,
+            'is_pre_computed': True  # Flag to indicate this is from trip_assignments table
+        }
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': response_data
+        })
+        
+    except Exception as e:
+        logger.error(f"Error getting trip assignments for trip {trip_id}: {e}")
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error getting trip assignments: {str(e)}',
             'errors': {'general': [str(e)]}
         }), 500
