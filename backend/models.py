@@ -621,6 +621,37 @@ class AppUser(db.Model):
     created_by = db.Column('created_by', db.Integer)
     updated_by = db.Column('updated_by', db.Integer)
     
+    # Firebase integration columns
+    firebase_uid = db.Column('firebase_uid', db.String(255), unique=True)
+    auth_provider = db.Column('auth_provider', db.String(50), default='firebase')
+    
+    def to_dict(self, include_sensitive=False):
+        result = {
+            'user_id': self.user_id,
+            'email': self.email,
+            'name': self.name,
+            'role': self.role,
+            'city': self.city,
+            'city_id': self.city_id,
+            'warehouse_id': self.warehouse_id,
+            'phone': self.phone,
+            'photo_url': self.photo_url,
+            'is_active': self.is_active,
+            'last_login': self.last_login.isoformat() if self.last_login else None,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'auth_provider': self.auth_provider
+        }
+        
+        if include_sensitive:
+            result['firebase_uid'] = self.firebase_uid
+            result['created_by'] = self.created_by
+            result['updated_by'] = self.updated_by
+        
+        return result
+    created_by = db.Column('created_by', db.Integer)
+    updated_by = db.Column('updated_by', db.Integer)
+    
     # Relationships
     warehouse = db.relationship('Warehouse', backref=db.backref('users', lazy=True))
     trip_assignments = db.relationship('TripDriverAssignment', backref='assigned_user', lazy=True)

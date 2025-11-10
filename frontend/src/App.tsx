@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import { CssBaseline, Box, CircularProgress, Typography } from '@mui/material';
 import LoginForm from './components/auth/LoginForm';
 import Dashboard from './components/layout/Dashboard';
+import MobileApp from './mobile/MobileApp';
 import { User } from './types/auth';
 import { apiService } from './services/api';
 
@@ -226,14 +228,24 @@ function App() {
   return (
     <ThemeProvider theme={theme}>
       <CssBaseline />
-      {!user ? (
-        <LoginForm 
-          onLoginSuccess={handleLoginSuccess}
-          onLoginError={handleLoginError}
-        />
-      ) : (
-        <Dashboard user={user} onLogout={handleLogout} />
-      )}
+      <Router>
+        <Routes>
+          {/* Mobile App Routes */}
+          <Route path="/mobile/*" element={<MobileApp />} />
+          
+          {/* Web App Routes (Default) */}
+          <Route path="/*" element={
+            !user ? (
+              <LoginForm 
+                onLoginSuccess={handleLoginSuccess}
+                onLoginError={handleLoginError}
+              />
+            ) : (
+              <Dashboard user={user} onLogout={handleLogout} />
+            )
+          } />
+        </Routes>
+      </Router>
     </ThemeProvider>
   );
 }
