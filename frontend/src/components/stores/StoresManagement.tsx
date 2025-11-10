@@ -44,18 +44,17 @@ import {
   MyLocation as MyLocationIcon,
   Save as SaveIcon,
   Cancel as CancelIcon,
-  Update as UpdateIcon,
 } from '@mui/icons-material';
-import { Store, StoreFormData, GeocodingResult, MapPosition, StoreFilters, DropdownItem, GeocodingStatus } from '../../types/stores';
+import { Store, StoreFormData, GeocodingResult, MapPosition, StoreFilters, DropdownItem } from '../../types/stores';
 import { ordersApiService } from '../../services/ordersApi';
 import MapAdjustmentModal from './MapAdjustmentModal';
-import BulkGeocodingModal from './BulkGeocodingModal';
 
 const StoresManagement: React.FC = () => {
   const theme = useTheme();
   const mapRef = useRef<HTMLDivElement>(null);
   const googleMapRef = useRef<google.maps.Map | null>(null);
   const markersRef = useRef<google.maps.Marker[]>([]);
+  const clusterRef = useRef<any>(null);
   
   // State management
   const [stores, setStores] = useState<Store[]>([]);
@@ -87,11 +86,6 @@ const StoresManagement: React.FC = () => {
   const [mapAdjustmentOpen, setMapAdjustmentOpen] = useState(false);
   const [adjustingStore, setAdjustingStore] = useState<Store | null>(null);
   
-  // Bulk geocoding state
-  const [bulkGeocodingInProgress, setBulkGeocodingInProgress] = useState(false);
-  const [bulkGeocodingModalOpen, setBulkGeocodingModalOpen] = useState(false);
-  const [geocodingStatus, setGeocodingStatus] = useState<GeocodingStatus | null>(null);
-  
   // Dropdown data
   const [brands, setBrands] = useState<DropdownItem[]>([]);
   const [cities, setCities] = useState<DropdownItem[]>([]);
@@ -110,7 +104,6 @@ const StoresManagement: React.FC = () => {
   // Load dropdown data
   useEffect(() => {
     loadDropdownData();
-    loadGeocodingStatus(); // Load geocoding status on mount
   }, []);
 
   // Filter stores based on search and filters
@@ -225,31 +218,57 @@ const StoresManagement: React.FC = () => {
     markersRef.current.forEach(marker => marker.setMap(null));
     markersRef.current = [];
 
-    // Add markers for stores with coordinates
+    // Clear existing cluster
+    if (clusterRef.current) {
+      try {
+        if (clusterRef.current.clearMarkers) {
+          clusterRef.current.clearMarkers();
+        }
+      } catch (e) {
+        // Ignore cleanup errors
+      }
+      clusterRef.current = null;
+    }
+
+    // Create new markers for stores with coordinates
+    const newMarkers: google.maps.Marker[] = [];
+    
     filteredStores.forEach(store => {
       if (store.latitude && store.longitude) {
         const marker = new google.maps.Marker({
           position: { lat: store.latitude, lng: store.longitude },
-          map: googleMapRef.current,
           title: store.store_name,
           icon: {
-            url: store.status === 'active' ? 
-              'https://maps.google.com/mapfiles/ms/icons/green-dot.png' : 
-              'https://maps.google.com/mapfiles/ms/icons/red-dot.png',
+            path: google.maps.SymbolPath.CIRCLE,
+            fillColor: store.status === 'active' ? '#10B981' : '#EF4444',
+            fillOpacity: 1,
+            strokeColor: store.status === 'active' ? '#059669' : '#DC2626',
+            strokeWeight: 2,
+            scale: 8,
           },
         });
 
         const infoWindow = new google.maps.InfoWindow({
           content: `
-            <div style="padding: 8px;">
-              <h4 style="margin: 0 0 8px 0;">${store.store_name}</h4>
+            <div style="padding: 12px; max-width: 300px;">
+              <h3 style="font-weight: 600; color: #1f2937; margin-bottom: 8px;">${store.store_name}</h3>
               <p style="margin: 4px 0;"><strong>Address:</strong> ${store.address}</p>
               <p style="margin: 4px 0;"><strong>Locality:</strong> ${store.store_locality}</p>
               <p style="margin: 4px 0;"><strong>Brand:</strong> ${store.brand_master}</p>
               <p style="margin: 4px 0;"><strong>Salesman:</strong> ${store.salesman_name}</p>
-              <p style="margin: 4px 0;"><strong>Status:</strong> 
-                <span style="color: ${store.status === 'active' ? 'green' : 'red'};">${store.status}</span>
-              </p>
+              <div style="display: flex; align-items: center; margin-top: 8px;">
+                <div style="width: 8px; height: 8px; background-color: ${
+                  store.status === 'active' ? '#10b981' : '#ef4444'
+                }; border-radius: 50%; margin-right: 8px;"></div>
+                <span style="color: ${store.status === 'active' ? '#059669' : '#dc2626'}; font-weight: 600;">
+                  ${store.status}
+                </span>
+              </div>
+              ${store.google_place_id ? `
+                <p style="margin: 4px 0; font-size: 12px; color: #6b7280;">
+                  <strong>Place ID:</strong> ${store.google_place_id.substring(0, 20)}...
+                </p>
+              ` : ''}
             </div>
           `,
         });
@@ -258,17 +277,68 @@ const StoresManagement: React.FC = () => {
           infoWindow.open(googleMapRef.current, marker);
         });
 
-        markersRef.current.push(marker);
+        newMarkers.push(marker);
       }
     });
 
-    // Adjust map bounds to fit all markers
-    if (markersRef.current.length > 0) {
-      const bounds = new google.maps.LatLngBounds();
-      markersRef.current.forEach(marker => {
-        bounds.extend(marker.getPosition()!);
-      });
-      googleMapRef.current.fitBounds(bounds);
+    // Store markers reference
+    markersRef.current = newMarkers;
+
+    if (newMarkers.length > 0) {
+      // Check if MarkerClusterer is available
+      if (typeof (window as any).markerClusterer?.MarkerClusterer !== 'undefined') {
+        try {
+          const { MarkerClusterer } = (window as any).markerClusterer;
+          
+          clusterRef.current = new MarkerClusterer({
+            map: googleMapRef.current,
+            markers: newMarkers,
+            renderer: {
+              render: ({ count, position }: { count: number; position: any }) => {
+                // Use different colors based on cluster size for better visual distinction
+                const color = count > 25 ? '#FF6B6B' : count > 10 ? '#FFB347' : '#4ECDC4';
+                const size = count > 25 ? 18 : count > 10 ? 15 : 12;
+                
+                return new google.maps.Marker({
+                  position,
+                  icon: {
+                    path: google.maps.SymbolPath.CIRCLE,
+                    fillColor: color,
+                    fillOpacity: 0.8,
+                    strokeColor: '#ffffff',
+                    strokeWeight: 2,
+                    scale: size,
+                  },
+                  label: {
+                    text: String(count),
+                    color: '#ffffff',
+                    fontSize: '11px',
+                    fontWeight: 'bold'
+                  },
+                  title: `${count} stores in this area`,
+                });
+              }
+            }
+          });
+        } catch (error) {
+          console.warn('MarkerClusterer initialization failed, showing individual markers:', error);
+          // Fallback: add markers directly to map
+          newMarkers.forEach(marker => marker.setMap(googleMapRef.current));
+        }
+      } else {
+        console.log('MarkerClusterer not available, showing individual markers');
+        // Fallback: add markers directly to map without clustering
+        newMarkers.forEach(marker => marker.setMap(googleMapRef.current));
+      }
+
+      // Adjust map bounds to fit all markers
+      if (newMarkers.length > 0) {
+        const bounds = new google.maps.LatLngBounds();
+        newMarkers.forEach(marker => {
+          bounds.extend(marker.getPosition()!);
+        });
+        googleMapRef.current.fitBounds(bounds);
+      }
     }
   };
 
@@ -523,95 +593,6 @@ const StoresManagement: React.FC = () => {
     setSnackbar({ ...snackbar, open: false });
   };
 
-  // Bulk geocoding functions
-  const loadGeocodingStatus = async () => {
-    try {
-      const token = localStorage.getItem('access_token'); // Use correct token key
-      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api/v1';
-      
-      const response = await fetch(`${API_BASE_URL}/orders/stores/geocoding-status`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-
-      if (response.ok) {
-        const result = await response.json();
-        if (result.isSuccess) {
-          setGeocodingStatus(result.data);
-        }
-      }
-    } catch (error) {
-      console.error('Error loading geocoding status:', error);
-    }
-  };
-
-  const handleBulkGeocode = async () => {
-    try {
-      console.log('🚀 handleBulkGeocode: Starting bulk geocoding...');
-      setBulkGeocodingInProgress(true);
-      
-      const token = localStorage.getItem('access_token'); // Use correct token key
-      console.log('🔑 Token available:', !!token);
-      
-      const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api/v1';
-      console.log('📞 Making request to', `${API_BASE_URL}/orders/stores/bulk-geocode`);
-      const response = await fetch(`${API_BASE_URL}/orders/stores/bulk-geocode`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Content-Type': 'application/json',
-        },
-      });
-
-      console.log('📡 Bulk geocode response status:', response.status);
-      
-      if (response.ok) {
-        const responseText = await response.text();
-        console.log('📄 Raw bulk geocode response:', responseText);
-        
-        try {
-          const result = JSON.parse(responseText);
-          console.log('✅ Parsed bulk geocode result:', result);
-          
-          if (result.isSuccess) {
-            showSnackbar(result.message || 'Bulk geocoding started successfully', 'success');
-            
-            // Instead of polling, we'll update the geocoding status locally
-            // The bulk geocoding modal will handle progress tracking
-            setBulkGeocodingInProgress(true);
-            
-            // Set a timeout to refresh data once at the end (estimated completion time)
-            setTimeout(async () => {
-              console.log('⏰ Refreshing data after bulk geocoding completion...');
-              await loadGeocodingStatus();
-              await loadStores();
-              setBulkGeocodingInProgress(false);
-              showSnackbar('Bulk geocoding process completed. Check logs for details.', 'success');
-            }, 1800000); // 30 minutes estimated completion time for ~728 stores
-          } else {
-            console.error('❌ Bulk geocoding API error:', result.message);
-            showSnackbar(result.message || 'Failed to start bulk geocoding', 'error');
-            setBulkGeocodingInProgress(false);
-          }
-        } catch (parseError) {
-          console.error('❌ JSON parse error in bulk geocode:', parseError);
-          console.error('Raw response that failed to parse:', responseText);
-          throw new Error('Invalid JSON response from bulk geocode endpoint');
-        }
-      } else {
-        const errorText = await response.text();
-        console.error('❌ HTTP Error in bulk geocode:', response.status, errorText);
-        throw new Error('Failed to start bulk geocoding');
-      }
-    } catch (error) {
-      console.error('❌ Error starting bulk geocoding:', error);
-      showSnackbar('Failed to start bulk geocoding', 'error');
-      setBulkGeocodingInProgress(false);
-    }
-  };
-
   return (
     <Box sx={{ p: 3 }}>
       <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3 }}>
@@ -627,15 +608,6 @@ const StoresManagement: React.FC = () => {
           >
             Refresh
           </Button>
-          <Button
-            variant="outlined"
-            startIcon={<UpdateIcon />}
-            onClick={() => setBulkGeocodingModalOpen(true)}
-            disabled={bulkGeocodingInProgress}
-            color="primary"
-          >
-            {bulkGeocodingInProgress ? 'Updating...' : 'Update All Coordinates'}
-          </Button>
           {/* Temporarily disabled until we have full CRUD endpoints */}
           <Button
             variant="contained"
@@ -647,48 +619,6 @@ const StoresManagement: React.FC = () => {
           </Button>
         </Box>
       </Box>
-
-      {/* Geocoding Status Card */}
-      {geocodingStatus && (
-        <Card sx={{ p: 2, mb: 3, border: bulkGeocodingInProgress ? '2px solid' : '1px solid', borderColor: bulkGeocodingInProgress ? 'primary.main' : 'divider' }}>
-          <Typography variant="h6" gutterBottom>
-            Geocoding Status
-            {bulkGeocodingInProgress && <CircularProgress size={20} sx={{ ml: 2 }} />}
-          </Typography>
-          <Box sx={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-            <Chip 
-              label={`Eligible for Geocoding: ${geocodingStatus.total_stores}`} 
-              color="default" 
-              variant="outlined" 
-            />
-            <Chip 
-              label={`Geocoded: ${geocodingStatus.geocoded}`} 
-              color="success" 
-              variant="outlined" 
-            />
-            <Chip 
-              label={`Need Geocoding: ${geocodingStatus.need_geocoding}`} 
-              color={geocodingStatus.need_geocoding > 0 ? "warning" : "success"} 
-              variant="outlined" 
-            />
-            <Chip 
-              label={`Completion: ${geocodingStatus.completion_percentage}%`} 
-              color={geocodingStatus.completion_percentage === 100 ? "success" : "primary"} 
-              variant="filled" 
-            />
-            {geocodingStatus.total_stores_in_database && geocodingStatus.stores_without_address && (
-              <Tooltip title={`${geocodingStatus.stores_without_address} stores have no address data and are excluded from geocoding`}>
-                <Chip 
-                  label={`Total in DB: ${geocodingStatus.total_stores_in_database}`} 
-                  color="info" 
-                  variant="outlined" 
-                  size="small"
-                />
-              </Tooltip>
-            )}
-          </Box>
-        </Card>
-      )}
 
       {/* View Mode Tabs */}
       <Box sx={{ mb: 3 }}>
@@ -770,9 +700,6 @@ const StoresManagement: React.FC = () => {
             <Typography variant="body2" color="text.secondary">
               Showing {page * rowsPerPage + 1}-{Math.min((page + 1) * rowsPerPage, filteredStores.length)} of {filteredStores.length} stores
               {filteredStores.length !== stores.length && ` (filtered from ${stores.length} total)`}
-            </Typography>
-            <Typography variant="body2" color="text.secondary">
-              {geocodingStatus && `${geocodingStatus.geocoded}/${geocodingStatus.total_stores} geocoded (${geocodingStatus.completion_percentage}%)`}
             </Typography>
           </Box>
           <TableContainer>
@@ -1144,13 +1071,6 @@ const StoresManagement: React.FC = () => {
           onConfirm={handleMapLocationConfirm}
         />
       )}
-
-      {/* Bulk Geocoding Modal */}
-      <BulkGeocodingModal
-        open={bulkGeocodingModalOpen}
-        onClose={() => setBulkGeocodingModalOpen(false)}
-        onStart={handleBulkGeocode}
-      />
 
       {/* Snackbar */}
       <Snackbar

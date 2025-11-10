@@ -1,4 +1,4 @@
-import { SecondaryOrder, InventoryItem } from '../types/orders';
+import { SecondaryOrder } from '../types/orders';
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api/v1';
 

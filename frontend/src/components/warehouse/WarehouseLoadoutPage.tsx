@@ -33,8 +33,7 @@ import {
   Dialog,
   DialogTitle,
   DialogContent,
-  DialogActions,
-  DialogContentText
+  DialogActions
 } from '@mui/material';
 import {
   LocalShipping as TruckIcon,
@@ -95,7 +94,7 @@ const WarehouseLoadoutPage: React.FC = () => {
     } else if (!autoWarehouseSelection) {
       setWarehouseOrders([]);
     }
-  }, [selectedWarehouse]);
+  }, [selectedWarehouse, autoWarehouseSelection]);
 
   // Data loading functions
   const loadCities = async () => {
