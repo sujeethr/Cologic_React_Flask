@@ -124,6 +124,7 @@ interface TripOutlet {
   total_qty: number;
   total_amount: number;
   status: 'Pending' | 'In Progress' | 'Completed';
+  delivery_sequence?: number; // Pre-computed delivery order from trip_assignments
 }
 
 interface TripInfo {
@@ -156,6 +157,7 @@ interface TripRoutesData {
   vehicle_info: VehicleInfo | null;
   warehouse_info: WarehouseInfo;
   outlets: TripOutlet[];
+  is_pre_computed?: boolean; // Flag to indicate pre-computed vs real-time data
 }
 
 interface RouteOptimizationModalProps {
@@ -176,6 +178,7 @@ export const RouteOptimizationModal: React.FC<RouteOptimizationModalProps> = ({
   const [mapLoaded, setMapLoaded] = useState(false);
   const [showDirections, setShowDirections] = useState(false);
   const [loadingDirections, setLoadingDirections] = useState(false);
+  const [confirmingTrip, setConfirmingTrip] = useState(false);
   
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<google.maps.Map | null>(null);
@@ -205,39 +208,32 @@ export const RouteOptimizationModal: React.FC<RouteOptimizationModalProps> = ({
       setLoading(true);
       setError(null);
       
-      const response = await ordersApiService.get(`/orders/trip-routes/${tripId}`);
+      // Use pre-computed trip assignments instead of real-time optimization
+      const response = await ordersApiService.getTripAssignments(tripId);
       
       if (response.isSuccess) {
         setTripData(response.data);
         
-        // Optimize route for outlets with valid coordinates
-        const validOutlets = response.data.outlets.filter(
-          (outlet: TripOutlet) => outlet.latitude && outlet.longitude
-        );
-        
-        if (validOutlets.length > 0) {
-          // Use warehouse coordinates if available, otherwise use city center
-          let warehouseLat = 0;
-          let warehouseLon = 0;
-          
-          if (response.data.warehouse_info?.latitude && response.data.warehouse_info?.longitude) {
-            warehouseLat = response.data.warehouse_info.latitude;
-            warehouseLon = response.data.warehouse_info.longitude;
-          } else {
-            // Fallback: use centroid of all outlets
-            warehouseLat = validOutlets.reduce((sum: number, outlet: TripOutlet) => sum + outlet.latitude!, 0) / validOutlets.length;
-            warehouseLon = validOutlets.reduce((sum: number, outlet: TripOutlet) => sum + outlet.longitude!, 0) / validOutlets.length;
-            console.warn('⚠️ No warehouse coordinates available, using outlet centroid as starting point');
-          }
-          
-          const optimized = solveTSP(validOutlets, warehouseLat, warehouseLon);
-          setOptimizedOutlets(optimized);
+        // Check if we have pre-computed assignments
+        if (response.data.is_pre_computed && response.data.outlets.length > 0) {
+          // Use pre-computed optimized sequence
+          console.log(`✅ Loading pre-computed route with ${response.data.outlets.length} outlets`);
+          setOptimizedOutlets(response.data.outlets);
+        } else if (response.data.outlets.length > 0) {
+          // Fallback: No pre-computed assignments found
+          console.warn('⚠️ No pre-computed assignments found. Trip may not be confirmed yet.');
+          setError('Trip not confirmed yet. Please confirm the trip first to view optimized route.');
+          setOptimizedOutlets([]);
+        } else {
+          console.warn('⚠️ No outlets found for this trip');
+          setError('No outlets found for this trip.');
+          setOptimizedOutlets([]);
         }
       } else {
         setError(response.message || 'Failed to load trip data');
       }
     } catch (error) {
-      console.error('Error loading trip data:', error);
+      console.error('Error loading trip assignments:', error);
       setError('Failed to load trip data');
     } finally {
       setLoading(false);
@@ -693,6 +689,30 @@ export const RouteOptimizationModal: React.FC<RouteOptimizationModalProps> = ({
     // You could show an error snackbar here if needed
   };
 
+  const handleConfirmTrip = async () => {
+    if (!tripId) return;
+    
+    try {
+      setConfirmingTrip(true);
+      console.log(`🎯 Confirming trip ${tripId}...`);
+      
+      const response = await ordersApiService.confirmTrip(tripId);
+      
+      if (response.isSuccess) {
+        console.log(`✅ Trip ${tripId} confirmed successfully`);
+        // Reload trip data to show pre-computed route
+        await loadTripData();
+      } else {
+        setError(response.message || 'Failed to confirm trip');
+      }
+    } catch (error) {
+      console.error('Error confirming trip:', error);
+      setError('Failed to confirm trip');
+    } finally {
+      setConfirmingTrip(false);
+    }
+  };
+
   const clearDirections = () => {
     if (directionsRendererRef.current) {
       if (Array.isArray(directionsRendererRef.current)) {
@@ -723,6 +743,7 @@ export const RouteOptimizationModal: React.FC<RouteOptimizationModalProps> = ({
     setMapLoaded(false);
     setShowDirections(false);
     setLoadingDirections(false);
+    setConfirmingTrip(false);
     setError(null);
     
     onClose();
@@ -745,8 +766,16 @@ export const RouteOptimizationModal: React.FC<RouteOptimizationModalProps> = ({
           <Box display="flex" alignItems="center" gap={1}>
             <RouteIcon color="primary" />
             <Typography variant="h6">
-              Optimize Route - Trip {tripId}
+              {tripData?.is_pre_computed ? 'View Optimized Route' : 'Optimize Route'} - Trip {tripId}
             </Typography>
+            {tripData?.is_pre_computed && (
+              <Chip 
+                label="Confirmed" 
+                color="success" 
+                size="small" 
+                sx={{ ml: 1 }}
+              />
+            )}
           </Box>
           <IconButton onClick={handleClose} size="small">
             <CloseIcon />
@@ -895,7 +924,20 @@ export const RouteOptimizationModal: React.FC<RouteOptimizationModalProps> = ({
           Close
         </Button>
         
-        {tripData && optimizedOutlets.length > 0 && (
+        {/* Show different buttons based on trip state */}
+        {tripData && !tripData.is_pre_computed && (
+          <Button
+            variant="contained"
+            color="primary"
+            startIcon={confirmingTrip ? <CircularProgress size={20} /> : <TruckIcon />}
+            onClick={handleConfirmTrip}
+            disabled={confirmingTrip}
+          >
+            {confirmingTrip ? 'Confirming Trip...' : 'Confirm Trip'}
+          </Button>
+        )}
+        
+        {tripData && tripData.is_pre_computed && optimizedOutlets.length > 0 && (
           <>
             {mapLoaded && (
               <Button

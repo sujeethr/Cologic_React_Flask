@@ -256,6 +256,32 @@ class OrdersApiService {
 
     return this.handleResponse(response);
   }
+
+  // Get pre-computed trip assignments (replaces real-time route optimization)
+  async getTripAssignments(tripId: number) {
+    const response = await fetch(
+      `${API_BASE_URL}/orders/trips/${tripId}/assignments`,
+      {
+        method: 'GET',
+        headers: this.getAuthHeaders(),
+      }
+    );
+
+    return this.handleResponse(response);
+  }
+
+  // Confirm trip with route optimization
+  async confirmTrip(tripId: number) {
+    const response = await fetch(
+      `${API_BASE_URL}/orders/trips/${tripId}/confirm`,
+      {
+        method: 'POST',
+        headers: this.getAuthHeaders(),
+      }
+    );
+
+    return this.handleResponse(response);
+  }
 }
 
 export const ordersApiService = new OrdersApiService();
