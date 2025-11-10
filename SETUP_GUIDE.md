@@ -50,7 +50,7 @@ copy .env.example .env  # Then edit with your database credentials
 Edit `backend/.env`:
 ```env
 # PostgreSQL Database Configuration  
-DB_HOST=34.55.139.116          # Your database host
+DB_HOST=136.116.93.165          # Your database host
 DB_PORT=5432                    # Database port
 DB_NAME=cologictest            # Database name
 DB_USER=testuser               # Database username

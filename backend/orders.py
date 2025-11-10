@@ -1310,13 +1310,164 @@ def assign_orders_to_trip():
                 'success': False,
                 'error': error_msg
             }
+
+        # AUTOMATICALLY CONFIRM TRIP WITH ROUTE OPTIMIZATION
+        print(f"🎯 Auto-confirming trip {trip.trip_id} with route optimization...")
+        route_optimization_result = None
+        route_warnings = []
+        
+        try:
+            from flask_jwt_extended import get_jwt_identity
+            current_user_id = get_jwt_identity()
+            
+            # Get all orders currently assigned to this trip
+            orders_query = db.session.query(
+                SecondaryOrder,
+                Store.store_name,
+                Store.latitude,
+                Store.longitude,
+                Store.address
+            ).join(
+                Store, SecondaryOrder.store_id == Store.store_id
+            ).filter(
+                SecondaryOrder.trip_assigned == trip.trip_id
+            ).order_by(SecondaryOrder.order_no)
+            
+            orders_data = orders_query.all()
+            
+            if orders_data:
+                # Get warehouse coordinates for starting point
+                warehouse_lat = None
+                warehouse_lng = None
+                
+                # Get unique origin warehouses from orders
+                trip_orders = [order for order, _, _, _, _ in orders_data]
+                origin_warehouses = list(set([
+                    order.origin_warehouse_id for order in trip_orders 
+                    if order.origin_warehouse_id is not None
+                ]))
+                
+                if origin_warehouses:
+                    # Use the most common warehouse
+                    primary_warehouse_id = max(origin_warehouses, 
+                        key=lambda wh_id: sum(1 for order in trip_orders if order.origin_warehouse_id == wh_id))
+                    
+                    warehouse = db.session.query(Warehouse).filter(
+                        Warehouse.warehouse_id == primary_warehouse_id
+                    ).first()
+                    
+                    if warehouse and warehouse.latitude and warehouse.longitude:
+                        warehouse_lat = float(warehouse.latitude)
+                        warehouse_lng = float(warehouse.longitude)
+                        print(f"✅ Using warehouse coordinates: {warehouse.warehouse_name} ({warehouse_lat}, {warehouse_lng})")
+
+                # Group orders by store for route optimization
+                outlets_dict = {}
+                for order, store_name, lat, lng, address in orders_data:
+                    store_id = order.store_id
+                    
+                    if store_id not in outlets_dict:
+                        outlets_dict[store_id] = {
+                            'store_id': store_id,
+                            'store_name': store_name or f'Store {store_id}',
+                            'latitude': float(lat) if lat else None,
+                            'longitude': float(lng) if lng else None,
+                            'address': address or '',
+                            'orders': []
+                        }
+                    
+                    outlets_dict[store_id]['orders'].append({
+                        'order_no': order.order_no,
+                        'invoice_id': order.invoice_id or f'INV-{order.order_no}'
+                    })
+
+                # Convert to list for route optimization
+                outlets = list(outlets_dict.values())
+                
+                # Filter outlets with valid coordinates
+                valid_outlets = [outlet for outlet in outlets if outlet['latitude'] and outlet['longitude']]
+                
+                if valid_outlets:
+                    # Run route optimization (reuse existing TSP logic)
+                    if warehouse_lat and warehouse_lng:
+                        optimized_outlets = solve_trip_tsp(valid_outlets, warehouse_lat, warehouse_lng)
+                    else:
+                        # Fallback: use outlet centroid as starting point
+                        center_lat = sum(outlet['latitude'] for outlet in valid_outlets) / len(valid_outlets)
+                        center_lng = sum(outlet['longitude'] for outlet in valid_outlets) / len(valid_outlets)
+                        optimized_outlets = solve_trip_tsp(valid_outlets, center_lat, center_lng)
+                    
+                    print(f"🗺️ Optimized route for {len(optimized_outlets)} outlets")
+                    
+                    # Create trip assignments with optimized sequence
+                    assignments_created = []
+                    
+                    for sequence, outlet in enumerate(optimized_outlets, start=1):
+                        store_id = outlet['store_id']
+                        
+                        # Create assignment for each order/invoice at this store
+                        for order_data in outlet['orders']:
+                            assignment = TripAssignment(
+                                trip_id=trip.trip_id,
+                                store_id=store_id,
+                                invoice_id=order_data['invoice_id'],
+                                delivery_sequence=sequence,
+                                assignment_status='assigned',
+                                assigned_by=current_user_id,
+                                assigned_date=datetime.utcnow(),
+                                last_updated=datetime.utcnow()
+                            )
+                            
+                            db.session.add(assignment)
+                            assignments_created.append({
+                                'store_id': store_id,
+                                'store_name': outlet['store_name'],
+                                'invoice_id': order_data['invoice_id'],
+                                'delivery_sequence': sequence
+                            })
+                    
+                    # Commit all assignments
+                    db.session.commit()
+                    
+                    print(f"✅ Auto-created {len(assignments_created)} trip assignments for trip {trip.trip_id}")
+                    
+                    route_optimization_result = {
+                        'success': True,
+                        'assignments_created': len(assignments_created),
+                        'optimized_sequence': assignments_created,
+                        'warehouse_coordinates': {
+                            'latitude': warehouse_lat,
+                            'longitude': warehouse_lng
+                        } if warehouse_lat and warehouse_lng else None
+                    }
+                else:
+                    route_warnings.append("No outlets with valid coordinates for route optimization")
+            else:
+                route_warnings.append("No orders found for route optimization")
+                
+        except Exception as route_error:
+            print(f"⚠️  Warning: Error during auto route optimization: {route_error}")
+            route_warnings.append(f"Route optimization error: {str(route_error)}")
+            route_optimization_result = {
+                'success': False,
+                'error': str(route_error)
+            }
         
         # Prepare response message
-        base_message = f'Successfully assigned {len(order_updates)} orders to trip'
+        base_message = f'Successfully assigned {len(order_updates)} orders to trip {trip.trip_id}'
+        
+        messages = []
         if warehouse_warnings:
-            response_message = f'{base_message}. Note: {"; ".join(warehouse_warnings)}'
+            messages.extend(warehouse_warnings)
+        if route_warnings:
+            messages.extend(route_warnings)
+        elif route_optimization_result and route_optimization_result.get('success'):
+            messages.append(f"Route optimized with {route_optimization_result['assignments_created']} assignments")
+        
+        if messages:
+            response_message = f'{base_message}. {"; ".join(messages)}'
         else:
-            response_message = base_message
+            response_message = f'{base_message} and confirmed with optimized route'
         
         return jsonify({
             'isSuccess': True,
@@ -1327,7 +1478,9 @@ def assign_orders_to_trip():
                 'orders_assigned': order_updates,
                 'assignment_count': len(order_updates),
                 'warehouse_order': warehouse_result if warehouse_result and warehouse_result.get('success') else None,
-                'warehouse_warnings': warehouse_warnings if warehouse_warnings else None
+                'warehouse_warnings': warehouse_warnings if warehouse_warnings else None,
+                'route_optimization': route_optimization_result,
+                'auto_confirmed': route_optimization_result and route_optimization_result.get('success', False)
             }
         })
         

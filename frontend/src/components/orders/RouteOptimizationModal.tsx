@@ -178,7 +178,6 @@ export const RouteOptimizationModal: React.FC<RouteOptimizationModalProps> = ({
   const [mapLoaded, setMapLoaded] = useState(false);
   const [showDirections, setShowDirections] = useState(false);
   const [loadingDirections, setLoadingDirections] = useState(false);
-  const [confirmingTrip, setConfirmingTrip] = useState(false);
   
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstanceRef = useRef<google.maps.Map | null>(null);
@@ -208,22 +207,17 @@ export const RouteOptimizationModal: React.FC<RouteOptimizationModalProps> = ({
       setLoading(true);
       setError(null);
       
-      // Use pre-computed trip assignments instead of real-time optimization
+      // Load trip assignments (should always be pre-computed now due to auto-confirmation)
       const response = await ordersApiService.getTripAssignments(tripId);
       
       if (response.isSuccess) {
         setTripData(response.data);
         
-        // Check if we have pre-computed assignments
-        if (response.data.is_pre_computed && response.data.outlets.length > 0) {
+        // Check if we have assignments
+        if (response.data.outlets.length > 0) {
           // Use pre-computed optimized sequence
-          console.log(`✅ Loading pre-computed route with ${response.data.outlets.length} outlets`);
+          console.log(`✅ Loading optimized route with ${response.data.outlets.length} outlets`);
           setOptimizedOutlets(response.data.outlets);
-        } else if (response.data.outlets.length > 0) {
-          // Fallback: No pre-computed assignments found
-          console.warn('⚠️ No pre-computed assignments found. Trip may not be confirmed yet.');
-          setError('Trip not confirmed yet. Please confirm the trip first to view optimized route.');
-          setOptimizedOutlets([]);
         } else {
           console.warn('⚠️ No outlets found for this trip');
           setError('No outlets found for this trip.');
@@ -690,27 +684,8 @@ export const RouteOptimizationModal: React.FC<RouteOptimizationModalProps> = ({
   };
 
   const handleConfirmTrip = async () => {
-    if (!tripId) return;
-    
-    try {
-      setConfirmingTrip(true);
-      console.log(`🎯 Confirming trip ${tripId}...`);
-      
-      const response = await ordersApiService.confirmTrip(tripId);
-      
-      if (response.isSuccess) {
-        console.log(`✅ Trip ${tripId} confirmed successfully`);
-        // Reload trip data to show pre-computed route
-        await loadTripData();
-      } else {
-        setError(response.message || 'Failed to confirm trip');
-      }
-    } catch (error) {
-      console.error('Error confirming trip:', error);
-      setError('Failed to confirm trip');
-    } finally {
-      setConfirmingTrip(false);
-    }
+    // This function is no longer needed since trips are auto-confirmed
+    console.log('Trips are now auto-confirmed during creation');
   };
 
   const clearDirections = () => {
@@ -743,7 +718,6 @@ export const RouteOptimizationModal: React.FC<RouteOptimizationModalProps> = ({
     setMapLoaded(false);
     setShowDirections(false);
     setLoadingDirections(false);
-    setConfirmingTrip(false);
     setError(null);
     
     onClose();
@@ -924,20 +898,8 @@ export const RouteOptimizationModal: React.FC<RouteOptimizationModalProps> = ({
           Close
         </Button>
         
-        {/* Show different buttons based on trip state */}
-        {tripData && !tripData.is_pre_computed && (
-          <Button
-            variant="contained"
-            color="primary"
-            startIcon={confirmingTrip ? <CircularProgress size={20} /> : <TruckIcon />}
-            onClick={handleConfirmTrip}
-            disabled={confirmingTrip}
-          >
-            {confirmingTrip ? 'Confirming Trip...' : 'Confirm Trip'}
-          </Button>
-        )}
-        
-        {tripData && tripData.is_pre_computed && optimizedOutlets.length > 0 && (
+        {/* Show action buttons for confirmed trips with outlets */}
+        {tripData && optimizedOutlets.length > 0 && (
           <>
             {mapLoaded && (
               <Button

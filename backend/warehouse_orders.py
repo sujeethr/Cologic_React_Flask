@@ -48,7 +48,7 @@ def get_db_connection():
     # Use direct psycopg2 connection with aggressive timeout settings for faster failure
     try:
         conn = psycopg2.connect(
-            host=os.getenv('DB_HOST', '34.55.139.116'),
+            host=os.getenv('DB_HOST', '136.116.93.165'),
             database=os.getenv('DB_NAME', 'cologictest'),
             user=os.getenv('DB_USER', 'testuser'),
             password=os.getenv('DB_PASSWORD', 'gE5RtMsbrvkqBYw'),
