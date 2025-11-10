@@ -77,7 +77,7 @@ const StoresManagement: React.FC = () => {
   });
   const [filters, setFilters] = useState<StoreFilters>({});
   const [searchQuery, setSearchQuery] = useState('');
-  const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' as 'success' | 'error' });
+  const [snackbar, setSnackbar] = useState({ open: false, message: '', severity: 'success' as 'success' | 'error' | 'info' });
   const [geocoding, setGeocoding] = useState(false);
   const [mapCenter, setMapCenter] = useState<MapPosition>({ lat: 28.6139, lng: 77.2090 }); // Default to Delhi
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -304,6 +304,34 @@ const StoresManagement: React.FC = () => {
     }
   };
 
+  // Function to geocode just city for default coordinates
+  const geocodeCityDefault = async (city: string): Promise<GeocodingResult | null> => {
+    try {
+      const response = await fetch('/api/v1/orders/geocode', {
+        method: 'POST',
+        headers: { 
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${localStorage.getItem('accessToken')}`,
+        },
+        body: JSON.stringify({ address: city }),
+      });
+
+      if (response.ok) {
+        const result = await response.json();
+        if (result.isSuccess) {
+          return result.data;
+        } else {
+          return null;
+        }
+      } else {
+        throw new Error('City geocoding failed');
+      }
+    } catch (error) {
+      console.error('City geocoding error:', error);
+      return null;
+    }
+  };
+
   const handleAddStore = () => {
     setEditingStore(null);
     setFormData({
@@ -397,6 +425,16 @@ const StoresManagement: React.FC = () => {
         if (geocodeResult) {
           formData.latitude = geocodeResult.lat;
           formData.longitude = geocodeResult.lng;
+          formData.google_place_id = geocodeResult.place_id;
+        } else if (formData.store_locality) {
+          // Fallback to city-level coordinates if full address geocoding fails
+          const cityResult = await geocodeCityDefault(formData.store_locality);
+          if (cityResult) {
+            formData.latitude = cityResult.lat;
+            formData.longitude = cityResult.lng;
+            formData.google_place_id = cityResult.place_id;
+            showSnackbar('Using city-level coordinates as default location', 'info');
+          }
         }
       }
 
@@ -467,7 +505,7 @@ const StoresManagement: React.FC = () => {
     setDeleteConfirmOpen(true);
   };
 
-  const showSnackbar = (message: string, severity: 'success' | 'error') => {
+  const showSnackbar = (message: string, severity: 'success' | 'error' | 'info') => {
     setSnackbar({ open: true, message, severity });
   };
 
@@ -945,6 +983,39 @@ const StoresManagement: React.FC = () => {
                 style: { fontSize: '0.875rem' }
               }}
             />
+            
+            {/* Location Map Display */}
+            {formData.latitude && formData.longitude && (
+              <Box sx={{ mt: 2 }}>
+                <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>
+                  📍 Current Store Location
+                </Typography>
+                <Box sx={{ 
+                  width: '100%', 
+                  height: 200, 
+                  borderRadius: 2, 
+                  border: '1px solid', 
+                  borderColor: 'divider', 
+                  overflow: 'hidden',
+                  mb: 1
+                }}>
+                  <iframe
+                    src={`https://www.google.com/maps/embed/v1/place?key=AIzaSyC9oIvU998wyubc3LaKURnQ5RtW7RNT5gw&q=${formData.latitude},${formData.longitude}&zoom=16&maptype=roadmap`}
+                    width="100%"
+                    height="100%"
+                    style={{ border: 0 }}
+                    allowFullScreen
+                    loading="lazy"
+                    referrerPolicy="no-referrer-when-downgrade"
+                    title="Store Location Map"
+                  />
+                </Box>
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'center' }}>
+                  📍 Store location: {formData.latitude.toFixed(6)}, {formData.longitude.toFixed(6)}
+                </Typography>
+              </Box>
+            )}
+            
             <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap' }}>
               <Button
                 variant="outlined"
@@ -970,16 +1041,50 @@ const StoresManagement: React.FC = () => {
                 {geocoding ? 'Geocoding...' : 'Get Coordinates'}
               </Button>
               
-              {editingStore && formData.latitude && formData.longitude && (
-                <Button
-                  variant="outlined"
-                  color="primary"
-                  startIcon={<LocationIcon />}
-                  onClick={() => handleOpenMapAdjustment(editingStore)}
-                >
-                  Adjust on Map
-                </Button>
-              )}
+              {/* Enhanced Adjust on Map button */}
+              <Button
+                variant="outlined"
+                color="primary"
+                startIcon={<LocationIcon />}
+                onClick={async () => {
+                  if (formData.latitude && formData.longitude) {
+                    // Direct adjustment for existing coordinates
+                    setAdjustingStore({
+                      ...editingStore,
+                      latitude: formData.latitude,
+                      longitude: formData.longitude,
+                      store_name: formData.store_name
+                    } as Store);
+                    setMapAdjustmentOpen(true);
+                  } else if (formData.store_locality) {
+                    // Get city-level coordinates first, then open map for adjustment
+                    const cityResult = await geocodeCityDefault(formData.store_locality);
+                    if (cityResult) {
+                      setFormData(prev => ({
+                        ...prev,
+                        latitude: cityResult.lat,
+                        longitude: cityResult.lng,
+                        google_place_id: cityResult.place_id
+                      }));
+                      setAdjustingStore({
+                        ...editingStore,
+                        latitude: cityResult.lat,
+                        longitude: cityResult.lng,
+                        store_name: formData.store_name
+                      } as Store);
+                      setMapAdjustmentOpen(true);
+                      showSnackbar('Using city-level coordinates. Please adjust to exact location.', 'info');
+                    } else {
+                      showSnackbar('Please enter a valid locality first', 'error');
+                    }
+                  } else {
+                    showSnackbar('Please enter locality to set location on map', 'error');
+                  }
+                }}
+                disabled={!formData.store_locality}
+              >
+                {formData.latitude && formData.longitude ? 'Adjust on Map' : 'Set Location on Map'}
+              </Button>
             </Box>
           </Box>
         </DialogContent>
