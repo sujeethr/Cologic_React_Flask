@@ -291,12 +291,14 @@ const MobileRoute: React.FC = () => {
         sx={{ 
           position: 'fixed', 
           bottom: 0, 
-          left: 0, 
-          right: 0, 
+          left: '50%',
+          transform: 'translateX(-50%)',
+          width: '100%',
+          maxWidth: '480px',
           zIndex: 1000,
-          borderTop: '1px solid #e0e0e0'
+          borderTop: '1px solid #e5e7eb'
         }} 
-        elevation={3}
+        elevation={8}
       >
         <BottomNavigation
           value={bottomNavValue}
@@ -305,36 +307,40 @@ const MobileRoute: React.FC = () => {
             const paths = ['dashboard', 'inventory', 'route', 'orders'];
             navigate(`/mobile/${paths[newValue]}`);
           }}
-          sx={{ 
+          showLabels
+          sx={{
             height: 70,
-            '& .MuiBottomNavigationAction-label': {
-              fontSize: '0.75rem',
-              marginTop: '4px'
+            '& .MuiBottomNavigationAction-root': {
+              minWidth: 'auto',
+              px: 1,
+              '&.Mui-selected': {
+                color: '#1976d2'
+              }
             },
-            '& .MuiBottomNavigationAction-label.Mui-selected': {
-              fontSize: '0.85rem'
+            '& .MuiBottomNavigationAction-label': {
+              fontSize: '0.7rem',
+              '&.Mui-selected': {
+                fontSize: '0.75rem',
+                fontWeight: 600
+              }
             }
           }}
         >
-          <BottomNavigationAction 
-            label="Home" 
+          <BottomNavigationAction
+            label="Home"
             icon={<HomeIcon />}
-            sx={{ color: bottomNavValue === 0 ? '#1976d2' : 'inherit' }}
           />
-          <BottomNavigationAction 
-            label="Inventory" 
+          <BottomNavigationAction
+            label="Inventory"
             icon={<InventoryIcon />}
-            sx={{ color: bottomNavValue === 1 ? '#1976d2' : 'inherit' }}
           />
-          <BottomNavigationAction 
-            label="Route" 
+          <BottomNavigationAction
+            label="Route"
             icon={<RouteIconMUI />}
-            sx={{ color: bottomNavValue === 2 ? '#1976d2' : 'inherit' }}
           />
-          <BottomNavigationAction 
-            label="Orders" 
+          <BottomNavigationAction
+            label="Orders"
             icon={<OrdersIcon />}
-            sx={{ color: bottomNavValue === 3 ? '#1976d2' : 'inherit' }}
           />
         </BottomNavigation>
       </Paper>

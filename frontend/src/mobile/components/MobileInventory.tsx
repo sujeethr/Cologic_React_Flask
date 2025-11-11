@@ -11,15 +11,8 @@ import {
   Container,
   Stack,
   Chip,
-  List,
-  ListItem,
-  ListItemText,
   Divider,
   Avatar,
-  LinearProgress,
-  Accordion,
-  AccordionSummary,
-  AccordionDetails,
   Alert,
   CircularProgress,
   BottomNavigation,
@@ -30,11 +23,9 @@ import {
   ArrowBack as BackIcon,
   Inventory as InventoryIconMUI,
   LocalShipping as TruckIcon,
-  ExpandMore as ExpandIcon,
   Home as HomeIcon,
   Route as RouteIcon,
   Assignment as OrdersIcon,
-  CheckCircle as AvailableIcon,
   Warning as WarningIcon
 } from '@mui/icons-material';
 import { useTripContext } from '../contexts/TripContext';
@@ -116,8 +107,12 @@ const MobileInventory: React.FC = () => {
 
   return (
     <Box sx={{ 
+      display: 'flex',
+      flexDirection: 'column',
       minHeight: '100vh',
-      backgroundColor: '#f5f5f5'
+      backgroundColor: '#f5f5f5',
+      maxWidth: '480px',
+      margin: '0 auto'
     }}>
       {/* Header */}
       <AppBar position="static" elevation={1} sx={{ backgroundColor: '#1976d2' }}>
@@ -130,46 +125,46 @@ const MobileInventory: React.FC = () => {
           >
             <BackIcon />
           </IconButton>
-          <Avatar sx={{ mr: 2, backgroundColor: 'rgba(255,255,255,0.2)' }}>
-            <InventoryIconMUI />
-          </Avatar>
-          <Box sx={{ flexGrow: 1 }}>
-            <Typography variant="h6" sx={{ fontWeight: 600 }}>
-              Vehicle Inventory
-            </Typography>
-            <Typography variant="caption" sx={{ opacity: 0.9 }}>
-              Trip {tripId} - Loaded Stock
-            </Typography>
-          </Box>
+          <InventoryIconMUI sx={{ mr: 1 }} />
+          <Typography variant="h6" sx={{ fontWeight: 600, flex: 1 }}>
+            Vehicle Inventory
+          </Typography>
+          <Chip 
+            label={`Trip ${tripId}`}
+            size="small"
+            sx={{ 
+              backgroundColor: 'rgba(255,255,255,0.2)',
+              color: 'white',
+              fontWeight: 600
+            }}
+          />
         </Toolbar>
       </AppBar>
 
-      {/* Content */}
-      <Container maxWidth="sm" sx={{ py: 3, pb: 10 }}>
+      <Container sx={{ flex: 1, py: 2, px: 2, pb: 10 }}>
         {/* Summary Cards */}
-        <Box sx={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 2, mb: 3 }}>
-          <Card elevation={2}>
-            <CardContent sx={{ textAlign: 'center' }}>
-              <Typography variant="h3" color="primary" sx={{ fontWeight: 700 }}>
-                {totalItems}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Product Types
-              </Typography>
-            </CardContent>
-          </Card>
-
-          <Card elevation={2}>
-            <CardContent sx={{ textAlign: 'center' }}>
-              <Typography variant="h3" color="success.main" sx={{ fontWeight: 700 }}>
-                {totalQuantity}
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Total Units
-              </Typography>
-            </CardContent>
-          </Card>
-        </Box>
+        <Card elevation={2} sx={{ mb: 3, borderRadius: 3 }}>
+          <CardContent>
+            <Stack direction="row" spacing={2} justifyContent="space-around">
+              <Box sx={{ textAlign: 'center' }}>
+                <Typography variant="h4" sx={{ color: '#1976d2', fontWeight: 700 }}>
+                  {totalItems}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Product Types
+                </Typography>
+              </Box>
+              <Box sx={{ textAlign: 'center' }}>
+                <Typography variant="h4" sx={{ color: '#2e7d32', fontWeight: 700 }}>
+                  {totalQuantity}
+                </Typography>
+                <Typography variant="caption" color="text.secondary">
+                  Total Units
+                </Typography>
+              </Box>
+            </Stack>
+          </CardContent>
+        </Card>
 
         {/* Loading State */}
         {(loading || tripLoading) && (
@@ -190,19 +185,38 @@ const MobileInventory: React.FC = () => {
 
         {/* Empty State */}
         {!loading && !tripLoading && inventory.length === 0 && (
-          <Alert severity="info">
-            No inventory loaded for this trip yet. The vehicle may not have been loaded or the warehouse order is pending.
+          <Alert 
+            severity="info" 
+            icon={<WarningIcon />}
+            sx={{ 
+              borderRadius: 2,
+              backgroundColor: '#e3f2fd',
+              '& .MuiAlert-message': { width: '100%' }
+            }}
+          >
+            <Typography variant="body2" sx={{ fontWeight: 500 }}>
+              No inventory loaded for this trip yet.
+            </Typography>
+            <Typography variant="caption" color="text.secondary">
+              The vehicle may not have been loaded or the warehouse order is pending.
+            </Typography>
           </Alert>
         )}
 
         {/* Inventory List - Grouped by Brand */}
         {!loading && !tripLoading && Object.keys(groupedInventory).length > 0 && (
-          <Box>
+          <Stack spacing={2}>
             {Object.entries(groupedInventory).map(([brandName, items]) => (
-              <Accordion key={brandName} defaultExpanded sx={{ mb: 2, borderRadius: 2 }}>
-                <AccordionSummary expandIcon={<ExpandIcon />}>
-                  <Stack direction="row" alignItems="center" spacing={2} sx={{ width: '100%' }}>
-                    <TruckIcon color="primary" />
+              <Card 
+                key={brandName} 
+                elevation={2}
+                sx={{ borderRadius: 3 }}
+              >
+                <CardContent>
+                  <Stack direction="row" alignItems="center" spacing={2} sx={{ mb: 2 }}>
+                    <Avatar sx={{ backgroundColor: '#1976d2', width: 40, height: 40 }}>
+                      <TruckIcon />
+                    </Avatar>
                     <Box sx={{ flexGrow: 1 }}>
                       <Typography variant="subtitle1" fontWeight={600}>
                         {brandName}
@@ -212,54 +226,53 @@ const MobileInventory: React.FC = () => {
                       </Typography>
                     </Box>
                   </Stack>
-                </AccordionSummary>
-                <AccordionDetails>
-                  <List disablePadding>
+                  <Divider sx={{ my: 2 }} />
+                  <Stack spacing={2}>
                     {items.map((item, index) => (
-                      <React.Fragment key={item.product_id}>
-                        {index > 0 && <Divider />}
-                        <ListItem sx={{ py: 2 }}>
-                          <ListItemText
-                            primary={
-                              <Typography variant="body1" fontWeight={500}>
-                                {item.product_name}
-                              </Typography>
-                            }
-                            secondary={
-                              <Stack spacing={0.5} sx={{ mt: 1 }}>
-                                <Stack direction="row" spacing={1} alignItems="center">
-                                  <Chip 
-                                    label={`${item.quantity} units`}
-                                    size="small"
-                                    color="primary"
-                                    variant="outlined"
-                                  />
-                                  {item.batch_code && (
-                                    <Chip 
-                                      label={`Batch: ${item.batch_code}`}
-                                      size="small"
-                                      variant="outlined"
-                                    />
-                                  )}
-                                </Stack>
-                                {(item.mfg_date || item.exp_date) && (
-                                  <Typography variant="caption" color="text.secondary">
-                                    {item.mfg_date && `Mfg: ${item.mfg_date}`}
-                                    {item.mfg_date && item.exp_date && ' • '}
-                                    {item.exp_date && `Exp: ${item.exp_date}`}
-                                  </Typography>
-                                )}
-                              </Stack>
-                            }
-                          />
-                        </ListItem>
-                      </React.Fragment>
+                      <Box key={item.product_id}>
+                        {index > 0 && <Divider sx={{ my: 2 }} />}
+                        <Box>
+                          <Typography variant="body1" fontWeight={500} sx={{ mb: 1 }}>
+                            {item.product_name}
+                          </Typography>
+                          <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" sx={{ mb: 0.5 }}>
+                            <Chip 
+                              label={`${item.quantity} units`}
+                              size="small"
+                              color="primary"
+                              sx={{ 
+                                height: 24,
+                                fontSize: '0.75rem',
+                                fontWeight: 600
+                              }}
+                            />
+                            {item.batch_code && (
+                              <Chip 
+                                label={`Batch: ${item.batch_code}`}
+                                size="small"
+                                variant="outlined"
+                                sx={{ 
+                                  height: 24,
+                                  fontSize: '0.7rem'
+                                }}
+                              />
+                            )}
+                          </Stack>
+                          {(item.mfg_date || item.exp_date) && (
+                            <Typography variant="caption" color="text.secondary">
+                              {item.mfg_date && `Mfg: ${item.mfg_date}`}
+                              {item.mfg_date && item.exp_date && ' • '}
+                              {item.exp_date && `Exp: ${item.exp_date}`}
+                            </Typography>
+                          )}
+                        </Box>
+                      </Box>
                     ))}
-                  </List>
-                </AccordionDetails>
-              </Accordion>
+                  </Stack>
+                </CardContent>
+              </Card>
             ))}
-          </Box>
+          </Stack>
         )}
       </Container>
 
@@ -303,10 +316,22 @@ const MobileInventory: React.FC = () => {
             }
           }}
         >
-          <BottomNavigationAction label="Home" icon={<HomeIcon />} />
-          <BottomNavigationAction label="Inventory" icon={<InventoryIconMUI />} />
-          <BottomNavigationAction label="Route" icon={<RouteIcon />} />
-          <BottomNavigationAction label="Orders" icon={<OrdersIcon />} />
+          <BottomNavigationAction
+            label="Home"
+            icon={<HomeIcon />}
+          />
+          <BottomNavigationAction
+            label="Inventory"
+            icon={<InventoryIconMUI />}
+          />
+          <BottomNavigationAction
+            label="Route"
+            icon={<RouteIcon />}
+          />
+          <BottomNavigationAction
+            label="Orders"
+            icon={<OrdersIcon />}
+          />
         </BottomNavigation>
       </Paper>
     </Box>

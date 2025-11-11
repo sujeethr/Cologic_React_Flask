@@ -25,7 +25,7 @@ const ProtectedMobileRoute: React.FC<{ children: React.ReactNode }> = ({ childre
     );
   }
   
-  return isAuthenticated ? <>{children}</> : <Navigate to="login" replace />;
+  return isAuthenticated ? <>{children}</> : <Navigate to="/mobile/login" replace />;
 };
 
 const MobileApp: React.FC = () => {
