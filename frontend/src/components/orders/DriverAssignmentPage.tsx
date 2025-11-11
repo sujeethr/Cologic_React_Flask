@@ -42,10 +42,12 @@ import {
   Route as RouteIcon,
   ExpandMore as ExpandMoreIcon,
   Search as SearchIcon,
-  Assignment as AssignmentIcon
+  Assignment as AssignmentIcon,
+  Visibility as VisibilityIcon
 } from '@mui/icons-material';
 
 import { beatManagementService } from '../../services/beatManagementService';
+import RouteOptimizationModal from './RouteOptimizationModal';
 
 interface TabPanelProps {
   children?: React.ReactNode;
@@ -82,10 +84,10 @@ const DriverAssignmentPage: React.FC = () => {
   });
   const [userFilters, setUserFilters] = useState({
     search: '',
-    role: 'All',
-    city: 'All',
-    is_active: 'true'
+    city: 'All'
   });
+  const [availableCities, setAvailableCities] = useState<string[]>([]);
+  const [citiesDropdown, setCitiesDropdown] = useState<Array<{city_id: number, city_name: string}>>([]);
   
   // State for beat assignments
   const [beats, setBeats] = useState<any[]>([]);
@@ -106,20 +108,19 @@ const DriverAssignmentPage: React.FC = () => {
   const [beatFilters, setBeatFilters] = useState({
     search: '',
     status: 'All',
-    city: 'All',
-    assignment_date: tomorrowStr
+    city: 'All'
   });
   
   // Available resources for beat assignment
-  const [availableResources, setAvailableResources] = useState<any>({
-    available_users: [],
-    available_trips: [],
-    available_vehicles: []
-  });
+  const [availableDrivers, setAvailableDrivers] = useState<any[]>([]);
+  const [availableTrips, setAvailableTrips] = useState<any[]>([]);
+  const [selectedCity, setSelectedCity] = useState<string>('');
   
   // Modal states
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [beatModalOpen, setBeatModalOpen] = useState(false);
+  const [routeModalOpen, setRouteModalOpen] = useState(false);
+  const [selectedTripId, setSelectedTripId] = useState<number | null>(null);
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [currentBeat, setCurrentBeat] = useState<any>(null);
   
@@ -129,6 +130,7 @@ const DriverAssignmentPage: React.FC = () => {
     email: '',
     role: 'driver',
     city: '',
+    city_id: undefined as number | undefined,
     phone: '',
     warehouse_id: undefined as number | undefined
   });
@@ -160,6 +162,11 @@ const DriverAssignmentPage: React.FC = () => {
       
       setUsers(response.users);
       setUsersPagination(response.pagination);
+      
+      // Update available cities for filter dropdown
+      if (response.filters && response.filters.cities) {
+        setAvailableCities(response.filters.cities);
+      }
     } catch (err: any) {
       setError(`Failed to load users: ${err.message}`);
     } finally {
@@ -188,28 +195,73 @@ const DriverAssignmentPage: React.FC = () => {
     }
   }, [beatFilters, beatsPagination.per_page]);
   
-  // Load available resources for beat assignment
-  const loadAvailableResources = useCallback(async () => {
+  // Load cities dropdown for user form
+  const loadCitiesDropdown = useCallback(async () => {
     try {
-      const response = await beatManagementService.getAvailableResources({
-        assignment_date: beatFilters.assignment_date,
-        city: beatFilters.city !== 'All' ? beatFilters.city : undefined
+      const response = await fetch('http://localhost:8000/api/v1/orders/dropdown/cities', {
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+        }
       });
-      setAvailableResources(response);
+      const data = await response.json();
+      if (data.isSuccess && data.data) {
+        setCitiesDropdown(data.data.map((item: any) => ({
+          city_id: parseInt(item.Key),
+          city_name: item.Value
+        })));
+      }
     } catch (err: any) {
-      console.error('Error loading available resources:', err);
+      console.error('Failed to load cities:', err);
     }
-  }, [beatFilters.assignment_date, beatFilters.city]);
+  }, []);
+  
+  // Load available trips for a specific city
+  const loadTripsByCity = useCallback(async (city: string) => {
+    if (!city) {
+      setAvailableTrips([]);
+      return;
+    }
+    try {
+      const response = await beatManagementService.getTripsByCity(city);
+      // Backend returns {success: true, trips: [...]}
+      setAvailableTrips((response as any).trips || []);
+    } catch (err: any) {
+      console.error('Failed to load trips:', err);
+      setAvailableTrips([]);
+    }
+  }, []);
+
+  // Load available drivers for a specific city
+  const loadDriversByCity = useCallback(async (city: string) => {
+    if (!city) {
+      setAvailableDrivers([]);
+      return;
+    }
+    try {
+      const response = await beatManagementService.getUsers({
+        city: city,
+        per_page: 100  // Get all drivers for the city
+      });
+      // Filter only drivers and salesmen who are active
+      const drivers = response.users.filter((user: any) => 
+        (user.role === 'driver' || user.role === 'salesman') && user.is_active
+      );
+      setAvailableDrivers(drivers);
+    } catch (err: any) {
+      console.error('Error loading drivers:', err);
+      setAvailableDrivers([]);
+    }
+  }, []);
   
   // Initial data load
   useEffect(() => {
+    loadCitiesDropdown(); // Load cities dropdown on mount
     if (tabValue === 0) {
       loadUsers();
     } else if (tabValue === 1) {
       loadBeats();
-      loadAvailableResources();
     }
-  }, [tabValue, loadUsers, loadBeats, loadAvailableResources]);
+  }, [tabValue, loadUsers, loadBeats, loadCitiesDropdown]);
   
   // Handle tab change
   const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
@@ -254,6 +306,7 @@ const DriverAssignmentPage: React.FC = () => {
       email: user.email,
       role: user.role,
       city: user.city || '',
+      city_id: user.city_id,
       phone: user.phone || '',
       warehouse_id: user.warehouse_id
     });
@@ -267,6 +320,7 @@ const DriverAssignmentPage: React.FC = () => {
       email: '',
       role: 'driver',
       city: '',
+      city_id: undefined,
       phone: '',
       warehouse_id: undefined
     });
@@ -275,18 +329,22 @@ const DriverAssignmentPage: React.FC = () => {
   // Handle beat operations
   const handleBeatSave = async () => {
     try {
-      if (currentBeat) {
-        await beatManagementService.updateBeat(currentBeat.assignment_id, beatForm as any);
-        setSuccess('Beat assignment updated successfully');
-      } else {
-        await beatManagementService.createBeat(beatForm as any);
-        setSuccess('Beat assignment created successfully');
+      // Validate required fields
+      if (!beatForm.trip_id) {
+        setError('Please select a trip');
+        return;
       }
+      if (!beatForm.user_id) {
+        setError('Please select a driver');
+        return;
+      }
+
+      // Assign driver to trip
+      await beatManagementService.assignDriverToTrip(beatForm.trip_id, beatForm.user_id);
+      setSuccess(currentBeat ? 'Driver assignment updated successfully' : 'Driver assigned to trip successfully');
       
-      setBeatModalOpen(false);
+      handleCloseBeatModal();
       loadBeats();
-      loadAvailableResources();
-      resetBeatForm();
     } catch (err: any) {
       setError(`Failed to save beat assignment: ${err.message}`);
     }
@@ -298,7 +356,6 @@ const DriverAssignmentPage: React.FC = () => {
         await beatManagementService.deleteBeat(assignmentId);
         setSuccess('Beat assignment deleted successfully');
         loadBeats();
-        loadAvailableResources();
       } catch (err: any) {
         setError(`Failed to delete beat assignment: ${err.message}`);
       }
@@ -307,12 +364,19 @@ const DriverAssignmentPage: React.FC = () => {
   
   const handleBeatEdit = (beat: any) => {
     setCurrentBeat(beat);
+    
+    // Set the city for filtering drivers
+    if (beat.trip_city) {
+      setSelectedCity(beat.trip_city);
+      loadDriversByCity(beat.trip_city);
+    }
+    
     setBeatForm({
       trip_id: beat.trip_id,
-      user_id: beat.user_id,
+      user_id: beat.assigned_driver,
       vehicle_id: beat.vehicle_id,
-      assignment_date: beat.assignment_date,
-      status: beat.status,
+      assignment_date: beat.trip_date,
+      status: beat.trip_status,
       notes: beat.notes || ''
     });
     setBeatModalOpen(true);
@@ -328,6 +392,24 @@ const DriverAssignmentPage: React.FC = () => {
       status: 'assigned',
       notes: ''
     });
+  };
+
+  const handleCloseBeatModal = () => {
+    setBeatModalOpen(false);
+    resetBeatForm();
+    setSelectedCity('');
+    setAvailableDrivers([]);
+    setAvailableTrips([]);
+  };
+
+  const handleViewTrip = (tripId: number) => {
+    setSelectedTripId(tripId);
+    setRouteModalOpen(true);
+  };
+
+  const handleCloseRouteModal = () => {
+    setRouteModalOpen(false);
+    setSelectedTripId(null);
   };
   
   // Render status chip
@@ -402,34 +484,22 @@ const DriverAssignmentPage: React.FC = () => {
                 placeholder="Search users..."
                 value={userFilters.search}
                 onChange={(e) => setUserFilters({...userFilters, search: e.target.value})}
-                sx={{ width: 200 }}
+                sx={{ width: 250 }}
                 InputProps={{
                   startAdornment: <SearchIcon sx={{ mr: 1, color: 'text.secondary' }} />
                 }}
               />
-              <FormControl size="small" sx={{ minWidth: 120 }}>
-                <InputLabel>Role</InputLabel>
+              <FormControl size="small" sx={{ minWidth: 150 }}>
+                <InputLabel>City</InputLabel>
                 <Select
-                  value={userFilters.role}
-                  label="Role"
-                  onChange={(e) => setUserFilters({...userFilters, role: e.target.value})}
+                  value={userFilters.city}
+                  label="City"
+                  onChange={(e) => setUserFilters({...userFilters, city: e.target.value})}
                 >
-                  <MenuItem value="All">All Roles</MenuItem>
-                  <MenuItem value="admin">Admin</MenuItem>
-                  <MenuItem value="warehouse_manager">Warehouse Manager</MenuItem>
-                  <MenuItem value="driver">Driver</MenuItem>
-                  <MenuItem value="salesman">Salesman</MenuItem>
-                </Select>
-              </FormControl>
-              <FormControl size="small" sx={{ minWidth: 120 }}>
-                <InputLabel>Status</InputLabel>
-                <Select
-                  value={userFilters.is_active}
-                  label="Status"
-                  onChange={(e) => setUserFilters({...userFilters, is_active: e.target.value})}
-                >
-                  <MenuItem value="true">Active</MenuItem>
-                  <MenuItem value="false">Inactive</MenuItem>
+                  <MenuItem value="All">All Cities</MenuItem>
+                  {availableCities.map((city) => (
+                    <MenuItem key={city} value={city}>{city}</MenuItem>
+                  ))}
                 </Select>
               </FormControl>
             </Stack>
@@ -530,133 +600,52 @@ const DriverAssignmentPage: React.FC = () => {
                 placeholder="Search assignments..."
                 value={beatFilters.search}
                 onChange={(e) => setBeatFilters({...beatFilters, search: e.target.value})}
-                sx={{ width: 200 }}
+                sx={{ width: 250 }}
                 InputProps={{
                   startAdornment: <SearchIcon sx={{ mr: 1, color: 'text.secondary' }} />
                 }}
               />
-              <TextField
-                label="Assignment Date"
-                type="date"
-                size="small"
-                value={beatFilters.assignment_date}
-                onChange={(e) => setBeatFilters({...beatFilters, assignment_date: e.target.value})}
-                InputLabelProps={{ shrink: true }}
-                sx={{ width: 160 }}
-              />
-              <FormControl size="small" sx={{ minWidth: 120 }}>
-                <InputLabel>Status</InputLabel>
+              <FormControl size="small" sx={{ minWidth: 150 }}>
+                <Select
+                  value={beatFilters.city}
+                  onChange={(e) => setBeatFilters({...beatFilters, city: e.target.value})}
+                  displayEmpty
+                >
+                  <MenuItem value="All">All Cities</MenuItem>
+                  {citiesDropdown.map((city) => (
+                    <MenuItem key={city.city_id} value={city.city_name}>
+                      {city.city_name}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+              <FormControl size="small" sx={{ minWidth: 180 }}>
                 <Select
                   value={beatFilters.status}
-                  label="Status"
                   onChange={(e) => setBeatFilters({...beatFilters, status: e.target.value})}
+                  displayEmpty
                 >
-                  <MenuItem value="All">All Status</MenuItem>
+                  <MenuItem value="All">All Statuses</MenuItem>
+                  <MenuItem value="planned">Planned</MenuItem>
                   <MenuItem value="assigned">Assigned</MenuItem>
-                  <MenuItem value="accepted">Accepted</MenuItem>
-                  <MenuItem value="in_progress">In Progress</MenuItem>
-                  <MenuItem value="completed">Completed</MenuItem>
+                  <MenuItem value="on-route">On Route</MenuItem>
+                  <MenuItem value="ready_for_settlement">Ready for Settlement</MenuItem>
+                  <MenuItem value="settled">Settled</MenuItem>
                   <MenuItem value="cancelled">Cancelled</MenuItem>
                 </Select>
               </FormControl>
             </Stack>
             <Stack direction="row" spacing={2}>
               <Button
-                variant="contained"
-                startIcon={<AddIcon />}
-                onClick={() => {
-                  resetBeatForm();
-                  setBeatModalOpen(true);
-                }}
-              >
-                Create Assignment
-              </Button>
-              <Button
                 variant="outlined"
                 startIcon={<RefreshIcon />}
-                onClick={() => {
-                  loadBeats();
-                  loadAvailableResources();
-                }}
+                onClick={() => loadBeats()}
                 disabled={beatsLoading}
               >
                 Refresh
               </Button>
             </Stack>
           </Stack>
-
-          {/* Available Resources Summary */}
-          <Accordion sx={{ mb: 2 }}>
-            <AccordionSummary expandIcon={<ExpandMoreIcon />}>
-              <Typography variant="h6">
-                Available Resources for {new Date(beatFilters.assignment_date).toLocaleDateString()}
-              </Typography>
-            </AccordionSummary>
-            <AccordionDetails>
-              <Stack direction="row" spacing={2}>
-                <Card variant="outlined" sx={{ flex: 1 }}>
-                  <CardContent>
-                    <Typography variant="h6" color="primary">
-                      <PersonIcon sx={{ mr: 1 }} />
-                      Available Users ({availableResources.available_users.length})
-                    </Typography>
-                    <Box sx={{ mt: 1, maxHeight: 150, overflow: 'auto' }}>
-                      {availableResources.available_users.slice(0, 5).map((user: any) => (
-                        <Typography key={user.user_id} variant="body2">
-                          • {user.name} ({user.role})
-                        </Typography>
-                      ))}
-                      {availableResources.available_users.length > 5 && (
-                        <Typography variant="body2" color="text.secondary">
-                          ... and {availableResources.available_users.length - 5} more
-                        </Typography>
-                      )}
-                    </Box>
-                  </CardContent>
-                </Card>
-                <Card variant="outlined" sx={{ flex: 1 }}>
-                  <CardContent>
-                    <Typography variant="h6" color="primary">
-                      <RouteIcon sx={{ mr: 1 }} />
-                      Available Trips ({availableResources.available_trips.length})
-                    </Typography>
-                    <Box sx={{ mt: 1, maxHeight: 150, overflow: 'auto' }}>
-                      {availableResources.available_trips.slice(0, 5).map((trip: any) => (
-                        <Typography key={trip.trip_id} variant="body2">
-                          • {trip.trip_city} ({trip.trip_type})
-                        </Typography>
-                      ))}
-                      {availableResources.available_trips.length > 5 && (
-                        <Typography variant="body2" color="text.secondary">
-                          ... and {availableResources.available_trips.length - 5} more
-                        </Typography>
-                      )}
-                    </Box>
-                  </CardContent>
-                </Card>
-                <Card variant="outlined" sx={{ flex: 1 }}>
-                  <CardContent>
-                    <Typography variant="h6" color="primary">
-                      <VehicleIcon sx={{ mr: 1 }} />
-                      Available Vehicles ({availableResources.available_vehicles.length})
-                    </Typography>
-                    <Box sx={{ mt: 1, maxHeight: 150, overflow: 'auto' }}>
-                      {availableResources.available_vehicles.slice(0, 5).map((vehicle: any) => (
-                        <Typography key={vehicle.vehicleiid} variant="body2">
-                          • {vehicle.vehiclename} ({vehicle.vehicleid})
-                        </Typography>
-                      ))}
-                      {availableResources.available_vehicles.length > 5 && (
-                        <Typography variant="body2" color="text.secondary">
-                          ... and {availableResources.available_vehicles.length - 5} more
-                        </Typography>
-                      )}
-                    </Box>
-                  </CardContent>
-                </Card>
-              </Stack>
-            </AccordionDetails>
-          </Accordion>
 
           {/* Beats Table */}
           {beatsLoading ? (
@@ -668,58 +657,76 @@ const DriverAssignmentPage: React.FC = () => {
               <Table>
                 <TableHead>
                   <TableRow>
-                    <TableCell>Date</TableCell>
-                    <TableCell>User</TableCell>
-                    <TableCell>Trip</TableCell>
-                    <TableCell>Vehicle</TableCell>
+                    <TableCell>Trip ID</TableCell>
+                    <TableCell>Trip Date</TableCell>
+                    <TableCell>City</TableCell>
+                    <TableCell>Type</TableCell>
                     <TableCell>Status</TableCell>
-                    <TableCell>Notes</TableCell>
-                    <TableCell>Actions</TableCell>
+                    <TableCell>Assigned Driver</TableCell>
+                    <TableCell>Driver Phone</TableCell>
+                    <TableCell>Vehicle</TableCell>
+                    <TableCell>Orders</TableCell>
+                    <TableCell align="center">Actions</TableCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {beats.map((beat) => (
-                    <TableRow key={beat.assignment_id}>
-                      <TableCell>
-                        {new Date(beat.assignment_date).toLocaleDateString()}
-                      </TableCell>
-                      <TableCell>{beat.user_name}</TableCell>
-                      <TableCell>
-                        {beat.trip_city} ({beat.trip_type})
-                      </TableCell>
-                      <TableCell>
-                        {beat.vehicle_name || 'No Vehicle'}
-                      </TableCell>
-                      <TableCell>
-                        {renderStatusChip(beat.status)}
-                      </TableCell>
-                      <TableCell>
-                        {beat.notes ? (
-                          <Box sx={{ maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {beat.notes}
-                          </Box>
-                        ) : '-'}
-                      </TableCell>
-                      <TableCell>
-                        <IconButton 
-                          size="small" 
-                          onClick={() => handleBeatEdit(beat)}
-                          title="Edit Assignment"
-                        >
-                          <EditIcon />
-                        </IconButton>
-                        <IconButton 
-                          size="small" 
-                          onClick={() => handleBeatDelete(beat.assignment_id)}
-                          title="Delete Assignment"
-                          color="error"
-                          disabled={beat.status === 'in_progress' || beat.status === 'completed'}
-                        >
-                          <DeleteIcon />
-                        </IconButton>
+                  {beats.length === 0 ? (
+                    <TableRow>
+                      <TableCell colSpan={10} align="center" sx={{ py: 3 }}>
+                        No beat assignments found. Assign drivers to trips to see them here.
                       </TableCell>
                     </TableRow>
-                  ))}
+                  ) : (
+                    beats.map((beat: any) => {
+                      const canEdit = beat.trip_status !== 'on-route' && 
+                                     beat.trip_status !== 'ready_for_settlement' && 
+                                     beat.trip_status !== 'settled' && 
+                                     beat.trip_status !== 'cancelled';
+                      return (
+                        <TableRow key={beat.trip_id}>
+                          <TableCell>#{beat.trip_id}</TableCell>
+                          <TableCell>
+                            {beat.trip_date ? new Date(beat.trip_date).toLocaleDateString() : '-'}
+                          </TableCell>
+                          <TableCell>{beat.trip_city || '-'}</TableCell>
+                          <TableCell>{beat.trip_type || '-'}</TableCell>
+                          <TableCell>
+                            <Chip 
+                              label={beat.trip_status || 'planned'} 
+                              size="small"
+                              color={
+                                beat.trip_status === 'settled' ? 'success' :
+                                beat.trip_status === 'on-route' ? 'primary' :
+                                beat.trip_status === 'ready_for_settlement' ? 'warning' :
+                                beat.trip_status === 'cancelled' ? 'error' :
+                                'default'
+                              }
+                            />
+                          </TableCell>
+                          <TableCell>{beat.driver_name || 'Unassigned'}</TableCell>
+                          <TableCell>{beat.driver_phone || '-'}</TableCell>
+                          <TableCell>{beat.trip_vehicle_id || 'No Vehicle'}</TableCell>
+                          <TableCell>{beat.orders_count || 0}</TableCell>
+                          <TableCell align="center">
+                            {canEdit ? (
+                              <IconButton 
+                                size="small" 
+                                color="primary"
+                                onClick={() => handleBeatEdit(beat)}
+                                title="Edit assignment"
+                              >
+                                <EditIcon fontSize="small" />
+                              </IconButton>
+                            ) : (
+                              <Typography variant="caption" color="text.secondary">
+                                No edit
+                              </Typography>
+                            )}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })
+                  )}
                 </TableBody>
               </Table>
             </TableContainer>
@@ -763,12 +770,31 @@ const DriverAssignmentPage: React.FC = () => {
                 <MenuItem value="salesman">Salesman</MenuItem>
               </Select>
             </FormControl>
-            <TextField
-              fullWidth
-              label="City"
-              value={userForm.city}
-              onChange={(e) => setUserForm({...userForm, city: e.target.value})}
-            />
+            <FormControl fullWidth>
+              <InputLabel>City</InputLabel>
+              <Select
+                value={userForm.city_id || ''}
+                label="City"
+                onChange={(e) => {
+                  const selectedCityId = e.target.value as number;
+                  const selectedCity = citiesDropdown.find(c => c.city_id === selectedCityId);
+                  setUserForm({
+                    ...userForm, 
+                    city_id: selectedCityId,
+                    city: selectedCity?.city_name || ''
+                  });
+                }}
+              >
+                <MenuItem value="">
+                  <em>Select a city</em>
+                </MenuItem>
+                {citiesDropdown.map((city) => (
+                  <MenuItem key={city.city_id} value={city.city_id}>
+                    {city.city_name}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
             <TextField
               fullWidth
               label="Phone"
@@ -786,78 +812,121 @@ const DriverAssignmentPage: React.FC = () => {
       </Dialog>
 
       {/* Beat Assignment Modal */}
-      <Dialog open={beatModalOpen} onClose={() => setBeatModalOpen(false)} maxWidth="sm" fullWidth>
+      <Dialog open={beatModalOpen} onClose={handleCloseBeatModal} maxWidth="sm" fullWidth>
         <DialogTitle>
-          {currentBeat ? 'Edit Beat Assignment' : 'Create New Beat Assignment'}
+          {currentBeat ? 'Edit Trip Assignment' : 'Assign Driver to Trip'}
         </DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ mt: 1 }}>
-            <TextField
-              fullWidth
-              label="Assignment Date"
-              type="date"
-              value={beatForm.assignment_date}
-              onChange={(e) => setBeatForm({...beatForm, assignment_date: e.target.value})}
-              InputLabelProps={{ shrink: true }}
-              required
-            />
-            <FormControl fullWidth required>
-              <InputLabel>User</InputLabel>
+            {/* City - Read-only if editing */}
+            {currentBeat ? (
+              <TextField
+                fullWidth
+                label="City"
+                value={currentBeat.trip_city || ''}
+                InputProps={{ readOnly: true }}
+                disabled
+              />
+            ) : (
+              <FormControl fullWidth required>
+                <InputLabel>City</InputLabel>
+                <Select
+                  value={selectedCity}
+                  label="City"
+                  onChange={(e) => {
+                    const city = e.target.value;
+                    setSelectedCity(city);
+                    loadDriversByCity(city);
+                    loadTripsByCity(city);
+                    setBeatForm({...beatForm, user_id: undefined, trip_id: undefined});
+                  }}
+                >
+                  <MenuItem value="">
+                    <em>Select a city</em>
+                  </MenuItem>
+                  {citiesDropdown.map((city) => (
+                    <MenuItem key={city.city_id} value={city.city_name}>
+                      {city.city_name}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
+
+            {/* Trip - Read-only if editing */}
+            {currentBeat ? (
+              <TextField
+                fullWidth
+                label="Trip"
+                value={`Trip #${currentBeat.trip_id} - ${currentBeat.trip_date ? new Date(currentBeat.trip_date).toLocaleDateString() : ''}`}
+                InputProps={{ readOnly: true }}
+                disabled
+              />
+            ) : (
+              <FormControl fullWidth required disabled={!selectedCity}>
+                <InputLabel>Trip</InputLabel>
+                <Select
+                  value={beatForm.trip_id || ''}
+                  label="Trip"
+                  onChange={(e) => setBeatForm({...beatForm, trip_id: Number(e.target.value)})}
+                >
+                  {!selectedCity && (
+                    <MenuItem value="">
+                      <em>Please select a city first</em>
+                    </MenuItem>
+                  )}
+                  {selectedCity && availableTrips.length === 0 && (
+                    <MenuItem value="">
+                      <em>No trips available in this city</em>
+                    </MenuItem>
+                  )}
+                  {availableTrips.map((trip: any) => (
+                    <MenuItem key={trip.trip_id} value={trip.trip_id}>
+                      Trip #{trip.trip_id} - {trip.trip_date} 
+                      {trip.assigned_driver && ' (Already assigned)'}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            )}
+
+            {/* Vehicle - Read-only, shows vehicle assigned to trip */}
+            {currentBeat && (
+              <TextField
+                fullWidth
+                label="Vehicle"
+                value={currentBeat.trip_vehicle_id || 'No vehicle assigned'}
+                InputProps={{ readOnly: true }}
+                disabled
+              />
+            )}
+
+            {/* Driver - Editable */}
+            <FormControl fullWidth required disabled={!selectedCity && !currentBeat}>
+              <InputLabel>Driver *</InputLabel>
               <Select
                 value={beatForm.user_id || ''}
-                label="User"
+                label="Driver *"
                 onChange={(e) => setBeatForm({...beatForm, user_id: Number(e.target.value)})}
               >
-                {availableResources.available_users.map((user: any) => (
+                {!selectedCity && !currentBeat && (
+                  <MenuItem value="">
+                    <em>Please select a city first</em>
+                  </MenuItem>
+                )}
+                {(selectedCity || currentBeat) && availableDrivers.length === 0 && (
+                  <MenuItem value="">
+                    <em>No active drivers in this city</em>
+                  </MenuItem>
+                )}
+                {availableDrivers.map((user: any) => (
                   <MenuItem key={user.user_id} value={user.user_id}>
-                    {user.name} ({user.role})
+                    {user.name} ({user.role}) {user.phone && `- ${user.phone}`}
                   </MenuItem>
                 ))}
               </Select>
             </FormControl>
-            <FormControl fullWidth required>
-              <InputLabel>Trip</InputLabel>
-              <Select
-                value={beatForm.trip_id || ''}
-                label="Trip"
-                onChange={(e) => setBeatForm({...beatForm, trip_id: Number(e.target.value)})}
-              >
-                {availableResources.available_trips.map((trip: any) => (
-                  <MenuItem key={trip.trip_id} value={trip.trip_id}>
-                    {trip.trip_city} ({trip.trip_type})
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <FormControl fullWidth>
-              <InputLabel>Vehicle (Optional)</InputLabel>
-              <Select
-                value={beatForm.vehicle_id || ''}
-                label="Vehicle (Optional)"
-                onChange={(e) => setBeatForm({...beatForm, vehicle_id: Number(e.target.value) || undefined})}
-              >
-                <MenuItem value="">No Vehicle</MenuItem>
-                {availableResources.available_vehicles.map((vehicle: any) => (
-                  <MenuItem key={vehicle.vehicleiid} value={vehicle.vehicleiid}>
-                    {vehicle.vehiclename} ({vehicle.vehicleid})
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-            <FormControl fullWidth>
-              <InputLabel>Status</InputLabel>
-              <Select
-                value={beatForm.status}
-                label="Status"
-                onChange={(e) => setBeatForm({...beatForm, status: e.target.value})}
-              >
-                <MenuItem value="assigned">Assigned</MenuItem>
-                <MenuItem value="accepted">Accepted</MenuItem>
-                <MenuItem value="in_progress">In Progress</MenuItem>
-                <MenuItem value="completed">Completed</MenuItem>
-                <MenuItem value="cancelled">Cancelled</MenuItem>
-              </Select>
-            </FormControl>
+
             <TextField
               fullWidth
               label="Notes"
@@ -870,9 +939,9 @@ const DriverAssignmentPage: React.FC = () => {
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setBeatModalOpen(false)}>Cancel</Button>
+          <Button onClick={handleCloseBeatModal}>Cancel</Button>
           <Button onClick={handleBeatSave} variant="contained">
-            {currentBeat ? 'Update' : 'Create'}
+            {currentBeat ? 'Update Assignment' : 'Assign Driver'}
           </Button>
         </DialogActions>
       </Dialog>
