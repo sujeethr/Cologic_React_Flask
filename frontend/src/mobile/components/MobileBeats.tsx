@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Box,
   AppBar,
@@ -10,21 +11,17 @@ import {
   CardActions,
   Button,
   Chip,
-  Fab,
-  Dialog,
-  DialogTitle,
-  DialogContent,
-  DialogActions,
-  TextField,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
+  Container,
+  Avatar,
+  Stack,
   List,
   ListItem,
+  ListItemAvatar,
   ListItemText,
-  ListItemSecondaryAction,
-  Avatar,
+  BottomNavigation,
+  BottomNavigationAction,
+  Paper,
+  Fab,
   Divider
 } from '@mui/material';
 import {
@@ -35,7 +32,13 @@ import {
   AccessTime as TimeIcon,
   Refresh as RefreshIcon,
   Assignment as OrdersIcon,
-  LocalShipping as TruckIcon
+  LocalShipping as TruckIcon,
+  Home as HomeIcon,
+  Route as RouteIcon,
+  CheckCircle,
+  PlayArrow as StartIcon,
+  Visibility as ViewIcon,
+  AssignmentInd as AssignIcon
 } from '@mui/icons-material';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -52,22 +55,12 @@ interface Beat {
   route_info?: string;
 }
 
-interface Driver {
-  user_id: number;
-  name: string;
-  email: string;
-  phone?: string;
-  city?: string;
-}
-
 const MobileBeats: React.FC = () => {
   const { currentUser } = useAuth();
+  const navigate = useNavigate();
   const [beats, setBeats] = useState<Beat[]>([]);
-  const [drivers, setDrivers] = useState<Driver[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [selectedBeat, setSelectedBeat] = useState<Beat | null>(null);
-  const [assignDriverId, setAssignDriverId] = useState<number | ''>('');
+  const [loading, setLoading] = useState(false);
+  const [bottomNavValue, setBottomNavValue] = useState(1); // Beats tab
 
   // Mock data for demonstration
   useEffect(() => {
@@ -107,136 +100,168 @@ const MobileBeats: React.FC = () => {
       }
     ];
 
-    const mockDrivers: Driver[] = [
-      { user_id: 1, name: 'John Driver', email: 'john@cologic.com', phone: '555-0101', city: 'Oslo' },
-      { user_id: 2, name: 'Sarah Wilson', email: 'sarah@cologic.com', phone: '555-0102', city: 'Oslo' },
-      { user_id: 3, name: 'Mike Johnson', email: 'mike@cologic.com', phone: '555-0103', city: 'Oslo' }
-    ];
-
     setBeats(mockBeats);
-    setDrivers(mockDrivers);
-    setLoading(false);
   }, []);
 
   const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'active': return 'primary';
-      case 'in-progress': return 'warning';
-      case 'completed': return 'success';
-      case 'inactive': return 'default';
-      default: return 'default';
-    }
+    const colors = {
+      active: 'primary',
+      'in-progress': 'warning',
+      completed: 'success',
+      inactive: 'default'
+    };
+    return colors[status as keyof typeof colors] || 'default';
   };
 
   const getStatusIcon = (status: string) => {
     switch (status) {
-      case 'in-progress': return <TruckIcon fontSize="small" />;
-      case 'completed': return <OrdersIcon fontSize="small" />;
-      default: return <LocationIcon fontSize="small" />;
-    }
-  };
-
-  const handleAssignDriver = (beat: Beat) => {
-    setSelectedBeat(beat);
-    setAssignDriverId(beat.driver_id || '');
-    setDialogOpen(true);
-  };
-
-  const handleSaveAssignment = async () => {
-    if (!selectedBeat || assignDriverId === '') return;
-
-    try {
-      // Here you would call the API to assign the driver
-      const response = await fetch(`http://localhost:8000/api/v1/beats/${selectedBeat.beat_id}/assign`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          driver_id: assignDriverId,
-          assigned_by: currentUser?.user_id
-        })
-      });
-
-      if (response.ok) {
-        const selectedDriver = drivers.find(d => d.user_id === assignDriverId);
-        
-        setBeats(prev => prev.map(beat => 
-          beat.beat_id === selectedBeat.beat_id 
-            ? { 
-                ...beat, 
-                driver_id: assignDriverId as number,
-                driver_name: selectedDriver?.name,
-                status: 'active' as const,
-                assigned_date: new Date().toISOString().split('T')[0]
-              }
-            : beat
-        ));
-        
-        setDialogOpen(false);
-        setSelectedBeat(null);
-        setAssignDriverId('');
-      }
-    } catch (error) {
-      console.error('Assignment failed:', error);
+      case 'in-progress': return <TruckIcon sx={{ fontSize: 20 }} />;
+      case 'completed': return <CheckCircle sx={{ fontSize: 20 }} />;
+      default: return <LocationIcon sx={{ fontSize: 20 }} />;
     }
   };
 
   const refreshBeats = async () => {
     setLoading(true);
-    // In real app, this would refresh from API
+    // Simulate API refresh
     setTimeout(() => setLoading(false), 1000);
   };
 
+  const handleBottomNavChange = (event: React.SyntheticEvent, newValue: number) => {
+    setBottomNavValue(newValue);
+    const paths = ['dashboard', 'beats', 'route', 'orders'];
+    navigate(`/mobile/${paths[newValue]}`);
+  };
+
+  const totalActiveBeats = beats.filter(b => b.status === 'active' || b.status === 'in-progress').length;
+  const totalCompleted = beats.filter(b => b.status === 'completed').length;
+  const totalOrders = beats.reduce((sum, beat) => sum + beat.orders_count, 0);
+
   return (
-    <Box sx={{ flexGrow: 1, backgroundColor: '#f5f5f5', minHeight: '100vh' }}>
+    <Box sx={{ 
+      display: 'flex', 
+      flexDirection: 'column', 
+      minHeight: '100vh',
+      backgroundColor: '#f5f5f5',
+      maxWidth: '480px',
+      margin: '0 auto',
+      position: 'relative'
+    }}>
       {/* Header */}
-      <AppBar position="static" sx={{ backgroundColor: '#1976d2' }}>
-        <Toolbar>
+      <AppBar 
+        position="static" 
+        elevation={1}
+        sx={{ backgroundColor: '#1976d2' }}
+      >
+        <Toolbar sx={{ minHeight: '64px !important' }}>
           <IconButton 
             edge="start" 
             color="inherit" 
-            onClick={() => window.history.back()}
-            sx={{ mr: 2 }}
+            onClick={() => navigate('/mobile/dashboard')}
+            sx={{ 
+              mr: 2,
+              backgroundColor: 'rgba(255,255,255,0.1)',
+              '&:hover': { backgroundColor: 'rgba(255,255,255,0.2)' }
+            }}
           >
             <BackIcon />
           </IconButton>
-          <Typography variant="h6" sx={{ flexGrow: 1 }}>
-            My Delivery Beats
-          </Typography>
-          <IconButton color="inherit" onClick={refreshBeats}>
-            <RefreshIcon />
+          <Box sx={{ flexGrow: 1, display: 'flex', alignItems: 'center' }}>
+            <TruckIcon sx={{ mr: 1.5 }} />
+            <Typography variant="h6" sx={{ fontWeight: 600 }}>
+              My Delivery Beats
+            </Typography>
+          </Box>
+          <IconButton 
+            color="inherit" 
+            onClick={refreshBeats}
+            disabled={loading}
+            sx={{
+              backgroundColor: 'rgba(255,255,255,0.1)',
+              '&:hover': { backgroundColor: 'rgba(255,255,255,0.2)' }
+            }}
+          >
+            <RefreshIcon sx={{ 
+              animation: loading ? 'spin 1s linear infinite' : 'none',
+              '@keyframes spin': {
+                '0%': { transform: 'rotate(0deg)' },
+                '100%': { transform: 'rotate(360deg)' }
+              }
+            }} />
           </IconButton>
         </Toolbar>
       </AppBar>
 
-      <Box sx={{ p: 2 }}>
+      {/* Main Content */}
+      <Container 
+        maxWidth="sm" 
+        sx={{ 
+          flex: 1,
+          py: 2,
+          px: 2,
+          pb: 10 // Space for bottom navigation
+        }}
+      >
         {/* Stats Summary */}
-        <Card sx={{ mb: 2 }}>
-          <CardContent>
-            <Typography variant="h6" gutterBottom>
+        <Card elevation={2} sx={{ mb: 3, borderRadius: 3 }}>
+          <CardContent sx={{ p: 3 }}>
+            <Typography variant="h6" gutterBottom sx={{ fontWeight: 600, mb: 2 }}>
               Today's Summary
             </Typography>
-            <Box display="flex" justifyContent="space-around" textAlign="center">
+            <Box sx={{ 
+              display: 'grid', 
+              gridTemplateColumns: '1fr 1fr 1fr', 
+              gap: 2, 
+              textAlign: 'center' 
+            }}>
               <Box>
-                <Typography variant="h4" color="primary">
-                  {beats.filter(b => b.status === 'active' || b.status === 'in-progress').length}
+                <Typography variant="h3" sx={{ 
+                  color: '#1976d2', 
+                  fontWeight: 700,
+                  fontSize: '2rem',
+                  lineHeight: 1
+                }}>
+                  {totalActiveBeats}
                 </Typography>
-                <Typography variant="caption" color="text.secondary">
+                <Typography variant="caption" color="text.secondary" sx={{ 
+                  fontSize: '0.7rem',
+                  display: 'block',
+                  mt: 0.5
+                }}>
                   Active Beats
                 </Typography>
               </Box>
               <Box>
-                <Typography variant="h4" color="success.main">
-                  {beats.filter(b => b.status === 'completed').length}
+                <Typography variant="h3" sx={{ 
+                  color: '#10B981', 
+                  fontWeight: 700,
+                  fontSize: '2rem',
+                  lineHeight: 1
+                }}>
+                  {totalCompleted}
                 </Typography>
-                <Typography variant="caption" color="text.secondary">
+                <Typography variant="caption" color="text.secondary" sx={{ 
+                  fontSize: '0.7rem',
+                  display: 'block',
+                  mt: 0.5
+                }}>
                   Completed
                 </Typography>
               </Box>
               <Box>
-                <Typography variant="h4" color="warning.main">
-                  {beats.reduce((sum, beat) => sum + beat.orders_count, 0)}
+                <Typography variant="h3" sx={{ 
+                  color: '#F97316', 
+                  fontWeight: 700,
+                  fontSize: '2rem',
+                  lineHeight: 1
+                }}>
+                  {totalOrders}
                 </Typography>
-                <Typography variant="caption" color="text.secondary">
+                <Typography variant="caption" color="text.secondary" sx={{ 
+                  fontSize: '0.7rem',
+                  display: 'block',
+                  mt: 0.5
+                }}>
                   Total Orders
                 </Typography>
               </Box>
@@ -245,142 +270,264 @@ const MobileBeats: React.FC = () => {
         </Card>
 
         {/* Beats List */}
-        {beats.map((beat) => (
-          <Card key={beat.beat_id} sx={{ mb: 2 }}>
-            <CardContent>
-              <Box display="flex" justifyContent="space-between" alignItems="flex-start" mb={2}>
-                <Box>
-                  <Typography variant="h6">{beat.beat_name}</Typography>
-                  <Typography variant="body2" color="text.secondary" gutterBottom>
-                    {beat.description}
-                  </Typography>
-                </Box>
-                <Chip 
-                  label={beat.status.replace('-', ' ')}
-                  color={getStatusColor(beat.status) as any}
-                  icon={getStatusIcon(beat.status)}
-                  size="small"
-                />
-              </Box>
-
-              <List sx={{ py: 0 }}>
-                {beat.driver_name && (
-                  <ListItem sx={{ px: 0, py: 1 }}>
-                    <Avatar sx={{ mr: 2, width: 32, height: 32 }}>
-                      <PersonIcon fontSize="small" />
-                    </Avatar>
-                    <ListItemText 
-                      primary={beat.driver_name}
-                      secondary="Assigned Driver"
-                    />
-                  </ListItem>
-                )}
-                
-                <ListItem sx={{ px: 0, py: 1 }}>
-                  <Avatar sx={{ mr: 2, width: 32, height: 32, backgroundColor: '#e3f2fd' }}>
-                    <OrdersIcon fontSize="small" color="primary" />
-                  </Avatar>
-                  <ListItemText 
-                    primary={`${beat.orders_count} orders`}
-                    secondary={beat.estimated_duration ? `Est. ${beat.estimated_duration}` : 'Duration TBD'}
+        <Stack spacing={2} mb={3}>
+          {beats.map((beat) => (
+            <Card key={beat.beat_id} elevation={2} sx={{ borderRadius: 3 }}>
+              <CardContent sx={{ p: 3, pb: 2 }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="flex-start" mb={2}>
+                  <Box sx={{ flex: 1, mr: 2 }}>
+                    <Typography variant="h6" sx={{ fontWeight: 600, mb: 0.5 }}>
+                      {beat.beat_name}
+                    </Typography>
+                    {beat.description && (
+                      <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+                        {beat.description}
+                      </Typography>
+                    )}
+                  </Box>
+                  <Chip 
+                    label={beat.status.replace('-', ' ')}
+                    color={getStatusColor(beat.status) as any}
+                    icon={getStatusIcon(beat.status)}
+                    size="small"
+                    sx={{ 
+                      fontWeight: 500,
+                      '& .MuiChip-icon': { fontSize: 16 }
+                    }}
                   />
-                </ListItem>
+                </Stack>
 
-                {beat.route_info && (
+                <List sx={{ py: 0, mt: 1 }}>
+                  {beat.driver_name && (
+                    <ListItem sx={{ px: 0, py: 1 }}>
+                      <ListItemAvatar>
+                        <Avatar sx={{ 
+                          width: 36, 
+                          height: 36, 
+                          backgroundColor: '#e3f2fd',
+                          color: '#1976d2'
+                        }}>
+                          <PersonIcon sx={{ fontSize: 20 }} />
+                        </Avatar>
+                      </ListItemAvatar>
+                      <ListItemText 
+                        primary={beat.driver_name}
+                        secondary="Assigned Driver"
+                        primaryTypographyProps={{ 
+                          variant: 'body2', 
+                          fontWeight: 500 
+                        }}
+                        secondaryTypographyProps={{ 
+                          variant: 'caption', 
+                          fontSize: '0.7rem' 
+                        }}
+                      />
+                    </ListItem>
+                  )}
+                  
                   <ListItem sx={{ px: 0, py: 1 }}>
-                    <Avatar sx={{ mr: 2, width: 32, height: 32, backgroundColor: '#e8f5e8' }}>
-                      <LocationIcon fontSize="small" color="success" />
-                    </Avatar>
+                    <ListItemAvatar>
+                      <Avatar sx={{ 
+                        width: 36, 
+                        height: 36, 
+                        backgroundColor: '#e8f5e8',
+                        color: '#2e7d32'
+                      }}>
+                        <OrdersIcon sx={{ fontSize: 20 }} />
+                      </Avatar>
+                    </ListItemAvatar>
                     <ListItemText 
-                      primary={beat.route_info}
-                      secondary="Route Information"
+                      primary={`${beat.orders_count} orders`}
+                      secondary={beat.estimated_duration ? `Est. ${beat.estimated_duration}` : 'Duration TBD'}
+                      primaryTypographyProps={{ 
+                        variant: 'body2', 
+                        fontWeight: 500 
+                      }}
+                      secondaryTypographyProps={{ 
+                        variant: 'caption', 
+                        fontSize: '0.7rem' 
+                      }}
                     />
                   </ListItem>
-                )}
 
-                {beat.assigned_date && (
-                  <ListItem sx={{ px: 0, py: 1 }}>
-                    <Avatar sx={{ mr: 2, width: 32, height: 32, backgroundColor: '#fff3e0' }}>
-                      <TimeIcon fontSize="small" color="warning" />
-                    </Avatar>
-                    <ListItemText 
-                      primary={beat.assigned_date}
-                      secondary="Assigned Date"
-                    />
-                  </ListItem>
-                )}
-              </List>
-            </CardContent>
+                  {beat.route_info && (
+                    <ListItem sx={{ px: 0, py: 1 }}>
+                      <ListItemAvatar>
+                        <Avatar sx={{ 
+                          width: 36, 
+                          height: 36, 
+                          backgroundColor: '#fff3e0',
+                          color: '#f57c00'
+                        }}>
+                          <LocationIcon sx={{ fontSize: 20 }} />
+                        </Avatar>
+                      </ListItemAvatar>
+                      <ListItemText 
+                        primary={beat.route_info}
+                        secondary="Route Information"
+                        primaryTypographyProps={{ 
+                          variant: 'body2', 
+                          fontWeight: 500 
+                        }}
+                        secondaryTypographyProps={{ 
+                          variant: 'caption', 
+                          fontSize: '0.7rem' 
+                        }}
+                      />
+                    </ListItem>
+                  )}
 
-            <CardActions>
-              {beat.status === 'active' && (
-                <Button size="small" variant="contained" color="primary">
-                  Start Route
-                </Button>
-              )}
-              {beat.status === 'in-progress' && (
-                <Button size="small" variant="outlined" color="warning">
-                  View Progress
-                </Button>
-              )}
-              {currentUser?.role === 'admin' || currentUser?.role === 'warehouse_manager' ? (
-                <Button 
-                  size="small" 
-                  onClick={() => handleAssignDriver(beat)}
-                >
-                  {beat.driver_id ? 'Reassign' : 'Assign Driver'}
-                </Button>
-              ) : null}
-            </CardActions>
-          </Card>
-        ))}
+                  {beat.assigned_date && (
+                    <ListItem sx={{ px: 0, py: 1 }}>
+                      <ListItemAvatar>
+                        <Avatar sx={{ 
+                          width: 36, 
+                          height: 36, 
+                          backgroundColor: '#f3e8ff',
+                          color: '#7c3aed'
+                        }}>
+                          <TimeIcon sx={{ fontSize: 20 }} />
+                        </Avatar>
+                      </ListItemAvatar>
+                      <ListItemText 
+                        primary={beat.assigned_date}
+                        secondary="Assigned Date"
+                        primaryTypographyProps={{ 
+                          variant: 'body2', 
+                          fontWeight: 500 
+                        }}
+                        secondaryTypographyProps={{ 
+                          variant: 'caption', 
+                          fontSize: '0.7rem' 
+                        }}
+                      />
+                    </ListItem>
+                  )}
+                </List>
+              </CardContent>
 
-        {beats.length === 0 && !loading && (
-          <Card>
-            <CardContent sx={{ textAlign: 'center', py: 4 }}>
-              <LocationIcon sx={{ fontSize: 64, color: 'text.secondary', mb: 2 }} />
-              <Typography variant="h6" color="text.secondary" gutterBottom>
-                No beats available
-              </Typography>
-              <Typography variant="body2" color="text.secondary">
-                Check back later for new delivery routes
-              </Typography>
-            </CardContent>
-          </Card>
-        )}
-      </Box>
+              <CardActions sx={{ px: 3, pb: 2 }}>
+                <Stack direction="row" spacing={1} width="100%">
+                  {beat.status === 'active' && (
+                    <Button 
+                      variant="contained" 
+                      size="small" 
+                      startIcon={<StartIcon />}
+                      sx={{ 
+                        flex: 1,
+                        fontWeight: 500,
+                        borderRadius: 2
+                      }}
+                    >
+                      Start Route
+                    </Button>
+                  )}
+                  {beat.status === 'in-progress' && (
+                    <Button 
+                      variant="outlined" 
+                      size="small" 
+                      color="warning"
+                      startIcon={<ViewIcon />}
+                      sx={{ 
+                        flex: 1,
+                        fontWeight: 500,
+                        borderRadius: 2
+                      }}
+                    >
+                      View Progress
+                    </Button>
+                  )}
+                  {(currentUser?.role === 'admin' || currentUser?.role === 'warehouse_manager') && (
+                    <Button 
+                      variant="text"
+                      size="small"
+                      startIcon={<AssignIcon />}
+                      sx={{ 
+                        fontWeight: 500,
+                        borderRadius: 2
+                      }}
+                    >
+                      {beat.driver_id ? 'Reassign' : 'Assign'}
+                    </Button>
+                  )}
+                </Stack>
+              </CardActions>
+            </Card>
+          ))}
 
-      {/* Assignment Dialog */}
-      <Dialog open={dialogOpen} onClose={() => setDialogOpen(false)} maxWidth="sm" fullWidth>
-        <DialogTitle>
-          Assign Driver to {selectedBeat?.beat_name}
-        </DialogTitle>
-        <DialogContent>
-          <FormControl fullWidth sx={{ mt: 2 }}>
-            <InputLabel>Select Driver</InputLabel>
-            <Select
-              value={assignDriverId}
-              label="Select Driver"
-              onChange={(e) => setAssignDriverId(e.target.value as number)}
-            >
-              <MenuItem value="">
-                <em>No driver assigned</em>
-              </MenuItem>
-              {drivers.map((driver) => (
-                <MenuItem key={driver.user_id} value={driver.user_id}>
-                  {driver.name} ({driver.email})
-                </MenuItem>
-              ))}
-            </Select>
-          </FormControl>
-        </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setDialogOpen(false)}>Cancel</Button>
-          <Button onClick={handleSaveAssignment} variant="contained">
-            Assign
-          </Button>
-        </DialogActions>
-      </Dialog>
+          {beats.length === 0 && !loading && (
+            <Card elevation={2} sx={{ borderRadius: 3 }}>
+              <CardContent sx={{ textAlign: 'center', py: 8 }}>
+                <LocationIcon sx={{ 
+                  fontSize: 64, 
+                  color: 'text.secondary', 
+                  mb: 2, 
+                  opacity: 0.5 
+                }} />
+                <Typography variant="h6" color="text.secondary" gutterBottom sx={{ fontWeight: 500 }}>
+                  No beats available
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Check back later for new delivery routes
+                </Typography>
+              </CardContent>
+            </Card>
+          )}
+        </Stack>
+      </Container>
+
+      {/* Bottom Navigation */}
+      <Paper 
+        sx={{ 
+          position: 'fixed', 
+          bottom: 0, 
+          left: '50%',
+          transform: 'translateX(-50%)',
+          width: '100%',
+          maxWidth: '480px',
+          zIndex: 1000,
+          borderTop: '1px solid #e5e7eb'
+        }} 
+        elevation={8}
+      >
+        <BottomNavigation
+          value={bottomNavValue}
+          onChange={handleBottomNavChange}
+          sx={{
+            height: 70,
+            '& .MuiBottomNavigationAction-root': {
+              minWidth: 'auto',
+              px: 1,
+              '&.Mui-selected': {
+                color: '#1976d2'
+              }
+            },
+            '& .MuiBottomNavigationAction-label': {
+              fontSize: '0.7rem',
+              '&.Mui-selected': {
+                fontSize: '0.7rem'
+              }
+            }
+          }}
+        >
+          <BottomNavigationAction
+            label="Home"
+            icon={<HomeIcon />}
+          />
+          <BottomNavigationAction
+            label="My Beats"
+            icon={<TruckIcon />}
+          />
+          <BottomNavigationAction
+            label="Routes"
+            icon={<RouteIcon />}
+          />
+          <BottomNavigationAction
+            label="Orders"
+            icon={<OrdersIcon />}
+          />
+        </BottomNavigation>
+      </Paper>
     </Box>
   );
 };

@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
 import { 
   Box, 
   AppBar, 
@@ -7,25 +8,66 @@ import {
   IconButton, 
   Card, 
   CardContent,
-  Chip,
-  Button,
-  List,
-  ListItem,
-  ListItemText,
   Avatar,
-  Divider
+  Button,
+  LinearProgress,
+  Container,
+  BottomNavigation,
+  BottomNavigationAction,
+  Paper,
+  Stack
 } from '@mui/material';
 import { 
   Logout as LogoutIcon, 
   LocalShipping as TruckIcon,
   LocationOn as LocationIcon,
   Assignment as OrdersIcon,
-  AccountCircle as ProfileIcon
+  TrendingUp,
+  AccessTime as ClockIcon,
+  Home as HomeIcon,
+  Route as RouteIcon,
+  CheckCircle,
+  Phone as PhoneIcon
 } from '@mui/icons-material';
 import { useAuth } from '../contexts/AuthContext';
 
+interface BeatStats {
+  todayOrders: number;
+  completedOrders: number;
+  targetOrders: number;
+  targetAchievement: number;
+  beatsAssigned: number;
+  currentBeat?: string;
+  routeStatus: 'planning' | 'loading' | 'on_route' | 'delivering' | 'completed';
+}
+
 const MobileDashboard: React.FC = () => {
   const { currentUser, logout } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  
+  const [stats] = useState<BeatStats>({
+    todayOrders: 24,
+    completedOrders: 16,
+    targetOrders: 30,
+    targetAchievement: 67,
+    beatsAssigned: 3,
+    currentBeat: 'Downtown Route A',
+    routeStatus: 'on_route'
+  });
+
+  // Determine current view from URL
+  const getCurrentTab = () => {
+    const path = location.pathname.split('/').pop();
+    switch (path) {
+      case 'beats': return 1;
+      case 'route': return 2;
+      case 'orders': return 3;
+      default: return 0;
+    }
+  };
+
+  const [bottomNavValue, setBottomNavValue] = useState(getCurrentTab());
 
   const handleLogout = async () => {
     try {
@@ -35,178 +77,387 @@ const MobileDashboard: React.FC = () => {
     }
   };
 
-  // Mock data - in real app this would come from API
-  const driverStats = {
-    todayOrders: 12,
-    completedOrders: 8,
-    pendingOrders: 4,
-    totalDeliveries: 156
+  const handleBottomNavChange = (event: React.SyntheticEvent, newValue: number) => {
+    setBottomNavValue(newValue);
+    const paths = ['dashboard', 'beats', 'route', 'orders'];
+    navigate(`/mobile/${paths[newValue]}`);
   };
 
-  const recentOrders = [
-    { id: 'ORD-001', customer: 'Metro Store Downtown', status: 'completed', time: '10:30 AM' },
-    { id: 'ORD-002', customer: 'City Mall Branch', status: 'in-progress', time: '11:45 AM' },
-    { id: 'ORD-003', customer: 'Westside Supermarket', status: 'pending', time: '1:15 PM' },
-  ];
-
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case 'completed': return 'success';
-      case 'in-progress': return 'warning';
-      case 'pending': return 'default';
-      default: return 'default';
-    }
+  const getStatusLabel = (status: string) => {
+    const labels = {
+      planning: 'Planning',
+      loading: 'Loading',
+      on_route: 'On Route',
+      delivering: 'Delivering',
+      completed: 'Completed'
+    };
+    return labels[status as keyof typeof labels] || 'Unknown';
   };
 
   return (
-    <Box sx={{ flexGrow: 1, backgroundColor: '#f5f5f5', minHeight: '100vh' }}>
+    <Box sx={{ 
+      display: 'flex', 
+      flexDirection: 'column', 
+      minHeight: '100vh',
+      backgroundColor: '#f5f5f5',
+      maxWidth: '480px',
+      margin: '0 auto',
+      position: 'relative'
+    }}>
       {/* Header */}
-      <AppBar position="static" sx={{ backgroundColor: '#1976d2' }}>
-        <Toolbar>
-          <Avatar sx={{ mr: 2, backgroundColor: '#fff', color: '#1976d2' }}>
+      <AppBar 
+        position="static" 
+        elevation={1}
+        sx={{ 
+          backgroundColor: '#1976d2',
+          borderRadius: 0
+        }}
+      >
+        <Toolbar sx={{ minHeight: '64px !important' }}>
+          <Avatar sx={{ 
+            mr: 2, 
+            backgroundColor: 'rgba(255,255,255,0.2)', 
+            color: 'white',
+            width: 40,
+            height: 40
+          }}>
             <TruckIcon />
           </Avatar>
           <Box sx={{ flexGrow: 1 }}>
-            <Typography variant="h6" color="inherit">
+            <Typography variant="h6" sx={{ 
+              fontWeight: 600,
+              fontSize: '1.1rem'
+            }}>
               Cologic Driver
             </Typography>
-            <Typography variant="caption" color="inherit" sx={{ opacity: 0.9 }}>
+            <Typography variant="caption" sx={{ 
+              opacity: 0.9,
+              fontSize: '0.75rem'
+            }}>
               Welcome, {currentUser?.name || 'Driver'}
             </Typography>
           </Box>
-          <IconButton color="inherit" onClick={handleLogout}>
+          <IconButton 
+            color="inherit" 
+            onClick={handleLogout}
+            sx={{ 
+              backgroundColor: 'rgba(255,255,255,0.1)',
+              '&:hover': { backgroundColor: 'rgba(255,255,255,0.2)' }
+            }}
+          >
             <LogoutIcon />
           </IconButton>
         </Toolbar>
       </AppBar>
 
-      <Box sx={{ p: 2 }}>
-        {/* Driver Info Card */}
-        <Card sx={{ mb: 2 }}>
-          <CardContent>
-            <Box display="flex" alignItems="center" mb={2}>
-              <Avatar sx={{ mr: 2, width: 56, height: 56 }}>
-                <ProfileIcon fontSize="large" />
-              </Avatar>
-              <Box>
-                <Typography variant="h6">{currentUser?.name}</Typography>
-                <Typography variant="body2" color="text.secondary">
-                  {currentUser?.email}
-                </Typography>
-                <Chip 
-                  label={currentUser?.role || 'Driver'} 
-                  size="small" 
-                  color="primary" 
-                  sx={{ mt: 0.5 }} 
-                />
-              </Box>
-            </Box>
-            
-            {currentUser?.city && (
-              <Box display="flex" alignItems="center" mt={1}>
-                <LocationIcon fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} />
-                <Typography variant="body2" color="text.secondary">
-                  {currentUser.city}
-                </Typography>
-              </Box>
-            )}
-          </CardContent>
-        </Card>
+      {/* Main Content */}
+      <Container 
+        maxWidth="sm" 
+        sx={{ 
+          flex: 1,
+          py: 2,
+          px: 2,
+          pb: 10 // Space for bottom navigation
+        }}
+      >
+        {/* Stats Cards Grid */}
+        <Box sx={{ 
+          display: 'grid', 
+          gridTemplateColumns: '1fr 1fr', 
+          gap: 2, 
+          mb: 3 
+        }}>
+          <Card elevation={2} sx={{ borderRadius: 3 }}>
+            <CardContent sx={{ p: 2.5 }}>
+              <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
+                    Today's Orders
+                  </Typography>
+                  <Typography variant="h4" sx={{ 
+                    color: '#10B981', 
+                    fontWeight: 700,
+                    fontSize: '1.75rem',
+                    lineHeight: 1.2
+                  }}>
+                    {stats.todayOrders}
+                  </Typography>
+                </Box>
+                <TrendingUp sx={{ fontSize: 28, color: '#10B981', opacity: 0.8 }} />
+              </Stack>
+            </CardContent>
+          </Card>
 
-        {/* Stats Cards */}
-        <Box display="flex" gap={1} mb={2} sx={{ overflowX: 'auto' }}>
-          <Card sx={{ minWidth: 120, textAlign: 'center' }}>
-            <CardContent sx={{ pb: 1 }}>
-              <Typography variant="h4" color="primary">
-                {driverStats.todayOrders}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                Today's Orders
-              </Typography>
+          <Card elevation={2} sx={{ borderRadius: 3 }}>
+            <CardContent sx={{ p: 2.5 }}>
+              <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
+                    Target
+                  </Typography>
+                  <Typography variant="h4" sx={{ 
+                    color: '#1976d2', 
+                    fontWeight: 700,
+                    fontSize: '1.75rem',
+                    lineHeight: 1.2
+                  }}>
+                    {stats.targetOrders}
+                  </Typography>
+                </Box>
+                <OrdersIcon sx={{ fontSize: 28, color: '#1976d2', opacity: 0.8 }} />
+              </Stack>
             </CardContent>
           </Card>
-          
-          <Card sx={{ minWidth: 120, textAlign: 'center' }}>
-            <CardContent sx={{ pb: 1 }}>
-              <Typography variant="h4" color="success.main">
-                {driverStats.completedOrders}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                Completed
-              </Typography>
+
+          <Card elevation={2} sx={{ borderRadius: 3 }}>
+            <CardContent sx={{ p: 2.5 }}>
+              <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
+                    Completed
+                  </Typography>
+                  <Typography variant="h4" sx={{ 
+                    color: '#7C3AED', 
+                    fontWeight: 700,
+                    fontSize: '1.75rem',
+                    lineHeight: 1.2
+                  }}>
+                    {stats.completedOrders}
+                  </Typography>
+                </Box>
+                <CheckCircle sx={{ fontSize: 28, color: '#7C3AED', opacity: 0.8 }} />
+              </Stack>
             </CardContent>
           </Card>
-          
-          <Card sx={{ minWidth: 120, textAlign: 'center' }}>
-            <CardContent sx={{ pb: 1 }}>
-              <Typography variant="h4" color="warning.main">
-                {driverStats.pendingOrders}
-              </Typography>
-              <Typography variant="caption" color="text.secondary">
-                Pending
-              </Typography>
+
+          <Card elevation={2} sx={{ borderRadius: 3 }}>
+            <CardContent sx={{ p: 2.5 }}>
+              <Stack direction="row" justifyContent="space-between" alignItems="flex-start">
+                <Box>
+                  <Typography variant="caption" color="text.secondary" sx={{ fontSize: '0.7rem' }}>
+                    Achievement
+                  </Typography>
+                  <Typography variant="h4" sx={{ 
+                    color: '#F97316', 
+                    fontWeight: 700,
+                    fontSize: '1.75rem',
+                    lineHeight: 1.2
+                  }}>
+                    {stats.targetAchievement}%
+                  </Typography>
+                </Box>
+                <ClockIcon sx={{ fontSize: 28, color: '#F97316', opacity: 0.8 }} />
+              </Stack>
             </CardContent>
           </Card>
         </Box>
 
-        {/* Recent Orders */}
-        <Card>
-          <CardContent>
-            <Box display="flex" justifyContent="space-between" alignItems="center" mb={2}>
-              <Typography variant="h6" display="flex" alignItems="center">
-                <OrdersIcon sx={{ mr: 1 }} />
-                Recent Orders
+        {/* Progress Bar */}
+        <Card elevation={2} sx={{ mb: 3, borderRadius: 3 }}>
+          <CardContent sx={{ p: 3 }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" mb={2}>
+              <Typography variant="body1" fontWeight={600} color="text.primary">
+                Target Progress
               </Typography>
-              <Button size="small" href="/mobile/beats">View All</Button>
+              <Typography variant="body2" color="text.secondary" fontWeight={500}>
+                {stats.targetAchievement}%
+              </Typography>
+            </Stack>
+            <LinearProgress
+              variant="determinate"
+              value={stats.targetAchievement}
+              sx={{
+                height: 10,
+                borderRadius: 5,
+                backgroundColor: '#e5e7eb',
+                '& .MuiLinearProgress-bar': {
+                  borderRadius: 5,
+                  background: 'linear-gradient(90deg, #10B981 0%, #1976d2 100%)'
+                }
+              }}
+            />
+          </CardContent>
+        </Card>
+
+        {/* Current Beat Status */}
+        <Card elevation={2} sx={{ mb: 3, borderRadius: 3 }}>
+          <CardContent sx={{ p: 3 }}>
+            <Typography variant="h6" gutterBottom sx={{ 
+              color: '#1f2937', 
+              fontWeight: 600,
+              mb: 2
+            }}>
+              Current Beat
+            </Typography>
+            <Box sx={{ mb: 3 }}>
+              <Typography variant="body1" fontWeight={500} sx={{ mb: 0.5 }}>
+                Route: {stats.currentBeat || 'Not assigned'}
+              </Typography>
+              <Typography variant="body2" color="text.secondary">
+                Status: {getStatusLabel(stats.routeStatus)}
+              </Typography>
             </Box>
-            
-            <List sx={{ pt: 0 }}>
-              {recentOrders.map((order, index) => (
-                <React.Fragment key={order.id}>
-                  <ListItem sx={{ px: 0 }}>
-                    <ListItemText
-                      primary={order.customer}
-                      secondary={
-                        <Box display="flex" justifyContent="space-between" alignItems="center" mt={0.5}>
-                          <Typography variant="caption" color="text.secondary">
-                            {order.id} • {order.time}
-                          </Typography>
-                          <Chip 
-                            label={order.status.replace('-', ' ')} 
-                            size="small" 
-                            color={getStatusColor(order.status) as any}
-                          />
-                        </Box>
-                      }
-                    />
-                  </ListItem>
-                  {index < recentOrders.length - 1 && <Divider />}
-                </React.Fragment>
-              ))}
-            </List>
+
+            {/* Route Status Timeline */}
+            <Box sx={{ position: 'relative', mt: 3 }}>
+              <Box
+                sx={{
+                  position: 'absolute',
+                  top: '50%',
+                  left: 16,
+                  right: 16,
+                  height: 3,
+                  backgroundColor: '#e5e7eb',
+                  borderRadius: 1.5,
+                  transform: 'translateY(-50%)'
+                }}
+              />
+              
+              <Stack direction="row" justifyContent="space-between" alignItems="center" position="relative" zIndex={1}>
+                {['Planning', 'Loading', 'On Route', 'Delivering', 'Completed'].map((label, index) => {
+                  const statusKeys = ['planning', 'loading', 'on_route', 'delivering', 'completed'];
+                  const currentIndex = statusKeys.indexOf(stats.routeStatus);
+                  const isCompleted = index < currentIndex;
+                  const isActive = index === currentIndex;
+
+                  return (
+                    <Box key={label} sx={{ textAlign: 'center', minWidth: 0, flex: 1 }}>
+                      <Box
+                        sx={{
+                          width: 32,
+                          height: 32,
+                          borderRadius: '50%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          backgroundColor: isCompleted || isActive ? '#1976d2' : '#e5e7eb',
+                          color: isCompleted || isActive ? 'white' : '#9CA3AF',
+                          fontSize: '0.75rem',
+                          fontWeight: 600,
+                          margin: '0 auto',
+                          mb: 1
+                        }}
+                      >
+                        {isCompleted ? <CheckCircle sx={{ fontSize: 18 }} /> : index + 1}
+                      </Box>
+                      <Typography 
+                        variant="caption" 
+                        sx={{ 
+                          color: isCompleted || isActive ? '#1976d2' : '#9CA3AF',
+                          fontWeight: isActive ? 600 : 400,
+                          fontSize: '0.65rem',
+                          display: 'block',
+                          lineHeight: 1.2
+                        }}
+                      >
+                        {label}
+                      </Typography>
+                    </Box>
+                  );
+                })}
+              </Stack>
+            </Box>
           </CardContent>
         </Card>
 
         {/* Quick Actions */}
-        <Box mt={2} display="flex" gap={1}>
-          <Button 
-            variant="contained" 
-            fullWidth 
+        <Stack direction="row" spacing={1.5} mb={3}>
+          <Button
+            variant="contained"
+            fullWidth
+            size="large"
             startIcon={<LocationIcon />}
-            sx={{ py: 1.5 }}
+            onClick={() => navigate('/mobile/beats')}
+            sx={{
+              py: 2,
+              borderRadius: 3,
+              backgroundColor: '#1976d2',
+              fontWeight: 600,
+              boxShadow: '0 4px 12px rgba(25, 118, 210, 0.3)',
+              '&:hover': { 
+                backgroundColor: '#1565c0',
+                boxShadow: '0 6px 16px rgba(25, 118, 210, 0.4)'
+              }
+            }}
           >
             View My Beats
           </Button>
-          <Button 
-            variant="outlined" 
-            fullWidth 
+          <Button
+            variant="outlined"
+            fullWidth
+            size="large"
             startIcon={<OrdersIcon />}
-            sx={{ py: 1.5 }}
+            onClick={() => navigate('/mobile/orders')}
+            sx={{
+              py: 2,
+              borderRadius: 3,
+              borderColor: '#1976d2',
+              color: '#1976d2',
+              fontWeight: 600,
+              borderWidth: 2,
+              '&:hover': { 
+                backgroundColor: '#e3f2fd',
+                borderWidth: 2
+              }
+            }}
           >
             Order History
           </Button>
-        </Box>
-      </Box>
+        </Stack>
+      </Container>
+
+      {/* Bottom Navigation */}
+      <Paper 
+        sx={{ 
+          position: 'fixed', 
+          bottom: 0, 
+          left: '50%',
+          transform: 'translateX(-50%)',
+          width: '100%',
+          maxWidth: '480px',
+          zIndex: 1000,
+          borderTop: '1px solid #e5e7eb'
+        }} 
+        elevation={8}
+      >
+        <BottomNavigation
+          value={bottomNavValue}
+          onChange={handleBottomNavChange}
+          sx={{
+            height: 70,
+            '& .MuiBottomNavigationAction-root': {
+              minWidth: 'auto',
+              px: 1,
+              '&.Mui-selected': {
+                color: '#1976d2'
+              }
+            },
+            '& .MuiBottomNavigationAction-label': {
+              fontSize: '0.7rem',
+              '&.Mui-selected': {
+                fontSize: '0.7rem'
+              }
+            }
+          }}
+        >
+          <BottomNavigationAction
+            label="Home"
+            icon={<HomeIcon />}
+          />
+          <BottomNavigationAction
+            label="My Beats"
+            icon={<TruckIcon />}
+          />
+          <BottomNavigationAction
+            label="Routes"
+            icon={<RouteIcon />}
+          />
+          <BottomNavigationAction
+            label="Orders"
+            icon={<OrdersIcon />}
+          />
+        </BottomNavigation>
+      </Paper>
     </Box>
   );
 };
