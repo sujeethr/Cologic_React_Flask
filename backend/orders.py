@@ -24,6 +24,7 @@ def get_secondary_orders():
         search = request.args.get('search', '', type=str)
         status = request.args.get('status', '', type=str)
         city = request.args.get('city', '', type=str)
+        trip_id = request.args.get('trip_id', '', type=str)
         start_date = request.args.get('start_date', '', type=str)
         end_date = request.args.get('end_date', '', type=str)
         sort_by = request.args.get('sort_by', 'booking_date', type=str)
@@ -68,6 +69,9 @@ def get_secondary_orders():
             
         if city and city != 'All':
             query = query.filter(SecondaryOrder.order_city == city)
+            
+        if trip_id:
+            query = query.filter(SecondaryOrder.trip_assigned == int(trip_id))
             
         # Apply date range filter (always applied with defaults)
         try:
@@ -451,6 +455,175 @@ def delete_secondary_order(order_id):
         return jsonify({
             'isSuccess': False,
             'message': f'Error deleting secondary order: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/secondary-orders/<int:order_id>/details', methods=['GET'])
+@jwt_required()
+def get_secondary_order_details(order_id):
+    """Get secondary order with complete SKU details for mobile app delivery confirmation"""
+    try:
+        # Get order with related data
+        order_query = db.session.query(
+            SecondaryOrder,
+            Brand.brand_name,
+            Store.store_name,
+            Store.address,
+            Store.store_locality,
+            Store.latitude,
+            Store.longitude
+        ).outerjoin(
+            Brand, SecondaryOrder.order_brand == Brand.brand_id
+        ).outerjoin(
+            Store, SecondaryOrder.store_id == Store.store_id
+        ).filter(
+            SecondaryOrder.order_no == order_id
+        ).first()
+        
+        if not order_query:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Order not found',
+                'errors': {'general': ['Order not found']}
+            }), 404
+        
+        order, brand_name, store_name, store_address, store_locality, store_lat, store_lng = order_query
+        
+        # Get order details (SKUs) with product names
+        details_query = db.session.query(
+            SecondaryOrderDetail,
+            Product.product_name
+        ).outerjoin(
+            Product, SecondaryOrderDetail.product_id == Product.product_id
+        ).filter(
+            SecondaryOrderDetail.order_no == order_id
+        ).all()
+        
+        # Build SKU list
+        items = []
+        for detail, product_name in details_query:
+            items.append({
+                'order_detail_no': detail.order_detail_no,
+                'product_id': detail.product_id,
+                'product_name': product_name or f'Product {detail.product_id}',
+                'qty': detail.qty or 0,
+                'actual_qty': detail.actual_qty if detail.actual_qty is not None else detail.qty,
+                'unit_price': float(detail.unit_price) if detail.unit_price else 0.0,
+                'batch_code': detail.batch_code or '',
+                'mfg_date': detail.mfg_date.strftime('%Y-%m-%d') if detail.mfg_date else None,
+                'exp_date': detail.exp_date.strftime('%Y-%m-%d') if detail.exp_date else None
+            })
+        
+        # Build response
+        response_data = {
+            'order_no': order.order_no,
+            'order_number': order.order_number,
+            'order_status': order.order_status,
+            'booking_date': order.booking_date.isoformat() if order.booking_date else None,
+            'delivery_reqd_date': order.delivery_reqd_date.strftime('%Y-%m-%d') if order.delivery_reqd_date else None,
+            'brand_name': brand_name,
+            'store_id': order.store_id,
+            'store_name': store_name,
+            'store_address': store_address,
+            'store_locality': store_locality,
+            'store_latitude': float(store_lat) if store_lat else None,
+            'store_longitude': float(store_lng) if store_lng else None,
+            'order_city': order.order_city,
+            'order_locality': order.order_locality,
+            'invoice_id': order.invoice_id,
+            'invoice_amount': float(order.invoice_amount) if order.invoice_amount else 0.0,
+            'trip_assigned': order.trip_assigned,
+            'items': items,
+            'total_items': len(items),
+            'total_qty': sum(item['qty'] for item in items)
+        }
+        
+        return jsonify({
+            'isSuccess': True,
+            'data': response_data,
+            'message': 'Order details retrieved successfully'
+        })
+        
+    except Exception as e:
+        logger.error(f"Error getting order details: {e}")
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error retrieving order details: {str(e)}',
+            'errors': {'general': [str(e)]}
+        }), 500
+
+@orders_bp.route('/secondary-orders/<int:order_id>/deliver', methods=['PATCH'])
+@jwt_required()
+def deliver_secondary_order(order_id):
+    """Confirm delivery with actual quantities for each SKU (Mobile app delivery confirmation)"""
+    try:
+        current_user_id = get_jwt_identity()
+        data = request.get_json()
+        
+        # Get the order
+        order = SecondaryOrder.query.get_or_404(order_id)
+        
+        # Validate items array
+        items = data.get('items', [])
+        if not items:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'No items provided for delivery',
+                'errors': {'general': ['Items array is required']}
+            }), 400
+        
+        # Update actual quantities for each item
+        updated_items = []
+        for item_data in items:
+            detail_no = item_data.get('order_detail_no')
+            actual_qty = item_data.get('actual_qty')
+            
+            if detail_no is None or actual_qty is None:
+                continue
+            
+            # Get the order detail
+            detail = SecondaryOrderDetail.query.filter_by(
+                order_detail_no=detail_no,
+                order_no=order_id
+            ).first()
+            
+            if detail:
+                detail.actual_qty = actual_qty
+                updated_items.append({
+                    'order_detail_no': detail_no,
+                    'product_id': detail.product_id,
+                    'planned_qty': detail.qty,
+                    'actual_qty': actual_qty
+                })
+        
+        # Update order status and delivery time
+        order.order_status = 'Delivered'
+        order.delivered_time = datetime.now()
+        
+        # Commit all changes
+        db.session.commit()
+        
+        logger.info(f"Order {order_id} delivered by user {current_user_id}. Updated {len(updated_items)} items.")
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': 'Order delivered successfully',
+            'data': {
+                'order_no': order.order_no,
+                'order_number': order.order_number,
+                'order_status': order.order_status,
+                'delivered_time': order.delivered_time.isoformat() if order.delivered_time else None,
+                'updated_items': updated_items,
+                'delivery_notes': data.get('notes', '')
+            }
+        })
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"Error delivering order {order_id}: {e}")
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Error confirming delivery: {str(e)}',
             'errors': {'general': [str(e)]}
         }), 500
 

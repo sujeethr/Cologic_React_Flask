@@ -1,9 +1,13 @@
 import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
+import { TripProvider } from './contexts/TripContext';
 import MobileLogin from './components/MobileLogin';
 import MobileDashboard from './components/MobileDashboard';
 import MobileBeats from './components/MobileBeats';
+import MobileInventory from './components/MobileInventory';
+import MobileRoute from './components/MobileRoute';
+import MobileOrders from './components/MobileOrders';
 import { useAuth } from './contexts/AuthContext';
 
 // Protected route component for mobile
@@ -34,7 +38,9 @@ const MobileApp: React.FC = () => {
             path="dashboard" 
             element={
               <ProtectedMobileRoute>
-                <MobileDashboard />
+                <TripProvider initialTripId={197}>
+                  <MobileDashboard />
+                </TripProvider>
               </ProtectedMobileRoute>
             } 
           />
@@ -42,14 +48,46 @@ const MobileApp: React.FC = () => {
             path="beats" 
             element={
               <ProtectedMobileRoute>
-                <MobileBeats />
-              </ProtectedMobileRoute>
-            } 
-          />
-          {/* Default route - redirect to dashboard and let ProtectedRoute handle auth */}
-          <Route path="/" element={<Navigate to="dashboard" replace />} />
-        </Routes>
-      </div>
+                <TripProvider initialTripId={197}>
+                  <MobileBeats />
+                </TripProvider>
+                </ProtectedMobileRoute>
+              } 
+            />
+            <Route 
+              path="inventory" 
+              element={
+                <ProtectedMobileRoute>
+                  <TripProvider initialTripId={197}>
+                    <MobileInventory />
+                  </TripProvider>
+                </ProtectedMobileRoute>
+              } 
+            />
+            <Route 
+              path="route" 
+              element={
+                <ProtectedMobileRoute>
+                  <TripProvider initialTripId={197}>
+                    <MobileRoute />
+                  </TripProvider>
+                </ProtectedMobileRoute>
+              } 
+            />
+            <Route 
+              path="orders" 
+              element={
+                <ProtectedMobileRoute>
+                  <TripProvider initialTripId={197}>
+                    <MobileOrders />
+                  </TripProvider>
+                </ProtectedMobileRoute>
+              } 
+            />
+            {/* Default route - redirect to login first */}
+            <Route path="/" element={<Navigate to="login" replace />} />
+          </Routes>
+        </div>
     </AuthProvider>
   );
 };

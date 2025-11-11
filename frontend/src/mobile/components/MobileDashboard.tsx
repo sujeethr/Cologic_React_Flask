@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { 
   Box, 
@@ -15,7 +15,8 @@ import {
   BottomNavigation,
   BottomNavigationAction,
   Paper,
-  Stack
+  Stack,
+  CircularProgress
 } from '@mui/material';
 import { 
   Logout as LogoutIcon, 
@@ -30,37 +31,21 @@ import {
   Phone as PhoneIcon
 } from '@mui/icons-material';
 import { useAuth } from '../contexts/AuthContext';
-
-interface BeatStats {
-  todayOrders: number;
-  completedOrders: number;
-  targetOrders: number;
-  targetAchievement: number;
-  beatsAssigned: number;
-  currentBeat?: string;
-  routeStatus: 'planning' | 'loading' | 'on_route' | 'delivering' | 'completed';
-}
+import { useTripContext } from '../contexts/TripContext';
 
 const MobileDashboard: React.FC = () => {
   const { currentUser, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   
-  const [stats] = useState<BeatStats>({
-    todayOrders: 24,
-    completedOrders: 16,
-    targetOrders: 30,
-    targetAchievement: 67,
-    beatsAssigned: 3,
-    currentBeat: 'Downtown Route A',
-    routeStatus: 'on_route'
-  });
+  // Use real trip data from context
+  const { stats, loading, error, tripInfo } = useTripContext();
 
   // Determine current view from URL
   const getCurrentTab = () => {
     const path = location.pathname.split('/').pop();
     switch (path) {
-      case 'beats': return 1;
+      case 'inventory': return 1;
       case 'route': return 2;
       case 'orders': return 3;
       default: return 0;
@@ -79,7 +64,7 @@ const MobileDashboard: React.FC = () => {
 
   const handleBottomNavChange = (event: React.SyntheticEvent, newValue: number) => {
     setBottomNavValue(newValue);
-    const paths = ['dashboard', 'beats', 'route', 'orders'];
+    const paths = ['dashboard', 'inventory', 'route', 'orders'];
     navigate(`/mobile/${paths[newValue]}`);
   };
 
@@ -93,6 +78,58 @@ const MobileDashboard: React.FC = () => {
     };
     return labels[status as keyof typeof labels] || 'Unknown';
   };
+
+  // Show loading state
+  if (loading) {
+    return (
+      <Box sx={{ 
+        display: 'flex', 
+        justifyContent: 'center', 
+        alignItems: 'center', 
+        minHeight: '100vh',
+        backgroundColor: '#f5f5f5'
+      }}>
+        <Stack alignItems="center" spacing={2}>
+          <CircularProgress size={60} />
+          <Typography variant="body1" color="text.secondary">
+            Loading trip data...
+          </Typography>
+        </Stack>
+      </Box>
+    );
+  }
+
+  // Show error state
+  if (error) {
+    return (
+      <Box sx={{ 
+        display: 'flex', 
+        justifyContent: 'center', 
+        alignItems: 'center', 
+        minHeight: '100vh',
+        backgroundColor: '#f5f5f5',
+        p: 3
+      }}>
+        <Card sx={{ maxWidth: 400 }}>
+          <CardContent>
+            <Typography variant="h6" color="error" gutterBottom>
+              Error Loading Trip
+            </Typography>
+            <Typography variant="body2" color="text.secondary">
+              {error}
+            </Typography>
+            <Button 
+              variant="contained" 
+              onClick={() => window.location.reload()}
+              sx={{ mt: 2 }}
+            >
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
+      </Box>
+    );
+  }
 
   return (
     <Box sx={{ 
@@ -291,11 +328,16 @@ const MobileDashboard: React.FC = () => {
             </Typography>
             <Box sx={{ mb: 3 }}>
               <Typography variant="body1" fontWeight={500} sx={{ mb: 0.5 }}>
-                Route: {stats.currentBeat || 'Not assigned'}
+                Route: {tripInfo?.trip_city || stats.currentBeat || 'Not assigned'}
               </Typography>
               <Typography variant="body2" color="text.secondary">
                 Status: {getStatusLabel(stats.routeStatus)}
               </Typography>
+              {tripInfo && (
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 0.5 }}>
+                  Vehicle: {tripInfo.trip_vehicle_id} | Trip: {tripInfo.trip_id}
+                </Typography>
+              )}
             </Box>
 
             {/* Route Status Timeline */}
@@ -445,11 +487,11 @@ const MobileDashboard: React.FC = () => {
             icon={<HomeIcon />}
           />
           <BottomNavigationAction
-            label="My Beats"
+            label="Inventory"
             icon={<TruckIcon />}
           />
           <BottomNavigationAction
-            label="Routes"
+            label="Route"
             icon={<RouteIcon />}
           />
           <BottomNavigationAction

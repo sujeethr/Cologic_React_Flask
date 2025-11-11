@@ -1,14 +1,24 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { Box, Button, Typography, Paper } from '@mui/material';
 import { Google as GoogleIcon } from '@mui/icons-material';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 
 const MobileLogin: React.FC = () => {
-  const { signInWithGoogle, loading, error } = useAuth();
+  const navigate = useNavigate();
+  const { signInWithGoogle, loading, error, isAuthenticated } = useAuth();
+
+  // Redirect to dashboard if already authenticated
+  useEffect(() => {
+    if (isAuthenticated) {
+      navigate('/mobile/dashboard', { replace: true });
+    }
+  }, [isAuthenticated, navigate]);
 
   const handleGoogleLogin = async () => {
     try {
       await signInWithGoogle();
+      // Navigation will happen via useEffect when isAuthenticated changes
     } catch (error) {
       console.error('Login failed:', error);
     }

@@ -158,6 +158,7 @@ def add_swagger_endpoints(api, namespaces, models):
         @ns_orders.param('search', 'Search in order number, brand, store, city', type=str)
         @ns_orders.param('status', 'Filter by order status', type=str, enum=['Pending', 'Accepted', 'In Progress', 'Completed', 'Cancelled'])
         @ns_orders.param('city', 'Filter by city', type=str)
+        @ns_orders.param('trip_id', 'Filter by trip ID (for mobile app - get orders assigned to specific trip)', type=int)
         @ns_orders.param('start_date', 'Start date filter (YYYY-MM-DD)', type=str)
         @ns_orders.param('end_date', 'End date filter (YYYY-MM-DD)', type=str)
         @ns_orders.param('sort_by', 'Sort by field', type=str, enum=['order_date', 'order_number', 'brand_name', 'store_name', 'city', 'status'])
@@ -171,7 +172,7 @@ def add_swagger_endpoints(api, namespaces, models):
             
             **Features:**
             - 🔍 **Search**: Order number, brand, store, city
-            - 🗂️ **Filter**: Status, city, date range
+            - 🗂️ **Filter**: Status, city, trip ID, date range
             - 📊 **Sort**: Multiple fields with asc/desc order
             - 📄 **Pagination**: Configurable page size
             
@@ -179,6 +180,14 @@ def add_swagger_endpoints(api, namespaces, models):
             - Returns last 2 days of orders if no date range specified
             - Sorts by booking_date descending
             - 25 items per page
+            
+            **Mobile App Usage:**
+            Filter by `trip_id` to get all orders assigned to a specific trip:
+            ```javascript
+            const response = await fetch('/api/v1/secondary-orders?trip_id=197', {
+              headers: { 'Authorization': 'Bearer ' + token }
+            });
+            ```
             """
             pass
         
@@ -248,6 +257,106 @@ def add_swagger_endpoints(api, namespaces, models):
             """🗑️ **Delete Secondary Order**
             
             Permanently delete a secondary order.
+            """
+            pass
+    
+    @ns_orders.route('/secondary-orders/<int:order_id>/details')
+    @ns_orders.param('order_id', 'Order ID')
+    class SecondaryOrderDetailView(Resource):
+        @ns_orders.doc('get_secondary_order_details_with_skus')
+        @ns_orders.doc(security='Bearer')
+        @ns_orders.marshal_with(success_response, code=200)
+        @ns_orders.response(404, 'Order not found', error_response)
+        def get(self, order_id):
+            """📦 **Get Order Details with SKU List**
+            
+            Retrieve complete order details including all SKUs/line items for mobile app delivery confirmation.
+            
+            **Use Case:**
+            Mobile driver clicks on a store → Opens order details modal → Shows list of products with quantities
+            
+            **Returns:**
+            - Order header information (order number, store, status, dates)
+            - Store details (name, address, coordinates for navigation)
+            - Complete SKU list with:
+              - Product names
+              - Planned quantities (qty)
+              - Actual delivered quantities (actual_qty) - editable by driver
+              - Batch codes, manufacturing/expiry dates
+              - Unit prices
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
+            
+            **Mobile App Usage:**
+            ```javascript
+            const response = await fetch('/api/v1/secondary-orders/12345/details', {
+              headers: { 'Authorization': 'Bearer ' + token }
+            });
+            const orderDetails = await response.json();
+            // Display in modal with editable quantities
+            ```
+            """
+            pass
+    
+    @ns_orders.route('/secondary-orders/<int:order_id>/deliver')
+    @ns_orders.param('order_id', 'Order ID')
+    class SecondaryOrderDelivery(Resource):
+        @ns_orders.doc('deliver_secondary_order')
+        @ns_orders.doc(security='Bearer')
+        @ns_orders.expect(success_response)
+        @ns_orders.marshal_with(success_response, code=200)
+        @ns_orders.response(400, 'Invalid delivery data', error_response)
+        @ns_orders.response(404, 'Order not found', error_response)
+        def patch(self, order_id):
+            """✅ **Confirm Delivery with Actual Quantities**
+            
+            Mobile app delivery confirmation - updates actual quantities delivered for each SKU.
+            
+            **Process:**
+            1. Driver edits quantities in modal (if needed)
+            2. Clicks "Confirm Delivery" 
+            3. Updates `actual_qty` in secondaryorderdetails for each item
+            4. Sets order_status to 'Delivered' in secondaryorders
+            5. Records delivery timestamp in delivered_time
+            
+            **Request Body:**
+            ```json
+            {
+              "items": [
+                {
+                  "order_detail_no": 1,
+                  "actual_qty": 10
+                },
+                {
+                  "order_detail_no": 2,
+                  "actual_qty": 8
+                }
+              ],
+              "notes": "Partial delivery - customer only accepted 8 of item 2"
+            }
+            ```
+            
+            **Returns:**
+            Confirmation with updated order status, delivery time, and item quantities.
+            
+            **Headers Required:**
+            - `Authorization: Bearer <access_token>`
+            
+            **Mobile App Usage:**
+            ```javascript
+            const response = await fetch('/api/v1/secondary-orders/12345/deliver', {
+              method: 'PATCH',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer ' + token
+              },
+              body: JSON.stringify({
+                items: editedQuantities,
+                notes: deliveryNotes
+              })
+            });
+            ```
             """
             pass
     

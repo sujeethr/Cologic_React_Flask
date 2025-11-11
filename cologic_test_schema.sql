@@ -5,7 +5,7 @@
 -- Dumped from database version 17.5
 -- Dumped by pg_dump version 17.5
 
--- Started on 2025-11-11 09:28:08
+-- Started on 2025-11-11 12:14:33
 
 SET statement_timeout = 0;
 SET lock_timeout = 0;
@@ -403,7 +403,7 @@ CREATE SEQUENCE admin."ClaimLoginMaps_ClaimLoginMapIID_seq"
 ALTER SEQUENCE admin."ClaimLoginMaps_ClaimLoginMapIID_seq" OWNER TO postgres;
 
 --
--- TOC entry 6680 (class 0 OID 0)
+-- TOC entry 6683 (class 0 OID 0)
 -- Dependencies: 227
 -- Name: ClaimLoginMaps_ClaimLoginMapIID_seq; Type: SEQUENCE OWNED BY; Schema: admin; Owner: postgres
 --
@@ -622,7 +622,7 @@ CREATE SEQUENCE admin."LoginRoleMaps_LoginRoleMapIID_seq"
 ALTER SEQUENCE admin."LoginRoleMaps_LoginRoleMapIID_seq" OWNER TO postgres;
 
 --
--- TOC entry 6681 (class 0 OID 0)
+-- TOC entry 6684 (class 0 OID 0)
 -- Dependencies: 239
 -- Name: LoginRoleMaps_LoginRoleMapIID_seq; Type: SEQUENCE OWNED BY; Schema: admin; Owner: postgres
 --
@@ -1980,7 +1980,7 @@ CREATE SEQUENCE contents."ContentFiles_ContentFileIID_seq"
 ALTER SEQUENCE contents."ContentFiles_ContentFileIID_seq" OWNER TO postgres;
 
 --
--- TOC entry 6721 (class 0 OID 0)
+-- TOC entry 6724 (class 0 OID 0)
 -- Dependencies: 299
 -- Name: ContentFiles_ContentFileIID_seq; Type: SEQUENCE OWNED BY; Schema: contents; Owner: postgres
 --
@@ -2018,7 +2018,7 @@ CREATE SEQUENCE contents."ContentTypes_ContentTypeID_seq"
 ALTER SEQUENCE contents."ContentTypes_ContentTypeID_seq" OWNER TO postgres;
 
 --
--- TOC entry 6722 (class 0 OID 0)
+-- TOC entry 6725 (class 0 OID 0)
 -- Dependencies: 301
 -- Name: ContentTypes_ContentTypeID_seq; Type: SEQUENCE OWNED BY; Schema: contents; Owner: postgres
 --
@@ -2061,7 +2061,7 @@ CREATE SEQUENCE hr.employee_role_maps_employee_role_map_id_seq
 ALTER SEQUENCE hr.employee_role_maps_employee_role_map_id_seq OWNER TO postgres;
 
 --
--- TOC entry 6723 (class 0 OID 0)
+-- TOC entry 6726 (class 0 OID 0)
 -- Dependencies: 303
 -- Name: employee_role_maps_employee_role_map_id_seq; Type: SEQUENCE OWNED BY; Schema: hr; Owner: postgres
 --
@@ -2099,7 +2099,7 @@ CREATE SEQUENCE hr.employee_roles_employee_role_id_seq
 ALTER SEQUENCE hr.employee_roles_employee_role_id_seq OWNER TO postgres;
 
 --
--- TOC entry 6724 (class 0 OID 0)
+-- TOC entry 6727 (class 0 OID 0)
 -- Dependencies: 305
 -- Name: employee_roles_employee_role_id_seq; Type: SEQUENCE OWNED BY; Schema: hr; Owner: postgres
 --
@@ -2137,7 +2137,7 @@ CREATE SEQUENCE hr.employees_employeeiid_seq
 ALTER SEQUENCE hr.employees_employeeiid_seq OWNER TO postgres;
 
 --
--- TOC entry 6725 (class 0 OID 0)
+-- TOC entry 6728 (class 0 OID 0)
 -- Dependencies: 307
 -- Name: employees_employeeiid_seq; Type: SEQUENCE OWNED BY; Schema: hr; Owner: postgres
 --
@@ -2207,7 +2207,7 @@ CREATE SEQUENCE inventory.appusers_user_id_seq
 ALTER SEQUENCE inventory.appusers_user_id_seq OWNER TO postgres;
 
 --
--- TOC entry 6726 (class 0 OID 0)
+-- TOC entry 6729 (class 0 OID 0)
 -- Dependencies: 520
 -- Name: appusers_user_id_seq; Type: SEQUENCE OWNED BY; Schema: inventory; Owner: postgres
 --
@@ -2239,11 +2239,21 @@ CREATE TABLE inventory.secondaryorders (
     order_city_id integer,
     order_number text,
     vehicle_id text,
-    origin_warehouse_id integer
+    origin_warehouse_id integer,
+    delivered_time timestamp without time zone
 );
 
 
 ALTER TABLE inventory.secondaryorders OWNER TO postgres;
+
+--
+-- TOC entry 6730 (class 0 OID 0)
+-- Dependencies: 309
+-- Name: COLUMN secondaryorders.delivered_time; Type: COMMENT; Schema: inventory; Owner: postgres
+--
+
+COMMENT ON COLUMN inventory.secondaryorders.delivered_time IS 'Timestamp when order was delivered by driver (mobile app)';
+
 
 --
 -- TOC entry 310 (class 1259 OID 28712)
@@ -2270,7 +2280,7 @@ CREATE TABLE inventory.stores (
 ALTER TABLE inventory.stores OWNER TO postgres;
 
 --
--- TOC entry 6727 (class 0 OID 0)
+-- TOC entry 6731 (class 0 OID 0)
 -- Dependencies: 310
 -- Name: COLUMN stores.google_place_id; Type: COMMENT; Schema: inventory; Owner: postgres
 --
@@ -2289,7 +2299,9 @@ CREATE TABLE inventory.trips (
     trip_city text,
     trip_type text,
     trip_vehicle_id character varying(255) DEFAULT NULL::character varying,
-    assigned_driver bigint
+    assigned_driver bigint,
+    trip_status text DEFAULT 'planned'::text,
+    CONSTRAINT trip_status_check CHECK ((trip_status = ANY (ARRAY['planned'::text, 'assigned'::text, 'on-route'::text, 'ready_for_settlement'::text, 'settled'::text, 'cancelled'::text])))
 );
 
 
@@ -2503,7 +2515,7 @@ CREATE TABLE inventory.brand_contracts (
 ALTER TABLE inventory.brand_contracts OWNER TO testuser;
 
 --
--- TOC entry 6728 (class 0 OID 0)
+-- TOC entry 6732 (class 0 OID 0)
 -- Dependencies: 319
 -- Name: TABLE brand_contracts; Type: COMMENT; Schema: inventory; Owner: testuser
 --
@@ -2512,7 +2524,7 @@ COMMENT ON TABLE inventory.brand_contracts IS 'Manages quantity commitments and 
 
 
 --
--- TOC entry 6729 (class 0 OID 0)
+-- TOC entry 6733 (class 0 OID 0)
 -- Dependencies: 319
 -- Name: COLUMN brand_contracts.committed_qty; Type: COMMENT; Schema: inventory; Owner: testuser
 --
@@ -2521,7 +2533,7 @@ COMMENT ON COLUMN inventory.brand_contracts.committed_qty IS 'Minimum quantity c
 
 
 --
--- TOC entry 6730 (class 0 OID 0)
+-- TOC entry 6734 (class 0 OID 0)
 -- Dependencies: 319
 -- Name: COLUMN brand_contracts.committed_rate; Type: COMMENT; Schema: inventory; Owner: testuser
 --
@@ -2546,7 +2558,7 @@ CREATE SEQUENCE inventory.brand_contracts_contract_id_seq
 ALTER SEQUENCE inventory.brand_contracts_contract_id_seq OWNER TO testuser;
 
 --
--- TOC entry 6731 (class 0 OID 0)
+-- TOC entry 6735 (class 0 OID 0)
 -- Dependencies: 320
 -- Name: brand_contracts_contract_id_seq; Type: SEQUENCE OWNED BY; Schema: inventory; Owner: testuser
 --
@@ -3549,7 +3561,7 @@ CREATE SEQUENCE inventory.trip_assignments_assignment_id_seq
 ALTER SEQUENCE inventory.trip_assignments_assignment_id_seq OWNER TO postgres;
 
 --
--- TOC entry 6732 (class 0 OID 0)
+-- TOC entry 6736 (class 0 OID 0)
 -- Dependencies: 518
 -- Name: trip_assignments_assignment_id_seq; Type: SEQUENCE OWNED BY; Schema: inventory; Owner: postgres
 --
@@ -3611,7 +3623,7 @@ CREATE SEQUENCE inventory.vehicles_vehicleiid_seq
 ALTER SEQUENCE inventory.vehicles_vehicleiid_seq OWNER TO postgres;
 
 --
--- TOC entry 6733 (class 0 OID 0)
+-- TOC entry 6737 (class 0 OID 0)
 -- Dependencies: 367
 -- Name: vehicles_vehicleiid_seq; Type: SEQUENCE OWNED BY; Schema: inventory; Owner: postgres
 --
@@ -5679,7 +5691,7 @@ CREATE SEQUENCE public.inventories_id_seq
 ALTER SEQUENCE public.inventories_id_seq OWNER TO testuser;
 
 --
--- TOC entry 6734 (class 0 OID 0)
+-- TOC entry 6738 (class 0 OID 0)
 -- Dependencies: 477
 -- Name: inventories_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: testuser
 --
@@ -5722,7 +5734,7 @@ CREATE SEQUENCE public.user_sessions_id_seq
 ALTER SEQUENCE public.user_sessions_id_seq OWNER TO testuser;
 
 --
--- TOC entry 6735 (class 0 OID 0)
+-- TOC entry 6739 (class 0 OID 0)
 -- Dependencies: 479
 -- Name: user_sessions_id_seq; Type: SEQUENCE OWNED BY; Schema: public; Owner: testuser
 --
@@ -6495,7 +6507,7 @@ ALTER TABLE ONLY hr.employees ALTER COLUMN employeeiid SET DEFAULT nextval('hr.e
 
 
 --
--- TOC entry 5915 (class 2604 OID 31741)
+-- TOC entry 5916 (class 2604 OID 31741)
 -- Name: appusers user_id; Type: DEFAULT; Schema: inventory; Owner: postgres
 --
 
@@ -6503,7 +6515,7 @@ ALTER TABLE ONLY inventory.appusers ALTER COLUMN user_id SET DEFAULT nextval('in
 
 
 --
--- TOC entry 5883 (class 2604 OID 29530)
+-- TOC entry 5884 (class 2604 OID 29530)
 -- Name: brand_contracts contract_id; Type: DEFAULT; Schema: inventory; Owner: testuser
 --
 
@@ -6511,7 +6523,7 @@ ALTER TABLE ONLY inventory.brand_contracts ALTER COLUMN contract_id SET DEFAULT 
 
 
 --
--- TOC entry 5911 (class 2604 OID 31623)
+-- TOC entry 5912 (class 2604 OID 31623)
 -- Name: trip_assignments assignment_id; Type: DEFAULT; Schema: inventory; Owner: postgres
 --
 
@@ -6519,7 +6531,7 @@ ALTER TABLE ONLY inventory.trip_assignments ALTER COLUMN assignment_id SET DEFAU
 
 
 --
--- TOC entry 5882 (class 2604 OID 29532)
+-- TOC entry 5883 (class 2604 OID 29532)
 -- Name: vehicles vehicleiid; Type: DEFAULT; Schema: inventory; Owner: postgres
 --
 
@@ -6527,7 +6539,7 @@ ALTER TABLE ONLY inventory.vehicles ALTER COLUMN vehicleiid SET DEFAULT nextval(
 
 
 --
--- TOC entry 5907 (class 2604 OID 29533)
+-- TOC entry 5908 (class 2604 OID 29533)
 -- Name: inventories id; Type: DEFAULT; Schema: public; Owner: testuser
 --
 
@@ -6535,7 +6547,7 @@ ALTER TABLE ONLY public.inventories ALTER COLUMN id SET DEFAULT nextval('public.
 
 
 --
--- TOC entry 5908 (class 2604 OID 29534)
+-- TOC entry 5909 (class 2604 OID 29534)
 -- Name: user_sessions id; Type: DEFAULT; Schema: public; Owner: testuser
 --
 
@@ -6543,7 +6555,7 @@ ALTER TABLE ONLY public.user_sessions ALTER COLUMN id SET DEFAULT nextval('publi
 
 
 --
--- TOC entry 5928 (class 2606 OID 30633)
+-- TOC entry 5930 (class 2606 OID 30633)
 -- Name: ClaimLoginMaps ClaimLoginMaps_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6552,7 +6564,7 @@ ALTER TABLE ONLY admin."ClaimLoginMaps"
 
 
 --
--- TOC entry 5930 (class 2606 OID 30635)
+-- TOC entry 5932 (class 2606 OID 30635)
 -- Name: ClaimSetClaimMaps ClaimSetClaimMaps_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6561,7 +6573,7 @@ ALTER TABLE ONLY admin."ClaimSetClaimMaps"
 
 
 --
--- TOC entry 5932 (class 2606 OID 30637)
+-- TOC entry 5934 (class 2606 OID 30637)
 -- Name: ClaimSetClaimSetMaps ClaimSetClaimSetMaps_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6570,7 +6582,7 @@ ALTER TABLE ONLY admin."ClaimSetClaimSetMaps"
 
 
 --
--- TOC entry 5934 (class 2606 OID 30639)
+-- TOC entry 5936 (class 2606 OID 30639)
 -- Name: ClaimSetLoginMaps ClaimSetLoginMaps_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6579,7 +6591,7 @@ ALTER TABLE ONLY admin."ClaimSetLoginMaps"
 
 
 --
--- TOC entry 5936 (class 2606 OID 30641)
+-- TOC entry 5938 (class 2606 OID 30641)
 -- Name: ClaimSets ClaimSets_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6588,7 +6600,7 @@ ALTER TABLE ONLY admin."ClaimSets"
 
 
 --
--- TOC entry 5938 (class 2606 OID 30643)
+-- TOC entry 5940 (class 2606 OID 30643)
 -- Name: ClaimTypes ClaimTypes_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6597,7 +6609,7 @@ ALTER TABLE ONLY admin."ClaimTypes"
 
 
 --
--- TOC entry 5940 (class 2606 OID 30645)
+-- TOC entry 5942 (class 2606 OID 30645)
 -- Name: Claims Claims_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6606,7 +6618,7 @@ ALTER TABLE ONLY admin."Claims"
 
 
 --
--- TOC entry 5942 (class 2606 OID 30647)
+-- TOC entry 5944 (class 2606 OID 30647)
 -- Name: LoginImageMaps LoginImageMaps_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6615,7 +6627,7 @@ ALTER TABLE ONLY admin."LoginImageMaps"
 
 
 --
--- TOC entry 5944 (class 2606 OID 30649)
+-- TOC entry 5946 (class 2606 OID 30649)
 -- Name: LoginRoleMaps LoginRoleMaps_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6624,7 +6636,7 @@ ALTER TABLE ONLY admin."LoginRoleMaps"
 
 
 --
--- TOC entry 5946 (class 2606 OID 30651)
+-- TOC entry 5948 (class 2606 OID 30651)
 -- Name: Logins Logins_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6633,7 +6645,7 @@ ALTER TABLE ONLY admin."Logins"
 
 
 --
--- TOC entry 5948 (class 2606 OID 30653)
+-- TOC entry 5950 (class 2606 OID 30653)
 -- Name: PermissionCultureDatas PermissionCultureDatas_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6642,7 +6654,7 @@ ALTER TABLE ONLY admin."PermissionCultureDatas"
 
 
 --
--- TOC entry 5950 (class 2606 OID 30655)
+-- TOC entry 5952 (class 2606 OID 30655)
 -- Name: Permissions Permissions_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6651,7 +6663,7 @@ ALTER TABLE ONLY admin."Permissions"
 
 
 --
--- TOC entry 5952 (class 2606 OID 30657)
+-- TOC entry 5954 (class 2606 OID 30657)
 -- Name: RoleCultureDatas RoleCultureDatas_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6660,7 +6672,7 @@ ALTER TABLE ONLY admin."RoleCultureDatas"
 
 
 --
--- TOC entry 5954 (class 2606 OID 30659)
+-- TOC entry 5956 (class 2606 OID 30659)
 -- Name: RolePermissionMaps RolePermissionMaps_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6669,7 +6681,7 @@ ALTER TABLE ONLY admin."RolePermissionMaps"
 
 
 --
--- TOC entry 5956 (class 2606 OID 30661)
+-- TOC entry 5958 (class 2606 OID 30661)
 -- Name: Roles Roles_pkey; Type: CONSTRAINT; Schema: admin; Owner: postgres
 --
 
@@ -6678,7 +6690,7 @@ ALTER TABLE ONLY admin."Roles"
 
 
 --
--- TOC entry 5962 (class 2606 OID 30663)
+-- TOC entry 5964 (class 2606 OID 30663)
 -- Name: ai_prompt ai_prompt_pkey; Type: CONSTRAINT; Schema: ai; Owner: postgres
 --
 
@@ -6687,7 +6699,7 @@ ALTER TABLE ONLY ai.ai_prompt
 
 
 --
--- TOC entry 5964 (class 2606 OID 30665)
+-- TOC entry 5966 (class 2606 OID 30665)
 -- Name: Brands Brands_pkey; Type: CONSTRAINT; Schema: catalog; Owner: postgres
 --
 
@@ -6696,7 +6708,7 @@ ALTER TABLE ONLY catalog."Brands"
 
 
 --
--- TOC entry 5966 (class 2606 OID 30667)
+-- TOC entry 5968 (class 2606 OID 30667)
 -- Name: ProductSKUMaps ProductSKUMaps_pkey; Type: CONSTRAINT; Schema: catalog; Owner: postgres
 --
 
@@ -6705,7 +6717,7 @@ ALTER TABLE ONLY catalog."ProductSKUMaps"
 
 
 --
--- TOC entry 5968 (class 2606 OID 30669)
+-- TOC entry 5970 (class 2606 OID 30669)
 -- Name: Products Products_pkey; Type: CONSTRAINT; Schema: catalog; Owner: postgres
 --
 
@@ -6714,7 +6726,7 @@ ALTER TABLE ONLY catalog."Products"
 
 
 --
--- TOC entry 5976 (class 2606 OID 30671)
+-- TOC entry 5978 (class 2606 OID 30671)
 -- Name: BannerBranchMaps BannerBranchMaps_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6723,7 +6735,7 @@ ALTER TABLE ONLY cms."BannerBranchMaps"
 
 
 --
--- TOC entry 5978 (class 2606 OID 30673)
+-- TOC entry 5980 (class 2606 OID 30673)
 -- Name: BannerStatuses BannerStatuses_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6732,7 +6744,7 @@ ALTER TABLE ONLY cms."BannerStatuses"
 
 
 --
--- TOC entry 5980 (class 2606 OID 30675)
+-- TOC entry 5982 (class 2606 OID 30675)
 -- Name: BannerTypes BannerTypes_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6741,7 +6753,7 @@ ALTER TABLE ONLY cms."BannerTypes"
 
 
 --
--- TOC entry 5982 (class 2606 OID 30677)
+-- TOC entry 5984 (class 2606 OID 30677)
 -- Name: Banners Banners_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6750,7 +6762,7 @@ ALTER TABLE ONLY cms."Banners"
 
 
 --
--- TOC entry 5984 (class 2606 OID 30679)
+-- TOC entry 5986 (class 2606 OID 30679)
 -- Name: BoilerPlateParameters BoilerPlateParameters_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6759,7 +6771,7 @@ ALTER TABLE ONLY cms."BoilerPlateParameters"
 
 
 --
--- TOC entry 5986 (class 2606 OID 30681)
+-- TOC entry 5988 (class 2606 OID 30681)
 -- Name: BoilerPlates BoilerPlates_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6768,7 +6780,7 @@ ALTER TABLE ONLY cms."BoilerPlates"
 
 
 --
--- TOC entry 5988 (class 2606 OID 30683)
+-- TOC entry 5990 (class 2606 OID 30683)
 -- Name: CategoryPageBoilerPlatMaps CategoryPageBoilerPlatMaps_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6777,7 +6789,7 @@ ALTER TABLE ONLY cms."CategoryPageBoilerPlatMaps"
 
 
 --
--- TOC entry 5990 (class 2606 OID 30685)
+-- TOC entry 5992 (class 2606 OID 30685)
 -- Name: CustomerFeedBacks CustomerFeedBacks_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6786,7 +6798,7 @@ ALTER TABLE ONLY cms."CustomerFeedBacks"
 
 
 --
--- TOC entry 5992 (class 2606 OID 30687)
+-- TOC entry 5994 (class 2606 OID 30687)
 -- Name: CustomerFeedbackTypes CustomerFeedbackTypes_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6795,7 +6807,7 @@ ALTER TABLE ONLY cms."CustomerFeedbackTypes"
 
 
 --
--- TOC entry 5994 (class 2606 OID 30689)
+-- TOC entry 5996 (class 2606 OID 30689)
 -- Name: CustomerJustAsk CustomerJustAsk_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6804,7 +6816,7 @@ ALTER TABLE ONLY cms."CustomerJustAsk"
 
 
 --
--- TOC entry 5996 (class 2606 OID 30691)
+-- TOC entry 5998 (class 2606 OID 30691)
 -- Name: CustomerSupportTicket CustomerSupportTicket_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6813,7 +6825,7 @@ ALTER TABLE ONLY cms."CustomerSupportTicket"
 
 
 --
--- TOC entry 5998 (class 2606 OID 30693)
+-- TOC entry 6000 (class 2606 OID 30693)
 -- Name: DataListCultureDatas DataListCultureDatas_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6822,7 +6834,7 @@ ALTER TABLE ONLY cms."DataListCultureDatas"
 
 
 --
--- TOC entry 6000 (class 2606 OID 30695)
+-- TOC entry 6002 (class 2606 OID 30695)
 -- Name: DataListItemCultureDatas DataListItemCultureDatas_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6831,7 +6843,7 @@ ALTER TABLE ONLY cms."DataListItemCultureDatas"
 
 
 --
--- TOC entry 6002 (class 2606 OID 30697)
+-- TOC entry 6004 (class 2606 OID 30697)
 -- Name: DataListItems DataListItems_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6840,7 +6852,7 @@ ALTER TABLE ONLY cms."DataListItems"
 
 
 --
--- TOC entry 6004 (class 2606 OID 30699)
+-- TOC entry 6006 (class 2606 OID 30699)
 -- Name: DataLists DataLists_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6849,7 +6861,7 @@ ALTER TABLE ONLY cms."DataLists"
 
 
 --
--- TOC entry 6006 (class 2606 OID 30701)
+-- TOC entry 6008 (class 2606 OID 30701)
 -- Name: DeliveryTypeMaster DeliveryTypeMaster_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6858,7 +6870,7 @@ ALTER TABLE ONLY cms."DeliveryTypeMaster"
 
 
 --
--- TOC entry 6008 (class 2606 OID 30703)
+-- TOC entry 6010 (class 2606 OID 30703)
 -- Name: KnowHowOption KnowHowOption_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6867,7 +6879,7 @@ ALTER TABLE ONLY cms."KnowHowOption"
 
 
 --
--- TOC entry 6012 (class 2606 OID 30705)
+-- TOC entry 6014 (class 2606 OID 30705)
 -- Name: NewsTypes NewsTypes_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6876,7 +6888,7 @@ ALTER TABLE ONLY cms."NewsTypes"
 
 
 --
--- TOC entry 6010 (class 2606 OID 30707)
+-- TOC entry 6012 (class 2606 OID 30707)
 -- Name: News News_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6885,7 +6897,7 @@ ALTER TABLE ONLY cms."News"
 
 
 --
--- TOC entry 6014 (class 2606 OID 30709)
+-- TOC entry 6016 (class 2606 OID 30709)
 -- Name: NewsletterSubscription NewsletterSubscription_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6894,7 +6906,7 @@ ALTER TABLE ONLY cms."NewsletterSubscription"
 
 
 --
--- TOC entry 6016 (class 2606 OID 30711)
+-- TOC entry 6018 (class 2606 OID 30711)
 -- Name: PageBoilerplateMapParameterCultureDatas PageBoilerplateMapParameterCultureDatas_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6903,7 +6915,7 @@ ALTER TABLE ONLY cms."PageBoilerplateMapParameterCultureDatas"
 
 
 --
--- TOC entry 6018 (class 2606 OID 30713)
+-- TOC entry 6020 (class 2606 OID 30713)
 -- Name: PageBoilerplateMapParameters PageBoilerplateMapParameters_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6912,7 +6924,7 @@ ALTER TABLE ONLY cms."PageBoilerplateMapParameters"
 
 
 --
--- TOC entry 6020 (class 2606 OID 30715)
+-- TOC entry 6022 (class 2606 OID 30715)
 -- Name: PageBoilerplateMaps PageBoilerplateMaps_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6921,7 +6933,7 @@ ALTER TABLE ONLY cms."PageBoilerplateMaps"
 
 
 --
--- TOC entry 6022 (class 2606 OID 30717)
+-- TOC entry 6024 (class 2606 OID 30717)
 -- Name: PageTypes PageTypes_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6930,7 +6942,7 @@ ALTER TABLE ONLY cms."PageTypes"
 
 
 --
--- TOC entry 6024 (class 2606 OID 30719)
+-- TOC entry 6026 (class 2606 OID 30719)
 -- Name: Pages Pages_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6939,7 +6951,7 @@ ALTER TABLE ONLY cms."Pages"
 
 
 --
--- TOC entry 6026 (class 2606 OID 30721)
+-- TOC entry 6028 (class 2606 OID 30721)
 -- Name: PromotionBranchMaps PromotionBranchMaps_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6948,7 +6960,7 @@ ALTER TABLE ONLY cms."PromotionBranchMaps"
 
 
 --
--- TOC entry 6028 (class 2606 OID 30723)
+-- TOC entry 6030 (class 2606 OID 30723)
 -- Name: PromotionLogs PromotionLogs_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6957,7 +6969,7 @@ ALTER TABLE ONLY cms."PromotionLogs"
 
 
 --
--- TOC entry 6030 (class 2606 OID 30725)
+-- TOC entry 6032 (class 2606 OID 30725)
 -- Name: PromotionTypes PromotionTypes_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6966,7 +6978,7 @@ ALTER TABLE ONLY cms."PromotionTypes"
 
 
 --
--- TOC entry 6032 (class 2606 OID 30727)
+-- TOC entry 6034 (class 2606 OID 30727)
 -- Name: Promotions Promotions_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6975,7 +6987,7 @@ ALTER TABLE ONLY cms."Promotions"
 
 
 --
--- TOC entry 6034 (class 2606 OID 30729)
+-- TOC entry 6036 (class 2606 OID 30729)
 -- Name: SiteCountryMaps SiteCountryMaps_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6984,7 +6996,7 @@ ALTER TABLE ONLY cms."SiteCountryMaps"
 
 
 --
--- TOC entry 6036 (class 2606 OID 30731)
+-- TOC entry 6038 (class 2606 OID 30731)
 -- Name: Sites Sites_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -6993,7 +7005,7 @@ ALTER TABLE ONLY cms."Sites"
 
 
 --
--- TOC entry 6038 (class 2606 OID 30733)
+-- TOC entry 6040 (class 2606 OID 30733)
 -- Name: SocialMedias SocialMedias_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -7002,7 +7014,7 @@ ALTER TABLE ONLY cms."SocialMedias"
 
 
 --
--- TOC entry 6040 (class 2606 OID 30735)
+-- TOC entry 6042 (class 2606 OID 30735)
 -- Name: StaticContentTypes StaticContentTypes_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -7011,7 +7023,7 @@ ALTER TABLE ONLY cms."StaticContentTypes"
 
 
 --
--- TOC entry 6042 (class 2606 OID 30737)
+-- TOC entry 6044 (class 2606 OID 30737)
 -- Name: Subscriptions Subscriptions_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -7020,7 +7032,7 @@ ALTER TABLE ONLY cms."Subscriptions"
 
 
 --
--- TOC entry 6044 (class 2606 OID 30739)
+-- TOC entry 6046 (class 2606 OID 30739)
 -- Name: UserJobApplications UserJobApplications_pkey; Type: CONSTRAINT; Schema: cms; Owner: postgres
 --
 
@@ -7029,7 +7041,7 @@ ALTER TABLE ONLY cms."UserJobApplications"
 
 
 --
--- TOC entry 6046 (class 2606 OID 30741)
+-- TOC entry 6048 (class 2606 OID 30741)
 -- Name: ContentFiles ContentFiles_pkey; Type: CONSTRAINT; Schema: contents; Owner: postgres
 --
 
@@ -7038,7 +7050,7 @@ ALTER TABLE ONLY contents."ContentFiles"
 
 
 --
--- TOC entry 6048 (class 2606 OID 30743)
+-- TOC entry 6050 (class 2606 OID 30743)
 -- Name: ContentTypes ContentTypes_pkey; Type: CONSTRAINT; Schema: contents; Owner: postgres
 --
 
@@ -7047,7 +7059,7 @@ ALTER TABLE ONLY contents."ContentTypes"
 
 
 --
--- TOC entry 6050 (class 2606 OID 30745)
+-- TOC entry 6052 (class 2606 OID 30745)
 -- Name: employee_role_maps employee_role_maps_pkey; Type: CONSTRAINT; Schema: hr; Owner: postgres
 --
 
@@ -7056,7 +7068,7 @@ ALTER TABLE ONLY hr.employee_role_maps
 
 
 --
--- TOC entry 6052 (class 2606 OID 30747)
+-- TOC entry 6054 (class 2606 OID 30747)
 -- Name: employee_roles employee_roles_pkey; Type: CONSTRAINT; Schema: hr; Owner: postgres
 --
 
@@ -7065,7 +7077,7 @@ ALTER TABLE ONLY hr.employee_roles
 
 
 --
--- TOC entry 5958 (class 2606 OID 30749)
+-- TOC entry 5960 (class 2606 OID 30749)
 -- Name: employees employees_pkey; Type: CONSTRAINT; Schema: hr; Owner: postgres
 --
 
@@ -7074,7 +7086,7 @@ ALTER TABLE ONLY hr.employees
 
 
 --
--- TOC entry 6054 (class 2606 OID 30751)
+-- TOC entry 6056 (class 2606 OID 30751)
 -- Name: employee_vehicle_maps pk_employee_vehicle_maps; Type: CONSTRAINT; Schema: hr; Owner: postgres
 --
 
@@ -7083,7 +7095,7 @@ ALTER TABLE ONLY hr.employee_vehicle_maps
 
 
 --
--- TOC entry 6420 (class 2606 OID 31751)
+-- TOC entry 6423 (class 2606 OID 31751)
 -- Name: appusers appusers_email_key; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7092,7 +7104,7 @@ ALTER TABLE ONLY inventory.appusers
 
 
 --
--- TOC entry 6422 (class 2606 OID 31788)
+-- TOC entry 6425 (class 2606 OID 31788)
 -- Name: appusers appusers_firebase_uid_key; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7101,7 +7113,7 @@ ALTER TABLE ONLY inventory.appusers
 
 
 --
--- TOC entry 6424 (class 2606 OID 31749)
+-- TOC entry 6427 (class 2606 OID 31749)
 -- Name: appusers appusers_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7110,7 +7122,7 @@ ALTER TABLE ONLY inventory.appusers
 
 
 --
--- TOC entry 6076 (class 2606 OID 30753)
+-- TOC entry 6079 (class 2606 OID 30753)
 -- Name: brand_contracts brand_contracts_pkey; Type: CONSTRAINT; Schema: inventory; Owner: testuser
 --
 
@@ -7119,7 +7131,7 @@ ALTER TABLE ONLY inventory.brand_contracts
 
 
 --
--- TOC entry 5970 (class 2606 OID 30755)
+-- TOC entry 5972 (class 2606 OID 30755)
 -- Name: brands brand_id_unique; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7128,7 +7140,7 @@ ALTER TABLE ONLY inventory.brands
 
 
 --
--- TOC entry 6084 (class 2606 OID 30757)
+-- TOC entry 6087 (class 2606 OID 30757)
 -- Name: brandpricelist brandpricelist_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7137,7 +7149,7 @@ ALTER TABLE ONLY inventory.brandpricelist
 
 
 --
--- TOC entry 6096 (class 2606 OID 30763)
+-- TOC entry 6099 (class 2606 OID 30763)
 -- Name: citypricelist citypricelist_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7146,7 +7158,7 @@ ALTER TABLE ONLY inventory.citypricelist
 
 
 --
--- TOC entry 6106 (class 2606 OID 30765)
+-- TOC entry 6109 (class 2606 OID 30765)
 -- Name: file_dumps files_dump_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7155,7 +7167,7 @@ ALTER TABLE ONLY inventory.file_dumps
 
 
 --
--- TOC entry 5972 (class 2606 OID 30767)
+-- TOC entry 5974 (class 2606 OID 30767)
 -- Name: brands pk_brands; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7164,7 +7176,7 @@ ALTER TABLE ONLY inventory.brands
 
 
 --
--- TOC entry 6088 (class 2606 OID 30769)
+-- TOC entry 6091 (class 2606 OID 30769)
 -- Name: brandstoremapping pk_brandstoremapping; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7173,7 +7185,7 @@ ALTER TABLE ONLY inventory.brandstoremapping
 
 
 --
--- TOC entry 6092 (class 2606 OID 30771)
+-- TOC entry 6095 (class 2606 OID 30771)
 -- Name: cities pk_cities; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7182,7 +7194,7 @@ ALTER TABLE ONLY inventory.cities
 
 
 --
--- TOC entry 6094 (class 2606 OID 30773)
+-- TOC entry 6097 (class 2606 OID 30773)
 -- Name: city_trip_dates pk_city_trip_id; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7191,7 +7203,7 @@ ALTER TABLE ONLY inventory.city_trip_dates
 
 
 --
--- TOC entry 6108 (class 2606 OID 30775)
+-- TOC entry 6111 (class 2606 OID 30775)
 -- Name: inventories pk_inventories; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7200,7 +7212,7 @@ ALTER TABLE ONLY inventory.inventories
 
 
 --
--- TOC entry 6110 (class 2606 OID 30777)
+-- TOC entry 6113 (class 2606 OID 30777)
 -- Name: inventoryjournal pk_inventoryjournal; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7209,7 +7221,7 @@ ALTER TABLE ONLY inventory.inventoryjournal
 
 
 --
--- TOC entry 6112 (class 2606 OID 30779)
+-- TOC entry 6115 (class 2606 OID 30779)
 -- Name: order_counter pk_order_counter; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7218,7 +7230,7 @@ ALTER TABLE ONLY inventory.order_counter
 
 
 --
--- TOC entry 6114 (class 2606 OID 30781)
+-- TOC entry 6117 (class 2606 OID 30781)
 -- Name: orderjournal pk_orderjournal; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7227,7 +7239,7 @@ ALTER TABLE ONLY inventory.orderjournal
 
 
 --
--- TOC entry 6116 (class 2606 OID 30783)
+-- TOC entry 6119 (class 2606 OID 30783)
 -- Name: primaryorderdetails pk_primaryorderdetails; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7236,7 +7248,7 @@ ALTER TABLE ONLY inventory.primaryorderdetails
 
 
 --
--- TOC entry 6074 (class 2606 OID 30785)
+-- TOC entry 6077 (class 2606 OID 30785)
 -- Name: primaryorders pk_primaryorders; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7245,7 +7257,7 @@ ALTER TABLE ONLY inventory.primaryorders
 
 
 --
--- TOC entry 5974 (class 2606 OID 30787)
+-- TOC entry 5976 (class 2606 OID 30787)
 -- Name: products pk_products; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7254,7 +7266,7 @@ ALTER TABLE ONLY inventory.products
 
 
 --
--- TOC entry 6131 (class 2606 OID 30789)
+-- TOC entry 6134 (class 2606 OID 30789)
 -- Name: secondaryorderdetails pk_secondaryorderdetails; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7263,7 +7275,7 @@ ALTER TABLE ONLY inventory.secondaryorderdetails
 
 
 --
--- TOC entry 6058 (class 2606 OID 30791)
+-- TOC entry 6061 (class 2606 OID 30791)
 -- Name: secondaryorders pk_secondaryorders; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7272,7 +7284,7 @@ ALTER TABLE ONLY inventory.secondaryorders
 
 
 --
--- TOC entry 6062 (class 2606 OID 30793)
+-- TOC entry 6065 (class 2606 OID 30793)
 -- Name: stores pk_stores; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7281,7 +7293,7 @@ ALTER TABLE ONLY inventory.stores
 
 
 --
--- TOC entry 6065 (class 2606 OID 30795)
+-- TOC entry 6068 (class 2606 OID 30795)
 -- Name: trips pk_trips; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7290,7 +7302,7 @@ ALTER TABLE ONLY inventory.trips
 
 
 --
--- TOC entry 6068 (class 2606 OID 30797)
+-- TOC entry 6071 (class 2606 OID 30797)
 -- Name: vehicles pk_vehicles; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7299,7 +7311,7 @@ ALTER TABLE ONLY inventory.vehicles
 
 
 --
--- TOC entry 6141 (class 2606 OID 30799)
+-- TOC entry 6144 (class 2606 OID 30799)
 -- Name: warehouseorderdetails pk_warehouseorderdetails; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7308,7 +7320,7 @@ ALTER TABLE ONLY inventory.warehouseorderdetails
 
 
 --
--- TOC entry 6104 (class 2606 OID 30801)
+-- TOC entry 6107 (class 2606 OID 30801)
 -- Name: warehouseorders pk_warehouseorders; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7317,7 +7329,7 @@ ALTER TABLE ONLY inventory.warehouseorders
 
 
 --
--- TOC entry 6071 (class 2606 OID 30803)
+-- TOC entry 6074 (class 2606 OID 30803)
 -- Name: warehouses pk_warehouses; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7326,7 +7338,7 @@ ALTER TABLE ONLY inventory.warehouses
 
 
 --
--- TOC entry 6119 (class 2606 OID 30805)
+-- TOC entry 6122 (class 2606 OID 30805)
 -- Name: primaryattachmentmaps primaryattachmentmaps_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7335,7 +7347,7 @@ ALTER TABLE ONLY inventory.primaryattachmentmaps
 
 
 --
--- TOC entry 6126 (class 2606 OID 30807)
+-- TOC entry 6129 (class 2606 OID 30807)
 -- Name: secondaryattachmentmaps secondaryattachmentmaps_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7344,7 +7356,7 @@ ALTER TABLE ONLY inventory.secondaryattachmentmaps
 
 
 --
--- TOC entry 6133 (class 2606 OID 30809)
+-- TOC entry 6136 (class 2606 OID 30809)
 -- Name: servicecategories servicecategories_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7353,7 +7365,7 @@ ALTER TABLE ONLY inventory.servicecategories
 
 
 --
--- TOC entry 6135 (class 2606 OID 30811)
+-- TOC entry 6138 (class 2606 OID 30811)
 -- Name: serviceitems serviceitems_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7362,7 +7374,7 @@ ALTER TABLE ONLY inventory.serviceitems
 
 
 --
--- TOC entry 6137 (class 2606 OID 30813)
+-- TOC entry 6140 (class 2606 OID 30813)
 -- Name: settings settings_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7371,7 +7383,7 @@ ALTER TABLE ONLY inventory.settings
 
 
 --
--- TOC entry 6090 (class 2606 OID 30815)
+-- TOC entry 6093 (class 2606 OID 30815)
 -- Name: brandstoremapping sr_no_unique; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7380,7 +7392,7 @@ ALTER TABLE ONLY inventory.brandstoremapping
 
 
 --
--- TOC entry 6418 (class 2606 OID 31631)
+-- TOC entry 6421 (class 2606 OID 31631)
 -- Name: trip_assignments trip_assignments_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7389,7 +7401,7 @@ ALTER TABLE ONLY inventory.trip_assignments
 
 
 --
--- TOC entry 6082 (class 2606 OID 30817)
+-- TOC entry 6085 (class 2606 OID 30817)
 -- Name: brand_contracts uk_brand_service_city_dates; Type: CONSTRAINT; Schema: inventory; Owner: testuser
 --
 
@@ -7398,7 +7410,7 @@ ALTER TABLE ONLY inventory.brand_contracts
 
 
 --
--- TOC entry 6100 (class 2606 OID 30819)
+-- TOC entry 6103 (class 2606 OID 30819)
 -- Name: warehouseattachmentmaps warehouseattachmentmaps_pkey; Type: CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -7407,7 +7419,7 @@ ALTER TABLE ONLY inventory.warehouseattachmentmaps
 
 
 --
--- TOC entry 6143 (class 2606 OID 30825)
+-- TOC entry 6146 (class 2606 OID 30825)
 -- Name: ActionLinkTypes ActionLinkTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7416,7 +7428,7 @@ ALTER TABLE ONLY mutual."ActionLinkTypes"
 
 
 --
--- TOC entry 6145 (class 2606 OID 30827)
+-- TOC entry 6148 (class 2606 OID 30827)
 -- Name: AreaCultureDatas AreaCultureDatas_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7425,7 +7437,7 @@ ALTER TABLE ONLY mutual."AreaCultureDatas"
 
 
 --
--- TOC entry 6147 (class 2606 OID 30829)
+-- TOC entry 6150 (class 2606 OID 30829)
 -- Name: Areas Areas_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7434,7 +7446,7 @@ ALTER TABLE ONLY mutual."Areas"
 
 
 --
--- TOC entry 6149 (class 2606 OID 30831)
+-- TOC entry 6152 (class 2606 OID 30831)
 -- Name: Attachments Attachments_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7443,7 +7455,7 @@ ALTER TABLE ONLY mutual."Attachments"
 
 
 --
--- TOC entry 6151 (class 2606 OID 30833)
+-- TOC entry 6154 (class 2606 OID 30833)
 -- Name: BloodGroups BloodGroups_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7452,7 +7464,7 @@ ALTER TABLE ONLY mutual."BloodGroups"
 
 
 --
--- TOC entry 6153 (class 2606 OID 30835)
+-- TOC entry 6156 (class 2606 OID 30835)
 -- Name: BranchCultureDatas BranchCultureDatas_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7461,7 +7473,7 @@ ALTER TABLE ONLY mutual."BranchCultureDatas"
 
 
 --
--- TOC entry 6155 (class 2606 OID 30837)
+-- TOC entry 6158 (class 2606 OID 30837)
 -- Name: BranchGroupStatuses BranchGroupStatuses_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7470,7 +7482,7 @@ ALTER TABLE ONLY mutual."BranchGroupStatuses"
 
 
 --
--- TOC entry 6157 (class 2606 OID 30839)
+-- TOC entry 6160 (class 2606 OID 30839)
 -- Name: BranchGroups BranchGroups_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7479,7 +7491,7 @@ ALTER TABLE ONLY mutual."BranchGroups"
 
 
 --
--- TOC entry 6159 (class 2606 OID 30841)
+-- TOC entry 6162 (class 2606 OID 30841)
 -- Name: BranchStatuses BranchStatuses_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7488,7 +7500,7 @@ ALTER TABLE ONLY mutual."BranchStatuses"
 
 
 --
--- TOC entry 6128 (class 2606 OID 30843)
+-- TOC entry 6131 (class 2606 OID 30843)
 -- Name: Branches Branches_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7497,7 +7509,7 @@ ALTER TABLE ONLY mutual."Branches"
 
 
 --
--- TOC entry 6161 (class 2606 OID 30845)
+-- TOC entry 6164 (class 2606 OID 30845)
 -- Name: BusinessTypes BusinessTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7506,7 +7518,7 @@ ALTER TABLE ONLY mutual."BusinessTypes"
 
 
 --
--- TOC entry 6163 (class 2606 OID 30847)
+-- TOC entry 6166 (class 2606 OID 30847)
 -- Name: CardTypes CardTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7515,7 +7527,7 @@ ALTER TABLE ONLY mutual."CardTypes"
 
 
 --
--- TOC entry 6165 (class 2606 OID 30849)
+-- TOC entry 6168 (class 2606 OID 30849)
 -- Name: Cities Cities_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7524,7 +7536,7 @@ ALTER TABLE ONLY mutual."Cities"
 
 
 --
--- TOC entry 6121 (class 2606 OID 30851)
+-- TOC entry 6124 (class 2606 OID 30851)
 -- Name: Comments Comments_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7533,7 +7545,7 @@ ALTER TABLE ONLY mutual."Comments"
 
 
 --
--- TOC entry 6167 (class 2606 OID 30853)
+-- TOC entry 6170 (class 2606 OID 30853)
 -- Name: Companies Companies_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7542,7 +7554,7 @@ ALTER TABLE ONLY mutual."Companies"
 
 
 --
--- TOC entry 6169 (class 2606 OID 30855)
+-- TOC entry 6172 (class 2606 OID 30855)
 -- Name: CompanyCurrencyMaps CompanyCurrencyMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7551,7 +7563,7 @@ ALTER TABLE ONLY mutual."CompanyCurrencyMaps"
 
 
 --
--- TOC entry 6171 (class 2606 OID 30857)
+-- TOC entry 6174 (class 2606 OID 30857)
 -- Name: CompanyGroups CompanyGroups_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7560,7 +7572,7 @@ ALTER TABLE ONLY mutual."CompanyGroups"
 
 
 --
--- TOC entry 6173 (class 2606 OID 30859)
+-- TOC entry 6176 (class 2606 OID 30859)
 -- Name: CompanySectors CompanySectors_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7569,7 +7581,7 @@ ALTER TABLE ONLY mutual."CompanySectors"
 
 
 --
--- TOC entry 6175 (class 2606 OID 30861)
+-- TOC entry 6178 (class 2606 OID 30861)
 -- Name: CompanyStatuses CompanyStatuses_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7578,7 +7590,7 @@ ALTER TABLE ONLY mutual."CompanyStatuses"
 
 
 --
--- TOC entry 6177 (class 2606 OID 30863)
+-- TOC entry 6180 (class 2606 OID 30863)
 -- Name: CompanySubSectors CompanySubSectors_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7587,7 +7599,7 @@ ALTER TABLE ONLY mutual."CompanySubSectors"
 
 
 --
--- TOC entry 6179 (class 2606 OID 30865)
+-- TOC entry 6182 (class 2606 OID 30865)
 -- Name: CompanyTypes CompanyTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7596,7 +7608,7 @@ ALTER TABLE ONLY mutual."CompanyTypes"
 
 
 --
--- TOC entry 6181 (class 2606 OID 30867)
+-- TOC entry 6184 (class 2606 OID 30867)
 -- Name: Contacts Contacts_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7605,7 +7617,7 @@ ALTER TABLE ONLY mutual."Contacts"
 
 
 --
--- TOC entry 6183 (class 2606 OID 30869)
+-- TOC entry 6186 (class 2606 OID 30869)
 -- Name: ContentTypes ContentTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7614,7 +7626,7 @@ ALTER TABLE ONLY mutual."ContentTypes"
 
 
 --
--- TOC entry 6185 (class 2606 OID 30871)
+-- TOC entry 6188 (class 2606 OID 30871)
 -- Name: Countries Countries_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7623,7 +7635,7 @@ ALTER TABLE ONLY mutual."Countries"
 
 
 --
--- TOC entry 6187 (class 2606 OID 30873)
+-- TOC entry 6190 (class 2606 OID 30873)
 -- Name: CroppingResolutions CroppingResolutions_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7632,7 +7644,7 @@ ALTER TABLE ONLY mutual."CroppingResolutions"
 
 
 --
--- TOC entry 6189 (class 2606 OID 30875)
+-- TOC entry 6192 (class 2606 OID 30875)
 -- Name: Cultures Cultures_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7641,7 +7653,7 @@ ALTER TABLE ONLY mutual."Cultures"
 
 
 --
--- TOC entry 6191 (class 2606 OID 30877)
+-- TOC entry 6194 (class 2606 OID 30877)
 -- Name: Currencies Currencies_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7650,7 +7662,7 @@ ALTER TABLE ONLY mutual."Currencies"
 
 
 --
--- TOC entry 6193 (class 2606 OID 30879)
+-- TOC entry 6196 (class 2606 OID 30879)
 -- Name: CustomerCardLogs CustomerCardLogs_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7659,7 +7671,7 @@ ALTER TABLE ONLY mutual."CustomerCardLogs"
 
 
 --
--- TOC entry 6195 (class 2606 OID 30881)
+-- TOC entry 6198 (class 2606 OID 30881)
 -- Name: CustomerCards CustomerCards_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7668,7 +7680,7 @@ ALTER TABLE ONLY mutual."CustomerCards"
 
 
 --
--- TOC entry 6197 (class 2606 OID 30883)
+-- TOC entry 6200 (class 2606 OID 30883)
 -- Name: CustomerGroups CustomerGroups_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7677,7 +7689,7 @@ ALTER TABLE ONLY mutual."CustomerGroups"
 
 
 --
--- TOC entry 6199 (class 2606 OID 30885)
+-- TOC entry 6202 (class 2606 OID 30885)
 -- Name: CustomerSettings CustomerSettings_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7686,7 +7698,7 @@ ALTER TABLE ONLY mutual."CustomerSettings"
 
 
 --
--- TOC entry 6201 (class 2606 OID 30887)
+-- TOC entry 6204 (class 2606 OID 30887)
 -- Name: CustomerStatuses CustomerStatuses_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7695,7 +7707,7 @@ ALTER TABLE ONLY mutual."CustomerStatuses"
 
 
 --
--- TOC entry 6203 (class 2606 OID 30889)
+-- TOC entry 6206 (class 2606 OID 30889)
 -- Name: CustomerSupplierMaps CustomerSupplierMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7704,7 +7716,7 @@ ALTER TABLE ONLY mutual."CustomerSupplierMaps"
 
 
 --
--- TOC entry 5960 (class 2606 OID 30891)
+-- TOC entry 5962 (class 2606 OID 30891)
 -- Name: Customers Customers_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7713,7 +7725,7 @@ ALTER TABLE ONLY mutual."Customers"
 
 
 --
--- TOC entry 6205 (class 2606 OID 30893)
+-- TOC entry 6208 (class 2606 OID 30893)
 -- Name: DepartmentStatuses DepartmentStatuses_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7722,7 +7734,7 @@ ALTER TABLE ONLY mutual."DepartmentStatuses"
 
 
 --
--- TOC entry 6207 (class 2606 OID 30895)
+-- TOC entry 6210 (class 2606 OID 30895)
 -- Name: Departments Departments_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7731,7 +7743,7 @@ ALTER TABLE ONLY mutual."Departments"
 
 
 --
--- TOC entry 6209 (class 2606 OID 30897)
+-- TOC entry 6212 (class 2606 OID 30897)
 -- Name: DeviceTypes DeviceTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7740,7 +7752,7 @@ ALTER TABLE ONLY mutual."DeviceTypes"
 
 
 --
--- TOC entry 6211 (class 2606 OID 30899)
+-- TOC entry 6214 (class 2606 OID 30899)
 -- Name: DocumentReferenceStatusMap DocumentReferenceStatusMap_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7749,7 +7761,7 @@ ALTER TABLE ONLY mutual."DocumentReferenceStatusMap"
 
 
 --
--- TOC entry 6213 (class 2606 OID 30901)
+-- TOC entry 6216 (class 2606 OID 30901)
 -- Name: DocumentReferenceTypes DocumentReferenceTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7758,7 +7770,7 @@ ALTER TABLE ONLY mutual."DocumentReferenceTypes"
 
 
 --
--- TOC entry 6215 (class 2606 OID 30903)
+-- TOC entry 6218 (class 2606 OID 30903)
 -- Name: DocumentStatuses DocumentStatuses_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7767,7 +7779,7 @@ ALTER TABLE ONLY mutual."DocumentStatuses"
 
 
 --
--- TOC entry 6217 (class 2606 OID 30905)
+-- TOC entry 6220 (class 2606 OID 30905)
 -- Name: DocumentTypeTransactionNumbers DocumentTypeTransactionNumbers_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7776,7 +7788,7 @@ ALTER TABLE ONLY mutual."DocumentTypeTransactionNumbers"
 
 
 --
--- TOC entry 6219 (class 2606 OID 30907)
+-- TOC entry 6222 (class 2606 OID 30907)
 -- Name: DocumentTypeTypeMaps DocumentTypeTypeMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7785,7 +7797,7 @@ ALTER TABLE ONLY mutual."DocumentTypeTypeMaps"
 
 
 --
--- TOC entry 6221 (class 2606 OID 30909)
+-- TOC entry 6224 (class 2606 OID 30909)
 -- Name: DocumentTypes DocumentTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7794,7 +7806,7 @@ ALTER TABLE ONLY mutual."DocumentTypes"
 
 
 --
--- TOC entry 6223 (class 2606 OID 30911)
+-- TOC entry 6226 (class 2606 OID 30911)
 -- Name: EntitlementMaps EntitlementMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7803,7 +7815,7 @@ ALTER TABLE ONLY mutual."EntitlementMaps"
 
 
 --
--- TOC entry 6225 (class 2606 OID 30913)
+-- TOC entry 6228 (class 2606 OID 30913)
 -- Name: EntityProperties EntityProperties_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7812,7 +7824,7 @@ ALTER TABLE ONLY mutual."EntityProperties"
 
 
 --
--- TOC entry 6227 (class 2606 OID 30915)
+-- TOC entry 6230 (class 2606 OID 30915)
 -- Name: EntityPropertyMaps EntityPropertyMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7821,7 +7833,7 @@ ALTER TABLE ONLY mutual."EntityPropertyMaps"
 
 
 --
--- TOC entry 6229 (class 2606 OID 30917)
+-- TOC entry 6232 (class 2606 OID 30917)
 -- Name: EntityPropertyTypes EntityPropertyTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7830,7 +7842,7 @@ ALTER TABLE ONLY mutual."EntityPropertyTypes"
 
 
 --
--- TOC entry 6231 (class 2606 OID 30919)
+-- TOC entry 6234 (class 2606 OID 30919)
 -- Name: EntityTypeEntitlements EntityTypeEntitlements_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7839,7 +7851,7 @@ ALTER TABLE ONLY mutual."EntityTypeEntitlements"
 
 
 --
--- TOC entry 6233 (class 2606 OID 30921)
+-- TOC entry 6236 (class 2606 OID 30921)
 -- Name: EntityTypePaymentMethodMaps EntityTypePaymentMethodMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7848,7 +7860,7 @@ ALTER TABLE ONLY mutual."EntityTypePaymentMethodMaps"
 
 
 --
--- TOC entry 6235 (class 2606 OID 30923)
+-- TOC entry 6238 (class 2606 OID 30923)
 -- Name: EntityTypeRelationMaps EntityTypeRelationMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7857,7 +7869,7 @@ ALTER TABLE ONLY mutual."EntityTypeRelationMaps"
 
 
 --
--- TOC entry 6237 (class 2606 OID 30925)
+-- TOC entry 6240 (class 2606 OID 30925)
 -- Name: EntityTypes EntityTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7866,7 +7878,7 @@ ALTER TABLE ONLY mutual."EntityTypes"
 
 
 --
--- TOC entry 6239 (class 2606 OID 30927)
+-- TOC entry 6242 (class 2606 OID 30927)
 -- Name: Genders Genders_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7875,7 +7887,7 @@ ALTER TABLE ONLY mutual."Genders"
 
 
 --
--- TOC entry 6241 (class 2606 OID 30929)
+-- TOC entry 6244 (class 2606 OID 30929)
 -- Name: GeneralTags GeneralTags_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7884,7 +7896,7 @@ ALTER TABLE ONLY mutual."GeneralTags"
 
 
 --
--- TOC entry 6243 (class 2606 OID 30931)
+-- TOC entry 6246 (class 2606 OID 30931)
 -- Name: GeoLocationLogs GeoLocationLogs_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7893,7 +7905,7 @@ ALTER TABLE ONLY mutual."GeoLocationLogs"
 
 
 --
--- TOC entry 6245 (class 2606 OID 30933)
+-- TOC entry 6248 (class 2606 OID 30933)
 -- Name: ImageTypes ImageTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7902,7 +7914,7 @@ ALTER TABLE ONLY mutual."ImageTypes"
 
 
 --
--- TOC entry 6247 (class 2606 OID 30935)
+-- TOC entry 6250 (class 2606 OID 30935)
 -- Name: IndustryTypes IndustryTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7911,7 +7923,7 @@ ALTER TABLE ONLY mutual."IndustryTypes"
 
 
 --
--- TOC entry 6249 (class 2606 OID 30937)
+-- TOC entry 6252 (class 2606 OID 30937)
 -- Name: Landmarks Landmarks_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7920,7 +7932,7 @@ ALTER TABLE ONLY mutual."Landmarks"
 
 
 --
--- TOC entry 6251 (class 2606 OID 30939)
+-- TOC entry 6254 (class 2606 OID 30939)
 -- Name: Languages Languages_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7929,7 +7941,7 @@ ALTER TABLE ONLY mutual."Languages"
 
 
 --
--- TOC entry 6253 (class 2606 OID 30941)
+-- TOC entry 6256 (class 2606 OID 30941)
 -- Name: LocationCultureDatas LocationCultureDatas_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7938,7 +7950,7 @@ ALTER TABLE ONLY mutual."LocationCultureDatas"
 
 
 --
--- TOC entry 6255 (class 2606 OID 30943)
+-- TOC entry 6258 (class 2606 OID 30943)
 -- Name: Locations Locations_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7947,7 +7959,7 @@ ALTER TABLE ONLY mutual."Locations"
 
 
 --
--- TOC entry 6257 (class 2606 OID 30945)
+-- TOC entry 6260 (class 2606 OID 30945)
 -- Name: LoyaltyPoints LoyaltyPoints_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7956,7 +7968,7 @@ ALTER TABLE ONLY mutual."LoyaltyPoints"
 
 
 --
--- TOC entry 6259 (class 2606 OID 30947)
+-- TOC entry 6262 (class 2606 OID 30947)
 -- Name: MaritalStatuses MaritalStatuses_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7965,7 +7977,7 @@ ALTER TABLE ONLY mutual."MaritalStatuses"
 
 
 --
--- TOC entry 6261 (class 2606 OID 30949)
+-- TOC entry 6264 (class 2606 OID 30949)
 -- Name: MessageTemplateTypes MessageTemplateTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7974,7 +7986,7 @@ ALTER TABLE ONLY mutual."MessageTemplateTypes"
 
 
 --
--- TOC entry 6263 (class 2606 OID 30951)
+-- TOC entry 6266 (class 2606 OID 30951)
 -- Name: MessageTemplates MessageTemplates_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7983,7 +7995,7 @@ ALTER TABLE ONLY mutual."MessageTemplates"
 
 
 --
--- TOC entry 6265 (class 2606 OID 30953)
+-- TOC entry 6268 (class 2606 OID 30953)
 -- Name: NoOfEmployees NoOfEmployees_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -7992,7 +8004,7 @@ ALTER TABLE ONLY mutual."NoOfEmployees"
 
 
 --
--- TOC entry 6267 (class 2606 OID 30955)
+-- TOC entry 6270 (class 2606 OID 30955)
 -- Name: PaymentGroupPaymentTypeMaps PaymentGroupPaymentTypeMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8001,7 +8013,7 @@ ALTER TABLE ONLY mutual."PaymentGroupPaymentTypeMaps"
 
 
 --
--- TOC entry 6269 (class 2606 OID 30957)
+-- TOC entry 6272 (class 2606 OID 30957)
 -- Name: PaymentGroups PaymentGroups_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8010,7 +8022,7 @@ ALTER TABLE ONLY mutual."PaymentGroups"
 
 
 --
--- TOC entry 6271 (class 2606 OID 30959)
+-- TOC entry 6274 (class 2606 OID 30959)
 -- Name: PaymentMethodCultureDatas PaymentMethodCultureDatas_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8019,7 +8031,7 @@ ALTER TABLE ONLY mutual."PaymentMethodCultureDatas"
 
 
 --
--- TOC entry 6273 (class 2606 OID 30961)
+-- TOC entry 6276 (class 2606 OID 30961)
 -- Name: PaymentMethodSiteMaps PaymentMethodSiteMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8028,7 +8040,7 @@ ALTER TABLE ONLY mutual."PaymentMethodSiteMaps"
 
 
 --
--- TOC entry 6275 (class 2606 OID 30963)
+-- TOC entry 6278 (class 2606 OID 30963)
 -- Name: PaymentMethods PaymentMethods_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8037,7 +8049,7 @@ ALTER TABLE ONLY mutual."PaymentMethods"
 
 
 --
--- TOC entry 6277 (class 2606 OID 30965)
+-- TOC entry 6280 (class 2606 OID 30965)
 -- Name: Relegions Relegions_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8046,7 +8058,7 @@ ALTER TABLE ONLY mutual."Relegions"
 
 
 --
--- TOC entry 6279 (class 2606 OID 30967)
+-- TOC entry 6282 (class 2606 OID 30967)
 -- Name: SeoMetadataCultureDatas SeoMetadataCultureDatas_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8055,7 +8067,7 @@ ALTER TABLE ONLY mutual."SeoMetadataCultureDatas"
 
 
 --
--- TOC entry 6281 (class 2606 OID 30969)
+-- TOC entry 6284 (class 2606 OID 30969)
 -- Name: SeoMetadatas SeoMetadatas_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8064,7 +8076,7 @@ ALTER TABLE ONLY mutual."SeoMetadatas"
 
 
 --
--- TOC entry 6283 (class 2606 OID 30971)
+-- TOC entry 6286 (class 2606 OID 30971)
 -- Name: SiteCountryMaps SiteCountryMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8073,7 +8085,7 @@ ALTER TABLE ONLY mutual."SiteCountryMaps"
 
 
 --
--- TOC entry 6285 (class 2606 OID 30973)
+-- TOC entry 6288 (class 2606 OID 30973)
 -- Name: SocialMediaAccountTypes SocialMediaAccountTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8082,7 +8094,7 @@ ALTER TABLE ONLY mutual."SocialMediaAccountTypes"
 
 
 --
--- TOC entry 6289 (class 2606 OID 30975)
+-- TOC entry 6292 (class 2606 OID 30975)
 -- Name: StatusesCultureDatas StatusesCultureDatas_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8091,7 +8103,7 @@ ALTER TABLE ONLY mutual."StatusesCultureDatas"
 
 
 --
--- TOC entry 6287 (class 2606 OID 30977)
+-- TOC entry 6290 (class 2606 OID 30977)
 -- Name: Statuses Statuses_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8100,7 +8112,7 @@ ALTER TABLE ONLY mutual."Statuses"
 
 
 --
--- TOC entry 6291 (class 2606 OID 30979)
+-- TOC entry 6294 (class 2606 OID 30979)
 -- Name: SupplierAddInfoTags SupplierAddInfoTags_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8109,7 +8121,7 @@ ALTER TABLE ONLY mutual."SupplierAddInfoTags"
 
 
 --
--- TOC entry 6293 (class 2606 OID 30981)
+-- TOC entry 6296 (class 2606 OID 30981)
 -- Name: SupplierAdditioanInfos SupplierAdditioanInfos_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8118,7 +8130,7 @@ ALTER TABLE ONLY mutual."SupplierAdditioanInfos"
 
 
 --
--- TOC entry 6295 (class 2606 OID 30983)
+-- TOC entry 6298 (class 2606 OID 30983)
 -- Name: SupplierBusinessTypeMaps SupplierBusinessTypeMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8127,7 +8139,7 @@ ALTER TABLE ONLY mutual."SupplierBusinessTypeMaps"
 
 
 --
--- TOC entry 6297 (class 2606 OID 30985)
+-- TOC entry 6300 (class 2606 OID 30985)
 -- Name: SupplierCountryMaps SupplierCountryMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8136,7 +8148,7 @@ ALTER TABLE ONLY mutual."SupplierCountryMaps"
 
 
 --
--- TOC entry 6299 (class 2606 OID 30987)
+-- TOC entry 6302 (class 2606 OID 30987)
 -- Name: SupplierGroups SupplierGroups_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8145,7 +8157,7 @@ ALTER TABLE ONLY mutual."SupplierGroups"
 
 
 --
--- TOC entry 6301 (class 2606 OID 30989)
+-- TOC entry 6304 (class 2606 OID 30989)
 -- Name: SupplierImageMaps SupplierImageMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8154,7 +8166,7 @@ ALTER TABLE ONLY mutual."SupplierImageMaps"
 
 
 --
--- TOC entry 6303 (class 2606 OID 30991)
+-- TOC entry 6306 (class 2606 OID 30991)
 -- Name: SupplierLanguageMaps SupplierLanguageMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8163,7 +8175,7 @@ ALTER TABLE ONLY mutual."SupplierLanguageMaps"
 
 
 --
--- TOC entry 6305 (class 2606 OID 30993)
+-- TOC entry 6308 (class 2606 OID 30993)
 -- Name: SupplierProductFamilyMaps SupplierProductFamilyMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8172,7 +8184,7 @@ ALTER TABLE ONLY mutual."SupplierProductFamilyMaps"
 
 
 --
--- TOC entry 6307 (class 2606 OID 30995)
+-- TOC entry 6310 (class 2606 OID 30995)
 -- Name: SupplierSocialAccountMaps SupplierSocialAccountMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8181,7 +8193,7 @@ ALTER TABLE ONLY mutual."SupplierSocialAccountMaps"
 
 
 --
--- TOC entry 6309 (class 2606 OID 30997)
+-- TOC entry 6312 (class 2606 OID 30997)
 -- Name: SupplierStatuses SupplierStatuses_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8190,7 +8202,7 @@ ALTER TABLE ONLY mutual."SupplierStatuses"
 
 
 --
--- TOC entry 6311 (class 2606 OID 30999)
+-- TOC entry 6314 (class 2606 OID 30999)
 -- Name: SupplierTagMaps SupplierTagMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8199,7 +8211,7 @@ ALTER TABLE ONLY mutual."SupplierTagMaps"
 
 
 --
--- TOC entry 6313 (class 2606 OID 31001)
+-- TOC entry 6316 (class 2606 OID 31001)
 -- Name: SupplierTags SupplierTags_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8208,7 +8220,7 @@ ALTER TABLE ONLY mutual."SupplierTags"
 
 
 --
--- TOC entry 6315 (class 2606 OID 31003)
+-- TOC entry 6318 (class 2606 OID 31003)
 -- Name: Suppliers Suppliers_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8217,7 +8229,7 @@ ALTER TABLE ONLY mutual."Suppliers"
 
 
 --
--- TOC entry 6317 (class 2606 OID 31005)
+-- TOC entry 6320 (class 2606 OID 31005)
 -- Name: Titles Titles_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8226,7 +8238,7 @@ ALTER TABLE ONLY mutual."Titles"
 
 
 --
--- TOC entry 6319 (class 2606 OID 31007)
+-- TOC entry 6322 (class 2606 OID 31007)
 -- Name: UserDeviceChannelMaps UserDeviceChannelMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8235,7 +8247,7 @@ ALTER TABLE ONLY mutual."UserDeviceChannelMaps"
 
 
 --
--- TOC entry 6321 (class 2606 OID 31009)
+-- TOC entry 6324 (class 2606 OID 31009)
 -- Name: UserDeviceMaps UserDeviceMaps_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8244,7 +8256,7 @@ ALTER TABLE ONLY mutual."UserDeviceMaps"
 
 
 --
--- TOC entry 6323 (class 2606 OID 31011)
+-- TOC entry 6326 (class 2606 OID 31011)
 -- Name: VehicleOwnershipTypes VehicleOwnershipTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8253,7 +8265,7 @@ ALTER TABLE ONLY mutual."VehicleOwnershipTypes"
 
 
 --
--- TOC entry 6325 (class 2606 OID 31013)
+-- TOC entry 6328 (class 2606 OID 31013)
 -- Name: VehicleTypes VehicleTypes_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8262,7 +8274,7 @@ ALTER TABLE ONLY mutual."VehicleTypes"
 
 
 --
--- TOC entry 6327 (class 2606 OID 31015)
+-- TOC entry 6330 (class 2606 OID 31015)
 -- Name: Vehicles Vehicles_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8271,7 +8283,7 @@ ALTER TABLE ONLY mutual."Vehicles"
 
 
 --
--- TOC entry 6329 (class 2606 OID 31017)
+-- TOC entry 6332 (class 2606 OID 31017)
 -- Name: WarehouseStatuses WarehouseStatuses_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8280,7 +8292,7 @@ ALTER TABLE ONLY mutual."WarehouseStatuses"
 
 
 --
--- TOC entry 6331 (class 2606 OID 31019)
+-- TOC entry 6334 (class 2606 OID 31019)
 -- Name: Warehouses Warehouses_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8289,7 +8301,7 @@ ALTER TABLE ONLY mutual."Warehouses"
 
 
 --
--- TOC entry 6333 (class 2606 OID 31021)
+-- TOC entry 6336 (class 2606 OID 31021)
 -- Name: Zones Zones_pkey; Type: CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -8298,7 +8310,7 @@ ALTER TABLE ONLY mutual."Zones"
 
 
 --
--- TOC entry 6335 (class 2606 OID 31023)
+-- TOC entry 6338 (class 2606 OID 31023)
 -- Name: inventories inventories_pkey; Type: CONSTRAINT; Schema: public; Owner: testuser
 --
 
@@ -8307,7 +8319,7 @@ ALTER TABLE ONLY public.inventories
 
 
 --
--- TOC entry 6337 (class 2606 OID 31025)
+-- TOC entry 6340 (class 2606 OID 31025)
 -- Name: user_sessions user_sessions_pkey; Type: CONSTRAINT; Schema: public; Owner: testuser
 --
 
@@ -8316,7 +8328,7 @@ ALTER TABLE ONLY public.user_sessions
 
 
 --
--- TOC entry 6339 (class 2606 OID 31027)
+-- TOC entry 6342 (class 2606 OID 31027)
 -- Name: user_sessions user_sessions_session_id_key; Type: CONSTRAINT; Schema: public; Owner: testuser
 --
 
@@ -8325,7 +8337,7 @@ ALTER TABLE ONLY public.user_sessions
 
 
 --
--- TOC entry 6341 (class 2606 OID 31029)
+-- TOC entry 6344 (class 2606 OID 31029)
 -- Name: ChartMetadatas ChartMetadatas_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8334,7 +8346,7 @@ ALTER TABLE ONLY setting."ChartMetadatas"
 
 
 --
--- TOC entry 6343 (class 2606 OID 31031)
+-- TOC entry 6346 (class 2606 OID 31031)
 -- Name: Conditions Conditions_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8343,7 +8355,7 @@ ALTER TABLE ONLY setting."Conditions"
 
 
 --
--- TOC entry 6345 (class 2606 OID 31033)
+-- TOC entry 6348 (class 2606 OID 31033)
 -- Name: CultureDatas CultureDatas_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8352,7 +8364,7 @@ ALTER TABLE ONLY setting."CultureDatas"
 
 
 --
--- TOC entry 6347 (class 2606 OID 31035)
+-- TOC entry 6350 (class 2606 OID 31035)
 -- Name: DataFormatTypes DataFormatTypes_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8361,7 +8373,7 @@ ALTER TABLE ONLY setting."DataFormatTypes"
 
 
 --
--- TOC entry 6349 (class 2606 OID 31037)
+-- TOC entry 6352 (class 2606 OID 31037)
 -- Name: DataFormats DataFormats_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8370,7 +8382,7 @@ ALTER TABLE ONLY setting."DataFormats"
 
 
 --
--- TOC entry 6351 (class 2606 OID 31039)
+-- TOC entry 6354 (class 2606 OID 31039)
 -- Name: DataHistoryEntities DataHistoryEntities_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8379,7 +8391,7 @@ ALTER TABLE ONLY setting."DataHistoryEntities"
 
 
 --
--- TOC entry 6353 (class 2606 OID 31041)
+-- TOC entry 6356 (class 2606 OID 31041)
 -- Name: DataTypes DataTypes_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8388,7 +8400,7 @@ ALTER TABLE ONLY setting."DataTypes"
 
 
 --
--- TOC entry 6355 (class 2606 OID 31043)
+-- TOC entry 6358 (class 2606 OID 31043)
 -- Name: FilterColumnConditionMaps FilterColumnConditionMaps_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8397,7 +8409,7 @@ ALTER TABLE ONLY setting."FilterColumnConditionMaps"
 
 
 --
--- TOC entry 6357 (class 2606 OID 31045)
+-- TOC entry 6360 (class 2606 OID 31045)
 -- Name: FilterColumnCultureDatas FilterColumnCultureDatas_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8406,7 +8418,7 @@ ALTER TABLE ONLY setting."FilterColumnCultureDatas"
 
 
 --
--- TOC entry 6359 (class 2606 OID 31047)
+-- TOC entry 6362 (class 2606 OID 31047)
 -- Name: FilterColumnUserValues FilterColumnUserValues_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8415,7 +8427,7 @@ ALTER TABLE ONLY setting."FilterColumnUserValues"
 
 
 --
--- TOC entry 6361 (class 2606 OID 31049)
+-- TOC entry 6364 (class 2606 OID 31049)
 -- Name: FilterColumns FilterColumns_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8424,7 +8436,7 @@ ALTER TABLE ONLY setting."FilterColumns"
 
 
 --
--- TOC entry 6363 (class 2606 OID 31051)
+-- TOC entry 6366 (class 2606 OID 31051)
 -- Name: IntegrationParameters IntegrationParameters_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8433,7 +8445,7 @@ ALTER TABLE ONLY setting."IntegrationParameters"
 
 
 --
--- TOC entry 6365 (class 2606 OID 31053)
+-- TOC entry 6368 (class 2606 OID 31053)
 -- Name: Lookups Lookups_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8442,7 +8454,7 @@ ALTER TABLE ONLY setting."Lookups"
 
 
 --
--- TOC entry 6367 (class 2606 OID 31055)
+-- TOC entry 6370 (class 2606 OID 31055)
 -- Name: MenuLinkCultureDatas MenuLinkCultureDatas_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8451,7 +8463,7 @@ ALTER TABLE ONLY setting."MenuLinkCultureDatas"
 
 
 --
--- TOC entry 6369 (class 2606 OID 31057)
+-- TOC entry 6372 (class 2606 OID 31057)
 -- Name: MenuLinkTypes MenuLinkTypes_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8460,7 +8472,7 @@ ALTER TABLE ONLY setting."MenuLinkTypes"
 
 
 --
--- TOC entry 6371 (class 2606 OID 31059)
+-- TOC entry 6374 (class 2606 OID 31059)
 -- Name: MenuLinks MenuLinks_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8469,7 +8481,7 @@ ALTER TABLE ONLY setting."MenuLinks"
 
 
 --
--- TOC entry 6373 (class 2606 OID 31061)
+-- TOC entry 6376 (class 2606 OID 31061)
 -- Name: ScreenFieldSettings ScreenFieldSettings_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8478,7 +8490,7 @@ ALTER TABLE ONLY setting."ScreenFieldSettings"
 
 
 --
--- TOC entry 6375 (class 2606 OID 31063)
+-- TOC entry 6378 (class 2606 OID 31063)
 -- Name: ScreenFields ScreenFields_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8487,7 +8499,7 @@ ALTER TABLE ONLY setting."ScreenFields"
 
 
 --
--- TOC entry 6377 (class 2606 OID 31065)
+-- TOC entry 6380 (class 2606 OID 31065)
 -- Name: ScreenLookupMaps ScreenLookupMaps_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8496,7 +8508,7 @@ ALTER TABLE ONLY setting."ScreenLookupMaps"
 
 
 --
--- TOC entry 6379 (class 2606 OID 31067)
+-- TOC entry 6382 (class 2606 OID 31067)
 -- Name: ScreenMetadatas ScreenMetadatas_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8505,7 +8517,7 @@ ALTER TABLE ONLY setting."ScreenMetadatas"
 
 
 --
--- TOC entry 6381 (class 2606 OID 31069)
+-- TOC entry 6384 (class 2606 OID 31069)
 -- Name: ScreenShortCuts ScreenShortCuts_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8514,7 +8526,7 @@ ALTER TABLE ONLY setting."ScreenShortCuts"
 
 
 --
--- TOC entry 6383 (class 2606 OID 31071)
+-- TOC entry 6386 (class 2606 OID 31071)
 -- Name: Settings Settings_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8523,7 +8535,7 @@ ALTER TABLE ONLY setting."Settings"
 
 
 --
--- TOC entry 6385 (class 2606 OID 31073)
+-- TOC entry 6388 (class 2606 OID 31073)
 -- Name: Sites Sites_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8532,7 +8544,7 @@ ALTER TABLE ONLY setting."Sites"
 
 
 --
--- TOC entry 6387 (class 2606 OID 31075)
+-- TOC entry 6390 (class 2606 OID 31075)
 -- Name: UIControlTypes UIControlTypes_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8541,7 +8553,7 @@ ALTER TABLE ONLY setting."UIControlTypes"
 
 
 --
--- TOC entry 6389 (class 2606 OID 31077)
+-- TOC entry 6392 (class 2606 OID 31077)
 -- Name: UIControlValidations UIControlValidations_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8550,7 +8562,7 @@ ALTER TABLE ONLY setting."UIControlValidations"
 
 
 --
--- TOC entry 6391 (class 2606 OID 31079)
+-- TOC entry 6394 (class 2606 OID 31079)
 -- Name: UserDataFormatMaps UserDataFormatMaps_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8559,7 +8571,7 @@ ALTER TABLE ONLY setting."UserDataFormatMaps"
 
 
 --
--- TOC entry 6393 (class 2606 OID 31081)
+-- TOC entry 6396 (class 2606 OID 31081)
 -- Name: UserScreenFieldSettings UserScreenFieldSettings_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8568,7 +8580,7 @@ ALTER TABLE ONLY setting."UserScreenFieldSettings"
 
 
 --
--- TOC entry 6395 (class 2606 OID 31083)
+-- TOC entry 6398 (class 2606 OID 31083)
 -- Name: UserSettings UserSettings_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8577,7 +8589,7 @@ ALTER TABLE ONLY setting."UserSettings"
 
 
 --
--- TOC entry 6397 (class 2606 OID 31085)
+-- TOC entry 6400 (class 2606 OID 31085)
 -- Name: UserViewColumnMaps UserViewColumnMaps_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8586,7 +8598,7 @@ ALTER TABLE ONLY setting."UserViewColumnMaps"
 
 
 --
--- TOC entry 6399 (class 2606 OID 31087)
+-- TOC entry 6402 (class 2606 OID 31087)
 -- Name: UserViews UserViews_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8595,7 +8607,7 @@ ALTER TABLE ONLY setting."UserViews"
 
 
 --
--- TOC entry 6401 (class 2606 OID 31089)
+-- TOC entry 6404 (class 2606 OID 31089)
 -- Name: ViewActions ViewActions_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8604,7 +8616,7 @@ ALTER TABLE ONLY setting."ViewActions"
 
 
 --
--- TOC entry 6403 (class 2606 OID 31091)
+-- TOC entry 6406 (class 2606 OID 31091)
 -- Name: ViewColumnCultureDatas ViewColumnCultureDatas_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8613,7 +8625,7 @@ ALTER TABLE ONLY setting."ViewColumnCultureDatas"
 
 
 --
--- TOC entry 6405 (class 2606 OID 31093)
+-- TOC entry 6408 (class 2606 OID 31093)
 -- Name: ViewColumns ViewColumns_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8622,7 +8634,7 @@ ALTER TABLE ONLY setting."ViewColumns"
 
 
 --
--- TOC entry 6407 (class 2606 OID 31095)
+-- TOC entry 6410 (class 2606 OID 31095)
 -- Name: ViewFilterCultureDatas ViewFilterCultureDatas_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8631,7 +8643,7 @@ ALTER TABLE ONLY setting."ViewFilterCultureDatas"
 
 
 --
--- TOC entry 6409 (class 2606 OID 31097)
+-- TOC entry 6412 (class 2606 OID 31097)
 -- Name: ViewFilters ViewFilters_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8640,7 +8652,7 @@ ALTER TABLE ONLY setting."ViewFilters"
 
 
 --
--- TOC entry 6411 (class 2606 OID 31099)
+-- TOC entry 6414 (class 2606 OID 31099)
 -- Name: ViewTypes ViewTypes_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8649,7 +8661,7 @@ ALTER TABLE ONLY setting."ViewTypes"
 
 
 --
--- TOC entry 6413 (class 2606 OID 31101)
+-- TOC entry 6416 (class 2606 OID 31101)
 -- Name: Views Views_pkey; Type: CONSTRAINT; Schema: setting; Owner: postgres
 --
 
@@ -8658,7 +8670,7 @@ ALTER TABLE ONLY setting."Views"
 
 
 --
--- TOC entry 6063 (class 1259 OID 31102)
+-- TOC entry 6066 (class 1259 OID 31102)
 -- Name: fki_fk_assigned_driver; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8666,7 +8678,7 @@ CREATE INDEX fki_fk_assigned_driver ON inventory.trips USING btree (assigned_dri
 
 
 --
--- TOC entry 6138 (class 1259 OID 31103)
+-- TOC entry 6141 (class 1259 OID 31103)
 -- Name: fki_fk_city_id; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8674,7 +8686,7 @@ CREATE INDEX fki_fk_city_id ON inventory.tripplannigs USING btree (city_id);
 
 
 --
--- TOC entry 6101 (class 1259 OID 31104)
+-- TOC entry 6104 (class 1259 OID 31104)
 -- Name: fki_fk_linked_primary_order_id; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8682,7 +8694,7 @@ CREATE INDEX fki_fk_linked_primary_order_id ON inventory.warehouseorders USING b
 
 
 --
--- TOC entry 6102 (class 1259 OID 31105)
+-- TOC entry 6105 (class 1259 OID 31105)
 -- Name: fki_fk_linked_secondary_order_id; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8690,7 +8702,7 @@ CREATE INDEX fki_fk_linked_secondary_order_id ON inventory.warehouseorders USING
 
 
 --
--- TOC entry 6117 (class 1259 OID 31106)
+-- TOC entry 6120 (class 1259 OID 31106)
 -- Name: fki_fk_primary_order_id; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8698,7 +8710,7 @@ CREATE INDEX fki_fk_primary_order_id ON inventory.primaryattachmentmaps USING bt
 
 
 --
--- TOC entry 6072 (class 1259 OID 31109)
+-- TOC entry 6075 (class 1259 OID 31109)
 -- Name: fki_fk_primaryorders_trip; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8706,7 +8718,7 @@ CREATE INDEX fki_fk_primaryorders_trip ON inventory.primaryorders USING btree (t
 
 
 --
--- TOC entry 6124 (class 1259 OID 31110)
+-- TOC entry 6127 (class 1259 OID 31110)
 -- Name: fki_fk_secondary_order_no; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8714,7 +8726,7 @@ CREATE INDEX fki_fk_secondary_order_no ON inventory.secondaryattachmentmaps USIN
 
 
 --
--- TOC entry 6129 (class 1259 OID 31111)
+-- TOC entry 6132 (class 1259 OID 31111)
 -- Name: fki_fk_secondaryorderdetails_secondaryorder; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8722,7 +8734,7 @@ CREATE INDEX fki_fk_secondaryorderdetails_secondaryorder ON inventory.secondaryo
 
 
 --
--- TOC entry 6055 (class 1259 OID 31112)
+-- TOC entry 6057 (class 1259 OID 31112)
 -- Name: fki_fk_secondaryorders_city; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8730,7 +8742,7 @@ CREATE INDEX fki_fk_secondaryorders_city ON inventory.secondaryorders USING btre
 
 
 --
--- TOC entry 6056 (class 1259 OID 31113)
+-- TOC entry 6058 (class 1259 OID 31113)
 -- Name: fki_fk_secondaryorders_trip; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8738,7 +8750,7 @@ CREATE INDEX fki_fk_secondaryorders_trip ON inventory.secondaryorders USING btre
 
 
 --
--- TOC entry 6059 (class 1259 OID 31114)
+-- TOC entry 6062 (class 1259 OID 31114)
 -- Name: fki_fk_store_city; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8746,7 +8758,7 @@ CREATE INDEX fki_fk_store_city ON inventory.stores USING btree (city_id);
 
 
 --
--- TOC entry 6066 (class 1259 OID 31115)
+-- TOC entry 6069 (class 1259 OID 31115)
 -- Name: fki_fk_vehicle_city; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8754,7 +8766,7 @@ CREATE INDEX fki_fk_vehicle_city ON inventory.vehicles USING btree (city_id);
 
 
 --
--- TOC entry 6069 (class 1259 OID 31116)
+-- TOC entry 6072 (class 1259 OID 31116)
 -- Name: fki_fk_warehouse_city; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8762,7 +8774,7 @@ CREATE INDEX fki_fk_warehouse_city ON inventory.warehouses USING btree (warehous
 
 
 --
--- TOC entry 6139 (class 1259 OID 31119)
+-- TOC entry 6142 (class 1259 OID 31119)
 -- Name: fki_fk_warehouseorderdetails_wh_order; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8770,7 +8782,7 @@ CREATE INDEX fki_fk_warehouseorderdetails_wh_order ON inventory.warehouseorderde
 
 
 --
--- TOC entry 6425 (class 1259 OID 31761)
+-- TOC entry 6428 (class 1259 OID 31761)
 -- Name: idx_appusers_active; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8778,7 +8790,7 @@ CREATE INDEX idx_appusers_active ON inventory.appusers USING btree (is_active);
 
 
 --
--- TOC entry 6426 (class 1259 OID 31759)
+-- TOC entry 6429 (class 1259 OID 31759)
 -- Name: idx_appusers_city; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8786,7 +8798,7 @@ CREATE INDEX idx_appusers_city ON inventory.appusers USING btree (city);
 
 
 --
--- TOC entry 6427 (class 1259 OID 31757)
+-- TOC entry 6430 (class 1259 OID 31757)
 -- Name: idx_appusers_email; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8794,7 +8806,7 @@ CREATE INDEX idx_appusers_email ON inventory.appusers USING btree (email);
 
 
 --
--- TOC entry 6428 (class 1259 OID 31758)
+-- TOC entry 6431 (class 1259 OID 31758)
 -- Name: idx_appusers_role; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8802,7 +8814,7 @@ CREATE INDEX idx_appusers_role ON inventory.appusers USING btree (role);
 
 
 --
--- TOC entry 6429 (class 1259 OID 31760)
+-- TOC entry 6432 (class 1259 OID 31760)
 -- Name: idx_appusers_warehouse_id; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8810,7 +8822,7 @@ CREATE INDEX idx_appusers_warehouse_id ON inventory.appusers USING btree (wareho
 
 
 --
--- TOC entry 6077 (class 1259 OID 31126)
+-- TOC entry 6080 (class 1259 OID 31126)
 -- Name: idx_brand_contracts_brand_id; Type: INDEX; Schema: inventory; Owner: testuser
 --
 
@@ -8818,7 +8830,7 @@ CREATE INDEX idx_brand_contracts_brand_id ON inventory.brand_contracts USING btr
 
 
 --
--- TOC entry 6078 (class 1259 OID 31127)
+-- TOC entry 6081 (class 1259 OID 31127)
 -- Name: idx_brand_contracts_city_id; Type: INDEX; Schema: inventory; Owner: testuser
 --
 
@@ -8826,7 +8838,7 @@ CREATE INDEX idx_brand_contracts_city_id ON inventory.brand_contracts USING btre
 
 
 --
--- TOC entry 6079 (class 1259 OID 31128)
+-- TOC entry 6082 (class 1259 OID 31128)
 -- Name: idx_brand_contracts_dates; Type: INDEX; Schema: inventory; Owner: testuser
 --
 
@@ -8834,7 +8846,7 @@ CREATE INDEX idx_brand_contracts_dates ON inventory.brand_contracts USING btree 
 
 
 --
--- TOC entry 6080 (class 1259 OID 31129)
+-- TOC entry 6083 (class 1259 OID 31129)
 -- Name: idx_brand_contracts_service_id; Type: INDEX; Schema: inventory; Owner: testuser
 --
 
@@ -8842,7 +8854,7 @@ CREATE INDEX idx_brand_contracts_service_id ON inventory.brand_contracts USING b
 
 
 --
--- TOC entry 6085 (class 1259 OID 31130)
+-- TOC entry 6088 (class 1259 OID 31130)
 -- Name: idx_brandpricelist_brand_service; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8850,7 +8862,7 @@ CREATE INDEX idx_brandpricelist_brand_service ON inventory.brandpricelist USING 
 
 
 --
--- TOC entry 6086 (class 1259 OID 31131)
+-- TOC entry 6089 (class 1259 OID 31131)
 -- Name: idx_brandpricelist_effective_dates; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8858,7 +8870,7 @@ CREATE INDEX idx_brandpricelist_effective_dates ON inventory.brandpricelist USIN
 
 
 --
--- TOC entry 6097 (class 1259 OID 31132)
+-- TOC entry 6100 (class 1259 OID 31132)
 -- Name: idx_citypricelist_city_service; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8866,7 +8878,7 @@ CREATE INDEX idx_citypricelist_city_service ON inventory.citypricelist USING btr
 
 
 --
--- TOC entry 6098 (class 1259 OID 31133)
+-- TOC entry 6101 (class 1259 OID 31133)
 -- Name: idx_citypricelist_effective_dates; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8874,7 +8886,15 @@ CREATE INDEX idx_citypricelist_effective_dates ON inventory.citypricelist USING 
 
 
 --
--- TOC entry 6060 (class 1259 OID 31561)
+-- TOC entry 6059 (class 1259 OID 31924)
+-- Name: idx_secondaryorders_delivered_time; Type: INDEX; Schema: inventory; Owner: postgres
+--
+
+CREATE INDEX idx_secondaryorders_delivered_time ON inventory.secondaryorders USING btree (delivered_time) WHERE (delivered_time IS NOT NULL);
+
+
+--
+-- TOC entry 6063 (class 1259 OID 31561)
 -- Name: idx_stores_google_place_id; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8882,7 +8902,7 @@ CREATE INDEX idx_stores_google_place_id ON inventory.stores USING btree (google_
 
 
 --
--- TOC entry 6414 (class 1259 OID 31644)
+-- TOC entry 6417 (class 1259 OID 31644)
 -- Name: idx_trip_assignments_sequence; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8890,7 +8910,7 @@ CREATE INDEX idx_trip_assignments_sequence ON inventory.trip_assignments USING b
 
 
 --
--- TOC entry 6415 (class 1259 OID 31643)
+-- TOC entry 6418 (class 1259 OID 31643)
 -- Name: idx_trip_assignments_status; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8898,7 +8918,7 @@ CREATE INDEX idx_trip_assignments_status ON inventory.trip_assignments USING btr
 
 
 --
--- TOC entry 6416 (class 1259 OID 31642)
+-- TOC entry 6419 (class 1259 OID 31642)
 -- Name: idx_trip_assignments_trip_id; Type: INDEX; Schema: inventory; Owner: postgres
 --
 
@@ -8906,7 +8926,7 @@ CREATE INDEX idx_trip_assignments_trip_id ON inventory.trip_assignments USING bt
 
 
 --
--- TOC entry 6122 (class 1259 OID 31134)
+-- TOC entry 6125 (class 1259 OID 31134)
 -- Name: fki_FK_Comments_Comments; Type: INDEX; Schema: mutual; Owner: postgres
 --
 
@@ -8914,7 +8934,7 @@ CREATE INDEX "fki_FK_Comments_Comments" ON mutual."Comments" USING btree ("Paren
 
 
 --
--- TOC entry 6123 (class 1259 OID 31135)
+-- TOC entry 6126 (class 1259 OID 31135)
 -- Name: fki_FK_Comments_EntityType; Type: INDEX; Schema: mutual; Owner: postgres
 --
 
@@ -8922,7 +8942,7 @@ CREATE INDEX "fki_FK_Comments_EntityType" ON mutual."Comments" USING btree ("Ent
 
 
 --
--- TOC entry 6658 (class 2618 OID 28907)
+-- TOC entry 6661 (class 2618 OID 28907)
 -- Name: primaryinwardigsearchview _RETURN; Type: RULE; Schema: inventory; Owner: postgres
 --
 
@@ -8957,7 +8977,7 @@ CREATE OR REPLACE VIEW inventory.primaryinwardigsearchview AS
 
 
 --
--- TOC entry 6491 (class 2620 OID 31137)
+-- TOC entry 6494 (class 2620 OID 31137)
 -- Name: brand_contracts tr_brand_contracts_updated_at; Type: TRIGGER; Schema: inventory; Owner: testuser
 --
 
@@ -8965,7 +8985,7 @@ CREATE TRIGGER tr_brand_contracts_updated_at BEFORE UPDATE ON inventory.brand_co
 
 
 --
--- TOC entry 6432 (class 2606 OID 31138)
+-- TOC entry 6435 (class 2606 OID 31138)
 -- Name: ContentFiles FK_ContentFiles_ContentTypes; Type: FK CONSTRAINT; Schema: contents; Owner: postgres
 --
 
@@ -8974,7 +8994,7 @@ ALTER TABLE ONLY contents."ContentFiles"
 
 
 --
--- TOC entry 6433 (class 2606 OID 31143)
+-- TOC entry 6436 (class 2606 OID 31143)
 -- Name: employee_role_maps fk_employee_role_maps_employees; Type: FK CONSTRAINT; Schema: hr; Owner: postgres
 --
 
@@ -8983,7 +9003,7 @@ ALTER TABLE ONLY hr.employee_role_maps
 
 
 --
--- TOC entry 6434 (class 2606 OID 31148)
+-- TOC entry 6437 (class 2606 OID 31148)
 -- Name: employee_role_maps fk_employee_role_maps_roles; Type: FK CONSTRAINT; Schema: hr; Owner: postgres
 --
 
@@ -8992,7 +9012,7 @@ ALTER TABLE ONLY hr.employee_role_maps
 
 
 --
--- TOC entry 6435 (class 2606 OID 31153)
+-- TOC entry 6438 (class 2606 OID 31153)
 -- Name: employee_vehicle_maps fk_employee_vehicle_maps_employee; Type: FK CONSTRAINT; Schema: hr; Owner: postgres
 --
 
@@ -9001,7 +9021,7 @@ ALTER TABLE ONLY hr.employee_vehicle_maps
 
 
 --
--- TOC entry 6436 (class 2606 OID 31158)
+-- TOC entry 6439 (class 2606 OID 31158)
 -- Name: employee_vehicle_maps fk_employee_vehicle_maps_vehicle; Type: FK CONSTRAINT; Schema: hr; Owner: postgres
 --
 
@@ -9010,7 +9030,7 @@ ALTER TABLE ONLY hr.employee_vehicle_maps
 
 
 --
--- TOC entry 6430 (class 2606 OID 31163)
+-- TOC entry 6433 (class 2606 OID 31163)
 -- Name: employees fk_employees_vehicleid; Type: FK CONSTRAINT; Schema: hr; Owner: postgres
 --
 
@@ -9019,7 +9039,7 @@ ALTER TABLE ONLY hr.employees
 
 
 --
--- TOC entry 6490 (class 2606 OID 31752)
+-- TOC entry 6493 (class 2606 OID 31752)
 -- Name: appusers appusers_warehouse_id_fkey; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9028,7 +9048,7 @@ ALTER TABLE ONLY inventory.appusers
 
 
 --
--- TOC entry 6442 (class 2606 OID 31178)
+-- TOC entry 6445 (class 2606 OID 31178)
 -- Name: trips fk_assigned_driver; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9037,7 +9057,7 @@ ALTER TABLE ONLY inventory.trips
 
 
 --
--- TOC entry 6452 (class 2606 OID 31183)
+-- TOC entry 6455 (class 2606 OID 31183)
 -- Name: brand_contracts fk_brand_contracts_brand; Type: FK CONSTRAINT; Schema: inventory; Owner: testuser
 --
 
@@ -9046,7 +9066,7 @@ ALTER TABLE ONLY inventory.brand_contracts
 
 
 --
--- TOC entry 6453 (class 2606 OID 31188)
+-- TOC entry 6456 (class 2606 OID 31188)
 -- Name: brand_contracts fk_brand_contracts_city; Type: FK CONSTRAINT; Schema: inventory; Owner: testuser
 --
 
@@ -9055,7 +9075,7 @@ ALTER TABLE ONLY inventory.brand_contracts
 
 
 --
--- TOC entry 6454 (class 2606 OID 31193)
+-- TOC entry 6457 (class 2606 OID 31193)
 -- Name: brand_contracts fk_brand_contracts_service; Type: FK CONSTRAINT; Schema: inventory; Owner: testuser
 --
 
@@ -9064,7 +9084,7 @@ ALTER TABLE ONLY inventory.brand_contracts
 
 
 --
--- TOC entry 6455 (class 2606 OID 31198)
+-- TOC entry 6458 (class 2606 OID 31198)
 -- Name: brandpricelist fk_brandpricelist_brands; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9073,7 +9093,7 @@ ALTER TABLE ONLY inventory.brandpricelist
 
 
 --
--- TOC entry 6456 (class 2606 OID 31203)
+-- TOC entry 6459 (class 2606 OID 31203)
 -- Name: brandpricelist fk_brandpricelist_city; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9082,7 +9102,7 @@ ALTER TABLE ONLY inventory.brandpricelist
 
 
 --
--- TOC entry 6457 (class 2606 OID 31208)
+-- TOC entry 6460 (class 2606 OID 31208)
 -- Name: brandpricelist fk_brandpricelist_serviceitems; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9091,7 +9111,7 @@ ALTER TABLE ONLY inventory.brandpricelist
 
 
 --
--- TOC entry 6458 (class 2606 OID 31213)
+-- TOC entry 6461 (class 2606 OID 31213)
 -- Name: brandstoremapping fk_brandstoremapping_brands; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9100,7 +9120,7 @@ ALTER TABLE ONLY inventory.brandstoremapping
 
 
 --
--- TOC entry 6459 (class 2606 OID 31218)
+-- TOC entry 6462 (class 2606 OID 31218)
 -- Name: brandstoremapping fk_brandstoremapping_stores; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9109,7 +9129,7 @@ ALTER TABLE ONLY inventory.brandstoremapping
 
 
 --
--- TOC entry 6461 (class 2606 OID 31223)
+-- TOC entry 6464 (class 2606 OID 31223)
 -- Name: citypricelist fk_city; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9118,7 +9138,7 @@ ALTER TABLE ONLY inventory.citypricelist
 
 
 --
--- TOC entry 6484 (class 2606 OID 31228)
+-- TOC entry 6487 (class 2606 OID 31228)
 -- Name: tripplannigs fk_city_id; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9127,7 +9147,7 @@ ALTER TABLE ONLY inventory.tripplannigs
 
 
 --
--- TOC entry 6460 (class 2606 OID 31233)
+-- TOC entry 6463 (class 2606 OID 31233)
 -- Name: city_trip_dates fk_city_trip_cities; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9136,7 +9156,7 @@ ALTER TABLE ONLY inventory.city_trip_dates
 
 
 --
--- TOC entry 6469 (class 2606 OID 31238)
+-- TOC entry 6472 (class 2606 OID 31238)
 -- Name: inventories fk_inventories_brands; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9145,7 +9165,7 @@ ALTER TABLE ONLY inventory.inventories
 
 
 --
--- TOC entry 6470 (class 2606 OID 31243)
+-- TOC entry 6473 (class 2606 OID 31243)
 -- Name: inventories fk_inventories_products; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9154,7 +9174,7 @@ ALTER TABLE ONLY inventory.inventories
 
 
 --
--- TOC entry 6471 (class 2606 OID 31248)
+-- TOC entry 6474 (class 2606 OID 31248)
 -- Name: inventories fk_inventories_warehouse; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9163,7 +9183,7 @@ ALTER TABLE ONLY inventory.inventories
 
 
 --
--- TOC entry 6472 (class 2606 OID 31253)
+-- TOC entry 6475 (class 2606 OID 31253)
 -- Name: inventoryjournal fk_inventoryjournal_products; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9172,7 +9192,7 @@ ALTER TABLE ONLY inventory.inventoryjournal
 
 
 --
--- TOC entry 6473 (class 2606 OID 31258)
+-- TOC entry 6476 (class 2606 OID 31258)
 -- Name: inventoryjournal fk_inventoryjournal_warehouses1; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9181,7 +9201,7 @@ ALTER TABLE ONLY inventory.inventoryjournal
 
 
 --
--- TOC entry 6474 (class 2606 OID 31263)
+-- TOC entry 6477 (class 2606 OID 31263)
 -- Name: inventoryjournal fk_inventoryjournal_warehouses2; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9190,7 +9210,7 @@ ALTER TABLE ONLY inventory.inventoryjournal
 
 
 --
--- TOC entry 6464 (class 2606 OID 31268)
+-- TOC entry 6467 (class 2606 OID 31268)
 -- Name: warehouseorders fk_linked_primary_order_id; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9199,7 +9219,7 @@ ALTER TABLE ONLY inventory.warehouseorders
 
 
 --
--- TOC entry 6465 (class 2606 OID 31273)
+-- TOC entry 6468 (class 2606 OID 31273)
 -- Name: warehouseorders fk_linked_secondary_order_id; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9208,7 +9228,7 @@ ALTER TABLE ONLY inventory.warehouseorders
 
 
 --
--- TOC entry 6477 (class 2606 OID 31278)
+-- TOC entry 6480 (class 2606 OID 31278)
 -- Name: primaryattachmentmaps fk_primary_order_id; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9217,7 +9237,7 @@ ALTER TABLE ONLY inventory.primaryattachmentmaps
 
 
 --
--- TOC entry 6475 (class 2606 OID 31283)
+-- TOC entry 6478 (class 2606 OID 31283)
 -- Name: primaryorderdetails fk_primaryorderdetails_primaryorders; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9226,7 +9246,7 @@ ALTER TABLE ONLY inventory.primaryorderdetails
 
 
 --
--- TOC entry 6476 (class 2606 OID 31288)
+-- TOC entry 6479 (class 2606 OID 31288)
 -- Name: primaryorderdetails fk_primaryorderdetails_products; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9235,7 +9255,7 @@ ALTER TABLE ONLY inventory.primaryorderdetails
 
 
 --
--- TOC entry 6448 (class 2606 OID 31293)
+-- TOC entry 6451 (class 2606 OID 31293)
 -- Name: primaryorders fk_primaryorders_brands; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9244,7 +9264,7 @@ ALTER TABLE ONLY inventory.primaryorders
 
 
 --
--- TOC entry 6449 (class 2606 OID 31298)
+-- TOC entry 6452 (class 2606 OID 31298)
 -- Name: primaryorders fk_primaryorders_trip; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9253,7 +9273,7 @@ ALTER TABLE ONLY inventory.primaryorders
 
 
 --
--- TOC entry 6450 (class 2606 OID 31303)
+-- TOC entry 6453 (class 2606 OID 31303)
 -- Name: primaryorders fk_primaryorders_warehouses1; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9262,7 +9282,7 @@ ALTER TABLE ONLY inventory.primaryorders
 
 
 --
--- TOC entry 6451 (class 2606 OID 31308)
+-- TOC entry 6454 (class 2606 OID 31308)
 -- Name: primaryorders fk_primaryorders_warehouses2; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9271,7 +9291,7 @@ ALTER TABLE ONLY inventory.primaryorders
 
 
 --
--- TOC entry 6431 (class 2606 OID 31313)
+-- TOC entry 6434 (class 2606 OID 31313)
 -- Name: products fk_products_brands; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9280,7 +9300,7 @@ ALTER TABLE ONLY inventory.products
 
 
 --
--- TOC entry 6480 (class 2606 OID 31318)
+-- TOC entry 6483 (class 2606 OID 31318)
 -- Name: secondaryattachmentmaps fk_secondary_order_no; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9289,7 +9309,7 @@ ALTER TABLE ONLY inventory.secondaryattachmentmaps
 
 
 --
--- TOC entry 6481 (class 2606 OID 31323)
+-- TOC entry 6484 (class 2606 OID 31323)
 -- Name: secondaryorderdetails fk_secondaryorderdetails_products; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9298,7 +9318,7 @@ ALTER TABLE ONLY inventory.secondaryorderdetails
 
 
 --
--- TOC entry 6482 (class 2606 OID 31328)
+-- TOC entry 6485 (class 2606 OID 31328)
 -- Name: secondaryorderdetails fk_secondaryorderdetails_secondaryorder; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9307,7 +9327,7 @@ ALTER TABLE ONLY inventory.secondaryorderdetails
 
 
 --
--- TOC entry 6437 (class 2606 OID 31333)
+-- TOC entry 6440 (class 2606 OID 31333)
 -- Name: secondaryorders fk_secondaryorders_brands; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9316,7 +9336,7 @@ ALTER TABLE ONLY inventory.secondaryorders
 
 
 --
--- TOC entry 6438 (class 2606 OID 31338)
+-- TOC entry 6441 (class 2606 OID 31338)
 -- Name: secondaryorders fk_secondaryorders_city; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9325,7 +9345,7 @@ ALTER TABLE ONLY inventory.secondaryorders
 
 
 --
--- TOC entry 6439 (class 2606 OID 31343)
+-- TOC entry 6442 (class 2606 OID 31343)
 -- Name: secondaryorders fk_secondaryorders_stores; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9334,7 +9354,7 @@ ALTER TABLE ONLY inventory.secondaryorders
 
 
 --
--- TOC entry 6440 (class 2606 OID 31348)
+-- TOC entry 6443 (class 2606 OID 31348)
 -- Name: secondaryorders fk_secondaryorders_trip; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9343,7 +9363,7 @@ ALTER TABLE ONLY inventory.secondaryorders
 
 
 --
--- TOC entry 6483 (class 2606 OID 31353)
+-- TOC entry 6486 (class 2606 OID 31353)
 -- Name: serviceitems fk_service_category; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9352,7 +9372,7 @@ ALTER TABLE ONLY inventory.serviceitems
 
 
 --
--- TOC entry 6462 (class 2606 OID 31358)
+-- TOC entry 6465 (class 2606 OID 31358)
 -- Name: citypricelist fk_service_item; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9361,7 +9381,7 @@ ALTER TABLE ONLY inventory.citypricelist
 
 
 --
--- TOC entry 6441 (class 2606 OID 31363)
+-- TOC entry 6444 (class 2606 OID 31363)
 -- Name: stores fk_store_city; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9370,7 +9390,7 @@ ALTER TABLE ONLY inventory.stores
 
 
 --
--- TOC entry 6443 (class 2606 OID 31368)
+-- TOC entry 6446 (class 2606 OID 31368)
 -- Name: trips fk_trips_vehicles; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9379,7 +9399,7 @@ ALTER TABLE ONLY inventory.trips
 
 
 --
--- TOC entry 6444 (class 2606 OID 31373)
+-- TOC entry 6447 (class 2606 OID 31373)
 -- Name: vehicles fk_vehicle_city; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9388,7 +9408,7 @@ ALTER TABLE ONLY inventory.vehicles
 
 
 --
--- TOC entry 6445 (class 2606 OID 31378)
+-- TOC entry 6448 (class 2606 OID 31378)
 -- Name: warehouses fk_warehouse_city; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9397,7 +9417,7 @@ ALTER TABLE ONLY inventory.warehouses
 
 
 --
--- TOC entry 6485 (class 2606 OID 31393)
+-- TOC entry 6488 (class 2606 OID 31393)
 -- Name: warehouseorderdetails fk_warehouseorderdetails_products; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9406,7 +9426,7 @@ ALTER TABLE ONLY inventory.warehouseorderdetails
 
 
 --
--- TOC entry 6486 (class 2606 OID 31398)
+-- TOC entry 6489 (class 2606 OID 31398)
 -- Name: warehouseorderdetails fk_warehouseorderdetails_wh_order; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9415,7 +9435,7 @@ ALTER TABLE ONLY inventory.warehouseorderdetails
 
 
 --
--- TOC entry 6466 (class 2606 OID 31403)
+-- TOC entry 6469 (class 2606 OID 31403)
 -- Name: warehouseorders fk_warehouseorders_trips; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9424,7 +9444,7 @@ ALTER TABLE ONLY inventory.warehouseorders
 
 
 --
--- TOC entry 6467 (class 2606 OID 31408)
+-- TOC entry 6470 (class 2606 OID 31408)
 -- Name: warehouseorders fk_warehouseorders_warehouses1; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9433,7 +9453,7 @@ ALTER TABLE ONLY inventory.warehouseorders
 
 
 --
--- TOC entry 6468 (class 2606 OID 31413)
+-- TOC entry 6471 (class 2606 OID 31413)
 -- Name: warehouseorders fk_warehouseorders_warehouses2; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9442,7 +9462,7 @@ ALTER TABLE ONLY inventory.warehouseorders
 
 
 --
--- TOC entry 6446 (class 2606 OID 31418)
+-- TOC entry 6449 (class 2606 OID 31418)
 -- Name: warehouses fk_warehouses_brands; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9451,7 +9471,7 @@ ALTER TABLE ONLY inventory.warehouses
 
 
 --
--- TOC entry 6463 (class 2606 OID 31428)
+-- TOC entry 6466 (class 2606 OID 31428)
 -- Name: warehouseattachmentmaps fk_wh_order_id; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9460,7 +9480,7 @@ ALTER TABLE ONLY inventory.warehouseattachmentmaps
 
 
 --
--- TOC entry 6488 (class 2606 OID 31637)
+-- TOC entry 6491 (class 2606 OID 31637)
 -- Name: trip_assignments trip_assignments_store_id_fkey; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9469,7 +9489,7 @@ ALTER TABLE ONLY inventory.trip_assignments
 
 
 --
--- TOC entry 6489 (class 2606 OID 31632)
+-- TOC entry 6492 (class 2606 OID 31632)
 -- Name: trip_assignments trip_assignments_trip_id_fkey; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9478,7 +9498,7 @@ ALTER TABLE ONLY inventory.trip_assignments
 
 
 --
--- TOC entry 6447 (class 2606 OID 31545)
+-- TOC entry 6450 (class 2606 OID 31545)
 -- Name: warehouses warehouses_mapped_warehouse_id_fkey; Type: FK CONSTRAINT; Schema: inventory; Owner: postgres
 --
 
@@ -9487,7 +9507,7 @@ ALTER TABLE ONLY inventory.warehouses
 
 
 --
--- TOC entry 6478 (class 2606 OID 31463)
+-- TOC entry 6481 (class 2606 OID 31463)
 -- Name: Comments FK_Comments_Comments; Type: FK CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -9496,7 +9516,7 @@ ALTER TABLE ONLY mutual."Comments"
 
 
 --
--- TOC entry 6479 (class 2606 OID 31468)
+-- TOC entry 6482 (class 2606 OID 31468)
 -- Name: Comments FK_Comments_EntityType; Type: FK CONSTRAINT; Schema: mutual; Owner: postgres
 --
 
@@ -9505,7 +9525,7 @@ ALTER TABLE ONLY mutual."Comments"
 
 
 --
--- TOC entry 6487 (class 2606 OID 31473)
+-- TOC entry 6490 (class 2606 OID 31473)
 -- Name: user_sessions user_sessions_user_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: testuser
 --
 
@@ -9514,7 +9534,7 @@ ALTER TABLE ONLY public.user_sessions
 
 
 --
--- TOC entry 6679 (class 0 OID 0)
+-- TOC entry 6682 (class 0 OID 0)
 -- Dependencies: 14
 -- Name: SCHEMA cms; Type: ACL; Schema: -; Owner: postgres
 --
@@ -9523,7 +9543,7 @@ GRANT USAGE ON SCHEMA cms TO testuser;
 
 
 --
--- TOC entry 6682 (class 0 OID 0)
+-- TOC entry 6685 (class 0 OID 0)
 -- Dependencies: 259
 -- Name: TABLE "BannerBranchMaps"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9532,7 +9552,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."BannerBranchMaps" TO testuser;
 
 
 --
--- TOC entry 6683 (class 0 OID 0)
+-- TOC entry 6686 (class 0 OID 0)
 -- Dependencies: 260
 -- Name: TABLE "BannerStatuses"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9541,7 +9561,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."BannerStatuses" TO testuser;
 
 
 --
--- TOC entry 6684 (class 0 OID 0)
+-- TOC entry 6687 (class 0 OID 0)
 -- Dependencies: 261
 -- Name: TABLE "BannerTypes"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9550,7 +9570,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."BannerTypes" TO testuser;
 
 
 --
--- TOC entry 6685 (class 0 OID 0)
+-- TOC entry 6688 (class 0 OID 0)
 -- Dependencies: 262
 -- Name: TABLE "Banners"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9559,7 +9579,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."Banners" TO testuser;
 
 
 --
--- TOC entry 6686 (class 0 OID 0)
+-- TOC entry 6689 (class 0 OID 0)
 -- Dependencies: 263
 -- Name: TABLE "BoilerPlateParameters"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9568,7 +9588,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."BoilerPlateParameters" TO testus
 
 
 --
--- TOC entry 6687 (class 0 OID 0)
+-- TOC entry 6690 (class 0 OID 0)
 -- Dependencies: 264
 -- Name: TABLE "BoilerPlates"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9577,7 +9597,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."BoilerPlates" TO testuser;
 
 
 --
--- TOC entry 6688 (class 0 OID 0)
+-- TOC entry 6691 (class 0 OID 0)
 -- Dependencies: 265
 -- Name: TABLE "CategoryPageBoilerPlatMaps"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9586,7 +9606,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."CategoryPageBoilerPlatMaps" TO t
 
 
 --
--- TOC entry 6689 (class 0 OID 0)
+-- TOC entry 6692 (class 0 OID 0)
 -- Dependencies: 266
 -- Name: TABLE "CustomerFeedBacks"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9595,7 +9615,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."CustomerFeedBacks" TO testuser;
 
 
 --
--- TOC entry 6690 (class 0 OID 0)
+-- TOC entry 6693 (class 0 OID 0)
 -- Dependencies: 267
 -- Name: TABLE "CustomerFeedbackTypes"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9604,7 +9624,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."CustomerFeedbackTypes" TO testus
 
 
 --
--- TOC entry 6691 (class 0 OID 0)
+-- TOC entry 6694 (class 0 OID 0)
 -- Dependencies: 268
 -- Name: TABLE "CustomerJustAsk"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9613,7 +9633,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."CustomerJustAsk" TO testuser;
 
 
 --
--- TOC entry 6692 (class 0 OID 0)
+-- TOC entry 6695 (class 0 OID 0)
 -- Dependencies: 269
 -- Name: TABLE "CustomerSupportTicket"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9622,7 +9642,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."CustomerSupportTicket" TO testus
 
 
 --
--- TOC entry 6693 (class 0 OID 0)
+-- TOC entry 6696 (class 0 OID 0)
 -- Dependencies: 270
 -- Name: TABLE "DataListCultureDatas"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9631,7 +9651,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."DataListCultureDatas" TO testuse
 
 
 --
--- TOC entry 6694 (class 0 OID 0)
+-- TOC entry 6697 (class 0 OID 0)
 -- Dependencies: 271
 -- Name: TABLE "DataListItemCultureDatas"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9640,7 +9660,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."DataListItemCultureDatas" TO tes
 
 
 --
--- TOC entry 6695 (class 0 OID 0)
+-- TOC entry 6698 (class 0 OID 0)
 -- Dependencies: 272
 -- Name: TABLE "DataListItems"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9649,7 +9669,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."DataListItems" TO testuser;
 
 
 --
--- TOC entry 6696 (class 0 OID 0)
+-- TOC entry 6699 (class 0 OID 0)
 -- Dependencies: 273
 -- Name: TABLE "DataLists"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9658,7 +9678,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."DataLists" TO testuser;
 
 
 --
--- TOC entry 6697 (class 0 OID 0)
+-- TOC entry 6700 (class 0 OID 0)
 -- Dependencies: 274
 -- Name: TABLE "DeliveryTypeCategoryMaster"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9667,7 +9687,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."DeliveryTypeCategoryMaster" TO t
 
 
 --
--- TOC entry 6698 (class 0 OID 0)
+-- TOC entry 6701 (class 0 OID 0)
 -- Dependencies: 275
 -- Name: TABLE "DeliveryTypeMaster"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9676,7 +9696,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."DeliveryTypeMaster" TO testuser;
 
 
 --
--- TOC entry 6699 (class 0 OID 0)
+-- TOC entry 6702 (class 0 OID 0)
 -- Dependencies: 276
 -- Name: TABLE "KnowHowOption"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9685,7 +9705,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."KnowHowOption" TO testuser;
 
 
 --
--- TOC entry 6700 (class 0 OID 0)
+-- TOC entry 6703 (class 0 OID 0)
 -- Dependencies: 277
 -- Name: TABLE "News"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9694,7 +9714,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."News" TO testuser;
 
 
 --
--- TOC entry 6701 (class 0 OID 0)
+-- TOC entry 6704 (class 0 OID 0)
 -- Dependencies: 278
 -- Name: TABLE "NewsTypes"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9703,7 +9723,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."NewsTypes" TO testuser;
 
 
 --
--- TOC entry 6702 (class 0 OID 0)
+-- TOC entry 6705 (class 0 OID 0)
 -- Dependencies: 279
 -- Name: TABLE "NewsletterSubscription"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9712,7 +9732,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."NewsletterSubscription" TO testu
 
 
 --
--- TOC entry 6703 (class 0 OID 0)
+-- TOC entry 6706 (class 0 OID 0)
 -- Dependencies: 280
 -- Name: TABLE "PageBoilerplateMapParameterCultureDatas"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9721,7 +9741,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."PageBoilerplateMapParameterCultu
 
 
 --
--- TOC entry 6704 (class 0 OID 0)
+-- TOC entry 6707 (class 0 OID 0)
 -- Dependencies: 281
 -- Name: TABLE "PageBoilerplateMapParameters"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9730,7 +9750,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."PageBoilerplateMapParameters" TO
 
 
 --
--- TOC entry 6705 (class 0 OID 0)
+-- TOC entry 6708 (class 0 OID 0)
 -- Dependencies: 282
 -- Name: TABLE "PageBoilerplateMaps"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9739,7 +9759,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."PageBoilerplateMaps" TO testuser
 
 
 --
--- TOC entry 6706 (class 0 OID 0)
+-- TOC entry 6709 (class 0 OID 0)
 -- Dependencies: 283
 -- Name: TABLE "PageTypes"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9748,7 +9768,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."PageTypes" TO testuser;
 
 
 --
--- TOC entry 6707 (class 0 OID 0)
+-- TOC entry 6710 (class 0 OID 0)
 -- Dependencies: 284
 -- Name: TABLE "Pages"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9757,7 +9777,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."Pages" TO testuser;
 
 
 --
--- TOC entry 6708 (class 0 OID 0)
+-- TOC entry 6711 (class 0 OID 0)
 -- Dependencies: 285
 -- Name: TABLE "PromotionBranchMaps"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9766,7 +9786,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."PromotionBranchMaps" TO testuser
 
 
 --
--- TOC entry 6709 (class 0 OID 0)
+-- TOC entry 6712 (class 0 OID 0)
 -- Dependencies: 286
 -- Name: TABLE "PromotionLogs"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9775,7 +9795,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."PromotionLogs" TO testuser;
 
 
 --
--- TOC entry 6710 (class 0 OID 0)
+-- TOC entry 6713 (class 0 OID 0)
 -- Dependencies: 287
 -- Name: TABLE "PromotionTypes"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9784,7 +9804,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."PromotionTypes" TO testuser;
 
 
 --
--- TOC entry 6711 (class 0 OID 0)
+-- TOC entry 6714 (class 0 OID 0)
 -- Dependencies: 288
 -- Name: TABLE "Promotions"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9793,7 +9813,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."Promotions" TO testuser;
 
 
 --
--- TOC entry 6712 (class 0 OID 0)
+-- TOC entry 6715 (class 0 OID 0)
 -- Dependencies: 289
 -- Name: TABLE "SiteCountryMaps"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9802,7 +9822,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."SiteCountryMaps" TO testuser;
 
 
 --
--- TOC entry 6713 (class 0 OID 0)
+-- TOC entry 6716 (class 0 OID 0)
 -- Dependencies: 290
 -- Name: TABLE "Sites"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9811,7 +9831,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."Sites" TO testuser;
 
 
 --
--- TOC entry 6714 (class 0 OID 0)
+-- TOC entry 6717 (class 0 OID 0)
 -- Dependencies: 291
 -- Name: TABLE "SocialMedias"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9820,7 +9840,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."SocialMedias" TO testuser;
 
 
 --
--- TOC entry 6715 (class 0 OID 0)
+-- TOC entry 6718 (class 0 OID 0)
 -- Dependencies: 292
 -- Name: TABLE "StaticContentDatas"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9829,7 +9849,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."StaticContentDatas" TO testuser;
 
 
 --
--- TOC entry 6716 (class 0 OID 0)
+-- TOC entry 6719 (class 0 OID 0)
 -- Dependencies: 293
 -- Name: TABLE "StaticContentTypes"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9838,7 +9858,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."StaticContentTypes" TO testuser;
 
 
 --
--- TOC entry 6717 (class 0 OID 0)
+-- TOC entry 6720 (class 0 OID 0)
 -- Dependencies: 294
 -- Name: TABLE "Subscriptions"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9847,7 +9867,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."Subscriptions" TO testuser;
 
 
 --
--- TOC entry 6718 (class 0 OID 0)
+-- TOC entry 6721 (class 0 OID 0)
 -- Dependencies: 295
 -- Name: TABLE "TimeSlotMaster"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9856,7 +9876,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."TimeSlotMaster" TO testuser;
 
 
 --
--- TOC entry 6719 (class 0 OID 0)
+-- TOC entry 6722 (class 0 OID 0)
 -- Dependencies: 296
 -- Name: TABLE "TimeSlotOverRider"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9865,7 +9885,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE cms."TimeSlotOverRider" TO testuser;
 
 
 --
--- TOC entry 6720 (class 0 OID 0)
+-- TOC entry 6723 (class 0 OID 0)
 -- Dependencies: 297
 -- Name: TABLE "UserJobApplications"; Type: ACL; Schema: cms; Owner: postgres
 --
@@ -9897,7 +9917,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA cms GRANT ALL ON FUNCTIONS 
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA cms GRANT SELECT,INSERT,DELETE,UPDATE ON TABLES TO testuser;
 
 
--- Completed on 2025-11-11 09:28:10
+-- Completed on 2025-11-11 12:14:34
 
 --
 -- PostgreSQL database dump complete

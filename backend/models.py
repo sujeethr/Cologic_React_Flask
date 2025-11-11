@@ -306,6 +306,7 @@ class SecondaryOrder(db.Model):
     order_number = db.Column('order_number', db.Text)
     vehicle_id = db.Column('vehicle_id', db.Text)
     origin_warehouse_id = db.Column('origin_warehouse_id', db.Integer)
+    delivered_time = db.Column('delivered_time', db.DateTime)  # Timestamp when order was delivered (for mobile app)
 
     
     def to_dict(self, brand_name=None, store_name=None, brand_active=None):
@@ -334,7 +335,8 @@ class SecondaryOrder(db.Model):
             'order_brand_id': self.order_brand,
             'store_id': self.store_id,
             'order_city_id': self.order_city_id,
-            'trip_assigned': self.trip_assigned
+            'trip_assigned': self.trip_assigned,
+            'delivered_time': self.delivered_time.isoformat() if self.delivered_time else None
         }
 
 
