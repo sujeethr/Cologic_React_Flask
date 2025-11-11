@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_BASE_URL = 'http://localhost:5000/api/v1/beat-management';
+const API_BASE_URL = 'http://localhost:8000/api/v1/beat-management';
 
 // Types
 export interface AppUser {
@@ -108,7 +108,7 @@ export interface BeatsResponse {
 
 // Get auth token from localStorage
 const getAuthToken = (): string => {
-  return localStorage.getItem('authToken') || '';
+  return localStorage.getItem('access_token') || '';
 };
 
 // Create axios instance with interceptors
@@ -134,7 +134,8 @@ apiClient.interceptors.response.use(
   (error) => {
     if (error.response?.status === 401) {
       // Handle unauthorized access
-      localStorage.removeItem('authToken');
+      localStorage.removeItem('access_token');
+      localStorage.removeItem('refresh_token');
       window.location.href = '/login';
     }
     return Promise.reject(error);
@@ -312,6 +313,61 @@ class BeatManagementService {
       return response.data;
     } catch (error: any) {
       throw new Error(error.response?.data?.error || 'Failed to replicate beat assignments');
+    }
+  }
+
+  // Trip management
+  async getTripsByCity(city: string): Promise<ApiResponse<any[]>> {
+    try {
+      const response = await apiClient.get('/trips', { params: { city } });
+      return response.data;
+    } catch (error: any) {
+      throw new Error(error.response?.data?.error || 'Failed to fetch trips');
+    }
+  }
+
+  async assignDriverToTrip(tripId: number, driverId: number): Promise<ApiResponse<any>> {
+    try {
+      const response = await apiClient.put(`/trips/${tripId}/assign-driver`, { driver_id: driverId });
+      return response.data;
+    } catch (error: any) {
+      throw new Error(error.response?.data?.error || 'Failed to assign driver to trip');
+    }
+  }
+
+  async updateTripStatus(tripId: number, status: string): Promise<ApiResponse<any>> {
+    try {
+      const response = await apiClient.put(`/trips/${tripId}/status`, { status });
+      return response.data;
+    } catch (error: any) {
+      throw new Error(error.response?.data?.error || 'Failed to update trip status');
+    }
+  }
+
+  async getTripDetails(tripId: number): Promise<ApiResponse<any>> {
+    try {
+      const response = await apiClient.get(`/trips/${tripId}`);
+      return response.data;
+    } catch (error: any) {
+      throw new Error(error.response?.data?.error || 'Failed to fetch trip details');
+    }
+  }
+
+  async updateTrip(tripId: number, data: any): Promise<ApiResponse<any>> {
+    try {
+      const response = await apiClient.put(`/trips/${tripId}`, data);
+      return response.data;
+    } catch (error: any) {
+      throw new Error(error.response?.data?.error || 'Failed to update trip');
+    }
+  }
+
+  async deleteTrip(tripId: number): Promise<ApiResponse<any>> {
+    try {
+      const response = await apiClient.delete(`/trips/${tripId}`);
+      return response.data;
+    } catch (error: any) {
+      throw new Error(error.response?.data?.error || 'Failed to delete trip');
     }
   }
 }

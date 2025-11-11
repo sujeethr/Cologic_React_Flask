@@ -708,20 +708,26 @@ const DriverAssignmentPage: React.FC = () => {
                           <TableCell>{beat.trip_vehicle_id || 'No Vehicle'}</TableCell>
                           <TableCell>{beat.orders_count || 0}</TableCell>
                           <TableCell align="center">
-                            {canEdit ? (
+                            <Stack direction="row" spacing={1} justifyContent="center">
+                              {canEdit && (
+                                <IconButton 
+                                  size="small" 
+                                  color="primary"
+                                  onClick={() => handleBeatEdit(beat)}
+                                  title="Edit assignment"
+                                >
+                                  <EditIcon fontSize="small" />
+                                </IconButton>
+                              )}
                               <IconButton 
                                 size="small" 
-                                color="primary"
-                                onClick={() => handleBeatEdit(beat)}
-                                title="Edit assignment"
+                                color="info"
+                                onClick={() => handleViewTrip(beat.trip_id)}
+                                title="View route"
                               >
-                                <EditIcon fontSize="small" />
+                                <VisibilityIcon fontSize="small" />
                               </IconButton>
-                            ) : (
-                              <Typography variant="caption" color="text.secondary">
-                                No edit
-                              </Typography>
-                            )}
+                            </Stack>
                           </TableCell>
                         </TableRow>
                       );
@@ -945,6 +951,13 @@ const DriverAssignmentPage: React.FC = () => {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {/* Route Optimization Modal */}
+      <RouteOptimizationModal
+        open={routeModalOpen}
+        tripId={selectedTripId}
+        onClose={handleCloseRouteModal}
+      />
     </Box>
   );
 };

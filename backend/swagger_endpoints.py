@@ -13,6 +13,7 @@ def add_swagger_endpoints(api, namespaces, models):
     ns_loadout = namespaces['ns_loadout']
     ns_warehouse_orders = namespaces['ns_warehouse_orders']
     ns_trip_planning = namespaces['ns_trip_planning']
+    ns_beat_management = namespaces['ns_beat_management']
     ns_system = namespaces['ns_system']
     
     # Get models
@@ -1513,6 +1514,221 @@ def add_swagger_endpoints(api, namespaces, models):
             **⚠️ Warning:**
             This action is irreversible and will delete all warehouse order data for the trip.
             """
+            pass
+    
+    # ============================================================================
+    # BEAT MANAGEMENT ENDPOINTS
+    # ============================================================================
+    
+    @ns_beat_management.route('/users')
+    class BeatManagementUsers(Resource):
+        @ns_beat_management.doc('get_users',
+            description="""
+            ### Get paginated list of users
+            
+            Supports filtering by:
+            - City
+            - Search term (name, email, phone)
+            - Pagination (page, per_page)
+            
+            **Query Parameters:**
+            - `city`: Filter by city name (default: All)
+            - `search`: Search in name/email/phone
+            - `page`: Page number (default: 1)
+            - `per_page`: Items per page (default: 10)
+            """,
+            params={
+                'city': 'City name to filter',
+                'search': 'Search term',
+                'page': 'Page number',
+                'per_page': 'Items per page'
+            })
+        def get(self):
+            """Get users with pagination and filters"""
+            pass
+        
+        @ns_beat_management.doc('create_user',
+            description="""
+            ### Create a new user
+            
+            Creates a new user in the system with specified role and location.
+            
+            **Required Fields:**
+            - name
+            - email
+            - role
+            """,
+            body=models.get('user_create_request'))
+        def post(self):
+            """Create a new user"""
+            pass
+    
+    @ns_beat_management.route('/users/<int:user_id>')
+    class BeatManagementUserDetail(Resource):
+        @ns_beat_management.doc('update_user',
+            description="""
+            ### Update user details
+            
+            Update user information including role, city assignment, and active status.
+            """,
+            body=models.get('user_update_request'))
+        def put(self, user_id):
+            """Update user"""
+            pass
+        
+        @ns_beat_management.doc('delete_user',
+            description="""
+            ### Soft delete a user
+            
+            Sets user's is_active to False. Cannot delete users with active trip assignments.
+            """)
+        def delete(self, user_id):
+            """Delete user (soft delete)"""
+            pass
+    
+    @ns_beat_management.route('/beats')
+    class BeatAssignments(Resource):
+        @ns_beat_management.doc('get_beat_assignments',
+            description="""
+            ### Get trip assignments (beat assignments)
+            
+            Returns trips with assigned drivers, supporting filtering by:
+            - City
+            - Trip status
+            - Search term
+            
+            **Query Parameters:**
+            - `city`: Filter by city (default: All)
+            - `status`: Filter by trip status (default: All)
+            - `search`: Search in driver name, city, type
+            - `page`: Page number (default: 1)
+            - `per_page`: Items per page (default: 10)
+            
+            **Trip Statuses:**
+            - planned
+            - assigned
+            - on-route
+            - ready_for_settlement
+            - settled
+            - cancelled
+            """,
+            params={
+                'city': 'City name',
+                'status': 'Trip status',
+                'search': 'Search term',
+                'page': 'Page number',
+                'per_page': 'Items per page'
+            })
+        def get(self):
+            """Get beat assignments (trips with assigned drivers)"""
+            pass
+    
+    @ns_beat_management.route('/trips')
+    class Trips(Resource):
+        @ns_beat_management.doc('get_trips_by_city',
+            description="""
+            ### Get trips filtered by city
+            
+            Returns trips for assignment, optionally filtered by city.
+            Used for driver assignment dropdowns.
+            
+            **Query Parameters:**
+            - `city`: Filter by city name
+            """,
+            params={'city': 'City name to filter'})
+        def get(self):
+            """Get trips for assignment"""
+            pass
+    
+    @ns_beat_management.route('/trips/<int:trip_id>')
+    class TripDetail(Resource):
+        @ns_beat_management.doc('get_trip_details',
+            description="""
+            ### Get detailed trip information
+            
+            Returns complete trip details including assigned driver, vehicle, and order count.
+            """)
+        def get(self, trip_id):
+            """Get trip details"""
+            pass
+        
+        @ns_beat_management.doc('update_trip',
+            description="""
+            ### Update trip details
+            
+            Update trip information including city, type, vehicle, status, and assigned driver.
+            
+            **Allowed Fields:**
+            - trip_city
+            - trip_type
+            - trip_vehicle_id
+            - trip_status
+            - assigned_driver
+            """)
+        def put(self, trip_id):
+            """Update trip"""
+            pass
+        
+        @ns_beat_management.doc('delete_trip',
+            description="""
+            ### Delete a trip
+            
+            Deletes a trip only if it has no assigned orders.
+            """)
+        def delete(self, trip_id):
+            """Delete trip (only if no orders)"""
+            pass
+    
+    @ns_beat_management.route('/trips/<int:trip_id>/assign-driver')
+    class TripDriverAssignment(Resource):
+        @ns_beat_management.doc('assign_driver_to_trip',
+            description="""
+            ### Assign a driver to a trip
+            
+            Assigns a driver (user) to a trip by updating the trip's assigned_driver field.
+            
+            **Request Body:**
+            ```json
+            {
+              "driver_id": 1
+            }
+            ```
+            
+            **Validation:**
+            - Driver must exist
+            - Driver must be active
+            """,
+            body=models.get('assign_driver_request'))
+        def put(self, trip_id):
+            """Assign driver to trip"""
+            pass
+    
+    @ns_beat_management.route('/trips/<int:trip_id>/status')
+    class TripStatus(Resource):
+        @ns_beat_management.doc('update_trip_status',
+            description="""
+            ### Update trip status
+            
+            Update the lifecycle status of a trip.
+            
+            **Valid Statuses:**
+            - planned
+            - assigned
+            - on-route
+            - ready_for_settlement
+            - settled
+            - cancelled
+            
+            **Request Body:**
+            ```json
+            {
+              "status": "on-route"
+            }
+            ```
+            """,
+            body=models.get('trip_status_update_request'))
+        def put(self, trip_id):
+            """Update trip status"""
             pass
     
     return api

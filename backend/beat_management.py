@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from models import db, AppUser, TripDriverAssignment, Trip, Vehicle, Warehouse
+from models import db, AppUser, Trip, Vehicle, Warehouse
 from sqlalchemy import text, func, and_, or_
 from datetime import datetime, UTC, timedelta, date
 import uuid
@@ -26,14 +26,11 @@ def get_app_users():
         page = request.args.get('page', 1, type=int)
         per_page = request.args.get('per_page', 25, type=int)
         search = request.args.get('search', '', type=str)
-        role = request.args.get('role', '', type=str)
         city = request.args.get('city', '', type=str)
-        warehouse_id = request.args.get('warehouse_id', type=int)
-        is_active = request.args.get('is_active', type=str)
         
-        logger.info(f"🔍 Get users - page={page}, per_page={per_page}, search='{search}', role='{role}', city='{city}', warehouse_id={warehouse_id}, is_active={is_active}")
+        logger.info(f"🔍 Get users - page={page}, per_page={per_page}, search='{search}', city='{city}'")
         
-        # Build query with joins
+        # Build query
         query = db.session.query(AppUser)
         
         # Apply filters
@@ -45,18 +42,9 @@ def get_app_users():
                     AppUser.phone.ilike(f'%{search}%')
                 )
             )
-        
-        if role and role != 'All':
-            query = query.filter(AppUser.role == role)
             
         if city and city != 'All':
             query = query.filter(AppUser.city == city)
-            
-        if warehouse_id:
-            query = query.filter(AppUser.warehouse_id == warehouse_id)
-            
-        if is_active in ['true', 'false']:
-            query = query.filter(AppUser.is_active == (is_active == 'true'))
         
         # Order by creation date (newest first)
         query = query.order_by(AppUser.created_at.desc())
@@ -68,10 +56,8 @@ def get_app_users():
             error_out=False
         )
         
-        # Get unique cities and roles for filter dropdowns
-        cities = db.session.query(AppUser.city).distinct().filter(AppUser.city.isnot(None)).all()
-        roles = db.session.query(AppUser.role).distinct().all()
-        warehouses = db.session.query(Warehouse).filter(Warehouse.is_active == True).all()
+        # Get unique cities from appusers for filter dropdown
+        cities = db.session.query(AppUser.city).distinct().filter(AppUser.city.isnot(None)).order_by(AppUser.city.asc()).all()
         
         return jsonify({
             'success': True,
@@ -85,9 +71,7 @@ def get_app_users():
                 'has_prev': users.has_prev
             },
             'filters': {
-                'cities': [city[0] for city in cities if city[0]],
-                'roles': [role[0] for role in roles if role[0]],
-                'warehouses': [{'warehouse_id': w.warehouse_id, 'warehouse_name': w.warehouse_name} for w in warehouses]
+                'cities': [city[0] for city in cities if city[0]]
             }
         }), 200
         
@@ -207,18 +191,13 @@ def delete_app_user(user_id):
         if not user:
             return jsonify({'success': False, 'error': 'User not found'}), 404
         
-        # Check if user has active assignments
-        active_assignments = TripDriverAssignment.query.filter(
-            and_(
-                TripDriverAssignment.user_id == user_id,
-                TripDriverAssignment.status.in_(['assigned', 'accepted', 'in_progress'])
-            )
-        ).first()
+        # Check if user has assigned trips
+        assigned_trips = Trip.query.filter_by(assigned_driver=user_id).first()
         
-        if active_assignments:
+        if assigned_trips:
             return jsonify({
                 'success': False, 
-                'error': 'Cannot delete user with active trip assignments'
+                'error': 'Cannot delete user with assigned trips. Please reassign trips first.'
             }), 400
         
         # Soft delete by marking as inactive
@@ -242,362 +221,284 @@ def delete_app_user(user_id):
 
 
 # ============================================================================
-# BEAT MANAGEMENT (TRIP-DRIVER ASSIGNMENTS)
+# TRIP MANAGEMENT
 # ============================================================================
 
 @beat_management_bp.route('/beats', methods=['GET'])
 @jwt_required()
-def get_beats():
-    """Get beat assignments with optional filtering"""
+def get_beat_assignments():
+    """Get trip assignments (beats) - trips with assigned drivers"""
     try:
-        # Get query parameters
         page = request.args.get('page', 1, type=int)
-        per_page = request.args.get('per_page', 25, type=int)
+        per_page = request.args.get('per_page', 10, type=int)
         search = request.args.get('search', '', type=str)
-        status = request.args.get('status', '', type=str)
-        city = request.args.get('city', '', type=str)
-        assignment_date = request.args.get('assignment_date', '', type=str)
-        user_id = request.args.get('user_id', type=int)
+        status = request.args.get('status', 'All', type=str)
+        city = request.args.get('city', 'All', type=str)
         
-        logger.info(f"🔍 Get beats - page={page}, per_page={per_page}, search='{search}', status='{status}', city='{city}', assignment_date={assignment_date}, user_id={user_id}")
+        logger.info(f"🔍 Get beat assignments - page={page}, search='{search}', status='{status}', city='{city}'")
         
-        # Build query with joins
-        query = db.session.query(
-            TripDriverAssignment,
-            AppUser.name.label('user_name'),
-            Trip.trip_city,
-            Trip.trip_type,
-            Vehicle.vehiclename.label('vehicle_name'),
-            Vehicle.vehicleid.label('vehicle_id')
-        ).join(
-            AppUser, TripDriverAssignment.user_id == AppUser.user_id
-        ).join(
-            Trip, TripDriverAssignment.trip_id == Trip.trip_id
-        ).outerjoin(
-            Vehicle, TripDriverAssignment.vehicle_id == Vehicle.vehicleiid
-        )
+        # Build query for trips with assigned drivers
+        query = db.session.query(Trip).filter(Trip.assigned_driver.isnot(None))
         
-        # Apply filters
+        # Filter by city
+        if city and city != 'All':
+            query = query.filter(Trip.trip_city == city)
+        
+        # Filter by status
+        if status and status != 'All':
+            query = query.filter(Trip.trip_status == status)
+        
+        # Search by driver name or trip details
         if search:
-            query = query.filter(
+            query = query.join(AppUser, Trip.assigned_driver == AppUser.user_id).filter(
                 or_(
                     AppUser.name.ilike(f'%{search}%'),
                     Trip.trip_city.ilike(f'%{search}%'),
-                    Trip.trip_type.ilike(f'%{search}%'),
-                    Vehicle.vehiclename.ilike(f'%{search}%'),
-                    Vehicle.vehicleid.ilike(f'%{search}%')
+                    Trip.trip_type.ilike(f'%{search}%')
                 )
             )
         
-        if status and status != 'All':
-            query = query.filter(TripDriverAssignment.status == status)
-            
-        if city and city != 'All':
-            query = query.filter(Trip.trip_city == city)
-            
-        if assignment_date:
-            try:
-                date_obj = datetime.strptime(assignment_date, '%Y-%m-%d').date()
-                query = query.filter(TripDriverAssignment.assignment_date == date_obj)
-            except ValueError:
-                pass  # Ignore invalid date format
-                
-        if user_id:
-            query = query.filter(TripDriverAssignment.user_id == user_id)
+        # Order by trip_id descending (most recent trips first)
+        query = query.order_by(Trip.trip_id.desc())
         
-        # Order by assignment date (newest first)
-        query = query.order_by(TripDriverAssignment.assignment_date.desc(), TripDriverAssignment.created_at.desc())
+        # Count total
+        total = query.count()
         
         # Paginate
-        beats = query.paginate(
-            page=page,
-            per_page=per_page,
-            error_out=False
-        )
-        
-        # Format results
-        result_beats = []
-        for beat, user_name, trip_city, trip_type, vehicle_name, vehicle_id in beats.items:
-            beat_dict = beat.to_dict()
-            beat_dict.update({
-                'user_name': user_name,
-                'trip_city': trip_city,
-                'trip_type': trip_type,
-                'vehicle_name': vehicle_name or 'No Vehicle',
-                'vehicle_id': vehicle_id,
-                'display_name': f"{user_name} - {trip_city} ({assignment_date})"
-            })
-            result_beats.append(beat_dict)
-        
-        # Get filter options
-        cities = db.session.query(Trip.trip_city).distinct().filter(Trip.trip_city.isnot(None)).all()
-        statuses = db.session.query(TripDriverAssignment.status).distinct().all()
+        trips = query.offset((page - 1) * per_page).limit(per_page).all()
         
         return jsonify({
             'success': True,
-            'beats': result_beats,
+            'beats': [trip.to_dict() for trip in trips],
             'pagination': {
-                'page': beats.page,
-                'pages': beats.pages,
-                'per_page': beats.per_page,
-                'total': beats.total,
-                'has_next': beats.has_next,
-                'has_prev': beats.has_prev
-            },
-            'filters': {
-                'cities': [city[0] for city in cities if city[0]],
-                'statuses': [status[0] for status in statuses if status[0]]
+                'page': page,
+                'per_page': per_page,
+                'total': total,
+                'pages': (total + per_page - 1) // per_page
             }
         }), 200
         
     except Exception as e:
-        logger.error(f"❌ Error fetching beats: {str(e)}")
+        logger.error(f"❌ Error fetching beat assignments: {str(e)}")
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
-@beat_management_bp.route('/beats', methods=['POST'])
+@beat_management_bp.route('/trips', methods=['GET'])
 @jwt_required()
-def create_beat_assignment():
-    """Create a new beat assignment"""
+def get_trips():
+    """Get trips filtered by city (for dropdown selection)"""
+    try:
+        city = request.args.get('city', '', type=str)
+        
+        logger.info(f"🔍 Get trips - city='{city}'")
+        
+        # Build query
+        query = db.session.query(Trip)
+        
+        # Filter by city if provided
+        if city and city != 'All':
+            query = query.filter(Trip.trip_city == city)
+        
+        # Order by most recent
+        query = query.order_by(Trip.trip_date.desc()).limit(100)
+        
+        trips = query.all()
+        
+        return jsonify({
+            'success': True,
+            'trips': [trip.to_dict() for trip in trips]
+        }), 200
+        
+    except Exception as e:
+        logger.error(f"❌ Error fetching trips: {str(e)}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@beat_management_bp.route('/trips/<int:trip_id>/assign-driver', methods=['PUT'])
+@jwt_required()
+def assign_driver_to_trip(trip_id):
+    """Assign a driver to a trip"""
     try:
         data = request.get_json()
-        current_user_id = get_jwt_identity()
+        driver_id = data.get('driver_id')
         
-        logger.info(f"📝 Creating new beat assignment: {data}")
+        logger.info(f"📝 Assigning driver {driver_id} to trip {trip_id}")
         
-        # Validate required fields
-        required_fields = ['trip_id', 'user_id', 'assignment_date']
-        for field in required_fields:
-            if field not in data or not data[field]:
-                return jsonify({'success': False, 'error': f'Missing required field: {field}'}), 400
+        if not driver_id:
+            return jsonify({'success': False, 'error': 'driver_id is required'}), 400
         
-        # Parse assignment date
-        try:
-            assignment_date = datetime.strptime(data['assignment_date'], '%Y-%m-%d').date()
-        except ValueError:
-            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
-        
-        # Check if trip exists
-        trip = Trip.query.get(data['trip_id'])
+        # Find trip
+        trip = Trip.query.get(trip_id)
         if not trip:
             return jsonify({'success': False, 'error': 'Trip not found'}), 404
         
-        # Check if user exists and is active
-        user = AppUser.query.filter_by(user_id=data['user_id'], is_active=True).first()
+        # Find driver/user
+        user = AppUser.query.get(driver_id)
         if not user:
-            return jsonify({'success': False, 'error': 'User not found or inactive'}), 404
+            return jsonify({'success': False, 'error': 'User not found'}), 404
         
-        # Check if vehicle exists (if provided)
-        vehicle_id = data.get('vehicle_id')
-        if vehicle_id:
-            vehicle = Vehicle.query.get(vehicle_id)
-            if not vehicle:
-                return jsonify({'success': False, 'error': 'Vehicle not found'}), 404
+        if not user.is_active:
+            return jsonify({'success': False, 'error': 'User is not active'}), 400
         
-        # Check for existing assignment for same trip and date
-        existing_assignment = TripDriverAssignment.query.filter_by(
-            trip_id=data['trip_id'],
-            assignment_date=assignment_date
-        ).first()
+        # Assign driver to trip
+        trip.assigned_driver = driver_id
         
-        if existing_assignment:
-            return jsonify({
-                'success': False, 
-                'error': 'Trip already assigned for this date'
-            }), 400
-        
-        # Check if user is already assigned on this date
-        user_assignment = TripDriverAssignment.query.filter(
-            and_(
-                TripDriverAssignment.user_id == data['user_id'],
-                TripDriverAssignment.assignment_date == assignment_date,
-                TripDriverAssignment.status.in_(['assigned', 'accepted', 'in_progress'])
-            )
-        ).first()
-        
-        if user_assignment:
-            return jsonify({
-                'success': False, 
-                'error': 'User already has an active assignment for this date'
-            }), 400
-        
-        # Create new assignment
-        new_assignment = TripDriverAssignment(
-            trip_id=data['trip_id'],
-            user_id=data['user_id'],
-            vehicle_id=vehicle_id,
-            assignment_date=assignment_date,
-            status=data.get('status', 'assigned'),
-            notes=data.get('notes'),
-            created_by=current_user_id
-        )
-        
-        db.session.add(new_assignment)
         db.session.commit()
         
-        logger.info(f"✅ Created beat assignment with ID: {new_assignment.assignment_id}")
+        logger.info(f"✅ Assigned driver {driver_id} to trip {trip_id}")
         
         return jsonify({
             'success': True,
-            'message': 'Beat assignment created successfully',
-            'assignment': new_assignment.to_dict(include_details=True)
-        }), 201
+            'message': 'Driver assigned to trip successfully',
+            'trip': trip.to_dict()
+        }), 200
         
     except Exception as e:
         db.session.rollback()
-        logger.error(f"❌ Error creating beat assignment: {str(e)}")
+        logger.error(f"❌ Error assigning driver to trip: {str(e)}")
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
-@beat_management_bp.route('/beats/<int:assignment_id>', methods=['PUT'])
+@beat_management_bp.route('/trips/<int:trip_id>/status', methods=['PUT'])
 @jwt_required()
-def update_beat_assignment(assignment_id):
-    """Update a beat assignment"""
+def update_trip_status(trip_id):
+    """Update trip status"""
     try:
         data = request.get_json()
-        current_user_id = get_jwt_identity()
+        new_status = data.get('status')
         
-        logger.info(f"📝 Updating beat assignment {assignment_id}: {data}")
+        # Valid statuses
+        valid_statuses = ['planned', 'assigned', 'on-route', 'ready_for_settlement', 'settled', 'cancelled']
         
-        # Find assignment
-        assignment = TripDriverAssignment.query.get(assignment_id)
-        if not assignment:
-            return jsonify({'success': False, 'error': 'Assignment not found'}), 404
+        logger.info(f"📝 Updating trip {trip_id} status to {new_status}")
         
-        # Update fields
-        updateable_fields = ['vehicle_id', 'status', 'notes']
-        for field in updateable_fields:
-            if field in data:
-                setattr(assignment, field, data[field])
+        if not new_status:
+            return jsonify({'success': False, 'error': 'status is required'}), 400
         
-        # Handle status-specific timestamp updates
-        if 'status' in data:
-            if data['status'] == 'accepted':
-                assignment.accepted_at = datetime.utcnow()
-            elif data['status'] == 'in_progress':
-                assignment.started_at = datetime.utcnow()
-            elif data['status'] == 'completed':
-                assignment.completed_at = datetime.utcnow()
-        
-        assignment.updated_by = current_user_id
-        assignment.updated_at = datetime.utcnow()
-        
-        db.session.commit()
-        
-        logger.info(f"✅ Updated beat assignment {assignment_id}")
-        
-        return jsonify({
-            'success': True,
-            'message': 'Beat assignment updated successfully',
-            'assignment': assignment.to_dict(include_details=True)
-        }), 200
-        
-    except Exception as e:
-        db.session.rollback()
-        logger.error(f"❌ Error updating beat assignment: {str(e)}")
-        return jsonify({'success': False, 'error': str(e)}), 500
-
-
-@beat_management_bp.route('/beats/<int:assignment_id>', methods=['DELETE'])
-@jwt_required()
-def delete_beat_assignment(assignment_id):
-    """Delete a beat assignment"""
-    try:
-        current_user_id = get_jwt_identity()
-        
-        logger.info(f"🗑️ Deleting beat assignment {assignment_id}")
-        
-        # Find assignment
-        assignment = TripDriverAssignment.query.get(assignment_id)
-        if not assignment:
-            return jsonify({'success': False, 'error': 'Assignment not found'}), 404
-        
-        # Check if assignment can be deleted (only if not in progress or completed)
-        if assignment.status in ['in_progress', 'completed']:
+        if new_status not in valid_statuses:
             return jsonify({
                 'success': False, 
-                'error': 'Cannot delete assignment that is in progress or completed'
+                'error': f'Invalid status. Must be one of: {", ".join(valid_statuses)}'
             }), 400
         
-        db.session.delete(assignment)
+        # Find trip
+        trip = Trip.query.get(trip_id)
+        if not trip:
+            return jsonify({'success': False, 'error': 'Trip not found'}), 404
+        
+        # Update status
+        old_status = trip.trip_status
+        trip.trip_status = new_status
+        
         db.session.commit()
         
-        logger.info(f"✅ Deleted beat assignment {assignment_id}")
+        logger.info(f"✅ Updated trip {trip_id} status from {old_status} to {new_status}")
         
         return jsonify({
             'success': True,
-            'message': 'Beat assignment deleted successfully'
+            'message': f'Trip status updated from {old_status} to {new_status}',
+            'trip': trip.to_dict()
         }), 200
         
     except Exception as e:
         db.session.rollback()
-        logger.error(f"❌ Error deleting beat assignment: {str(e)}")
+        logger.error(f"❌ Error updating trip status: {str(e)}")
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
-# ============================================================================
-# HELPER ENDPOINTS
-# ============================================================================
-
-@beat_management_bp.route('/available-resources', methods=['GET'])
+@beat_management_bp.route('/trips/<int:trip_id>', methods=['GET'])
 @jwt_required()
-def get_available_resources():
-    """Get available users, trips, and vehicles for beat assignment"""
+def get_trip_details(trip_id):
+    """Get detailed information about a specific trip"""
     try:
-        assignment_date = request.args.get('assignment_date')
-        city = request.args.get('city')
+        logger.info(f"🔍 Getting details for trip {trip_id}")
         
-        if not assignment_date:
-            return jsonify({'success': False, 'error': 'assignment_date is required'}), 400
-        
-        try:
-            date_obj = datetime.strptime(assignment_date, '%Y-%m-%d').date()
-        except ValueError:
-            return jsonify({'success': False, 'error': 'Invalid date format. Use YYYY-MM-DD'}), 400
-        
-        # Get assigned resources for the date
-        assigned_users = db.session.query(TripDriverAssignment.user_id).filter_by(assignment_date=date_obj).all()
-        assigned_trips = db.session.query(TripDriverAssignment.trip_id).filter_by(assignment_date=date_obj).all()
-        assigned_vehicles = db.session.query(TripDriverAssignment.vehicle_id).filter_by(assignment_date=date_obj).filter(TripDriverAssignment.vehicle_id.isnot(None)).all()
-        
-        assigned_user_ids = [user[0] for user in assigned_users]
-        assigned_trip_ids = [trip[0] for trip in assigned_trips]
-        assigned_vehicle_ids = [vehicle[0] for vehicle in assigned_vehicles]
-        
-        # Get available users (drivers and salesmen)
-        available_users_query = AppUser.query.filter(
-            and_(
-                AppUser.is_active == True,
-                AppUser.role.in_(['driver', 'salesman']),
-                ~AppUser.user_id.in_(assigned_user_ids)
-            )
-        )
-        if city:
-            available_users_query = available_users_query.filter(AppUser.city == city)
-        
-        available_users = available_users_query.all()
-        
-        # Get available trips
-        available_trips_query = Trip.query.filter(~Trip.trip_id.in_(assigned_trip_ids))
-        if city:
-            available_trips_query = available_trips_query.filter(Trip.trip_city == city)
-        
-        available_trips = available_trips_query.all()
-        
-        # Get available vehicles
-        available_vehicles_query = Vehicle.query.filter(~Vehicle.vehicleiid.in_(assigned_vehicle_ids))
-        if city:
-            available_vehicles_query = available_vehicles_query.filter(Vehicle.city == city)
-        
-        available_vehicles = available_vehicles_query.all()
+        trip = Trip.query.get(trip_id)
+        if not trip:
+            return jsonify({'success': False, 'error': 'Trip not found'}), 404
         
         return jsonify({
             'success': True,
-            'available_users': [user.to_dict() for user in available_users],
-            'available_trips': [trip.to_dict() for trip in available_trips],
-            'available_vehicles': [vehicle.to_dict() for vehicle in available_vehicles]
+            'trip': trip.to_dict()
         }), 200
         
     except Exception as e:
-        logger.error(f"❌ Error fetching available resources: {str(e)}")
+        logger.error(f"❌ Error fetching trip details: {str(e)}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@beat_management_bp.route('/trips/<int:trip_id>', methods=['PUT'])
+@jwt_required()
+def update_trip(trip_id):
+    """Update trip details"""
+    try:
+        data = request.get_json()
+        
+        logger.info(f"📝 Updating trip {trip_id} with data: {data}")
+        
+        trip = Trip.query.get(trip_id)
+        if not trip:
+            return jsonify({'success': False, 'error': 'Trip not found'}), 404
+        
+        # Update allowed fields
+        if 'trip_city' in data:
+            trip.trip_city = data['trip_city']
+        if 'trip_type' in data:
+            trip.trip_type = data['trip_type']
+        if 'trip_vehicle_id' in data:
+            trip.trip_vehicle_id = data['trip_vehicle_id']
+        if 'trip_status' in data:
+            valid_statuses = ['planned', 'assigned', 'on-route', 'ready_for_settlement', 'settled', 'cancelled']
+            if data['trip_status'] in valid_statuses:
+                trip.trip_status = data['trip_status']
+        if 'assigned_driver' in data:
+            trip.assigned_driver = data['assigned_driver']
+        
+        db.session.commit()
+        
+        logger.info(f"✅ Updated trip {trip_id}")
+        
+        return jsonify({
+            'success': True,
+            'message': 'Trip updated successfully',
+            'trip': trip.to_dict()
+        }), 200
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"❌ Error updating trip: {str(e)}")
+        return jsonify({'success': False, 'error': str(e)}), 500
+
+
+@beat_management_bp.route('/trips/<int:trip_id>', methods=['DELETE'])
+@jwt_required()
+def delete_trip(trip_id):
+    """Delete a trip (only if no orders assigned)"""
+    try:
+        logger.info(f"🗑️ Deleting trip {trip_id}")
+        
+        trip = Trip.query.get(trip_id)
+        if not trip:
+            return jsonify({'success': False, 'error': 'Trip not found'}), 404
+        
+        # Check if trip has orders
+        if trip.orders and len(trip.orders) > 0:
+            return jsonify({
+                'success': False, 
+                'error': f'Cannot delete trip with {len(trip.orders)} assigned orders'
+            }), 400
+        
+        db.session.delete(trip)
+        db.session.commit()
+        
+        logger.info(f"✅ Deleted trip {trip_id}")
+        
+        return jsonify({
+            'success': True,
+            'message': 'Trip deleted successfully'
+        }), 200
+        
+    except Exception as e:
+        db.session.rollback()
+        logger.error(f"❌ Error deleting trip: {str(e)}")
         return jsonify({'success': False, 'error': str(e)}), 500

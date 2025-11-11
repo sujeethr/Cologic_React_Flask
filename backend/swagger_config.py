@@ -79,6 +79,9 @@ def create_swagger_docs():
     ns_trip_planning = api.namespace('trip-planning', 
                                     description='🚛 **Trip Planning & Management**\n\nPlan trips, assign orders to vehicles, and manage trip execution')
     
+    ns_beat_management = api.namespace('beat-management', 
+                                      description='👥 **Beat & Driver Management**\n\nUser management, driver assignments, and trip lifecycle')
+    
     ns_system = api.namespace('system', 
                              description='⚙️ **System & Health**\n\nHealth checks and system information')
     
@@ -503,6 +506,65 @@ def create_swagger_docs():
                                    enum=['INVENTORY_NOT_FOUND', 'INSUFFICIENT_STOCK', 'DATABASE_ERROR', 'JOURNAL_ERROR'])
     })
     
+    # Beat Management Models
+    app_user = api.model('AppUser', {
+        'user_id': fields.Integer(description='User ID', example=1),
+        'name': fields.String(description='User name', example='John Doe'),
+        'email': fields.String(description='Email address', example='john@example.com'),
+        'role': fields.String(description='User role', example='driver', 
+                             enum=['admin', 'driver', 'salesman', 'warehouse_manager']),
+        'city': fields.String(description='City name', example='Mumbai'),
+        'city_id': fields.Integer(description='City ID', example=1),
+        'phone': fields.String(description='Phone number', example='+91-9876543210'),
+        'is_active': fields.Boolean(description='Active status', example=True),
+        'warehouse_id': fields.Integer(description='Warehouse ID', example=1)
+    })
+    
+    beat_assignment = api.model('BeatAssignment', {
+        'trip_id': fields.Integer(description='Trip ID', example=197),
+        'trip_date': fields.String(description='Trip date', example='2025-11-11T08:00:00'),
+        'trip_city': fields.String(description='Trip city', example='Mumbai'),
+        'trip_type': fields.String(description='Trip type', example='Secondary Order Delivery'),
+        'trip_vehicle_id': fields.String(description='Vehicle ID', example='MUM-AGZ-01'),
+        'trip_status': fields.String(description='Trip status', example='assigned',
+                                    enum=['planned', 'assigned', 'on-route', 'ready_for_settlement', 'settled', 'cancelled']),
+        'assigned_driver': fields.Integer(description='Driver user ID', example=1),
+        'driver_name': fields.String(description='Driver name', example='Sujeeth Ravindran'),
+        'driver_phone': fields.String(description='Driver phone', example='+91-9876543210'),
+        'orders_count': fields.Integer(description='Number of orders', example=4)
+    })
+    
+    trip_status_update_request = api.model('TripStatusUpdateRequest', {
+        'status': fields.String(required=True, description='New trip status', example='on-route',
+                               enum=['planned', 'assigned', 'on-route', 'ready_for_settlement', 'settled', 'cancelled'])
+    })
+    
+    assign_driver_request = api.model('AssignDriverRequest', {
+        'driver_id': fields.Integer(required=True, description='User ID of the driver', example=1)
+    })
+    
+    user_create_request = api.model('UserCreateRequest', {
+        'name': fields.String(required=True, description='User name', example='Jane Doe'),
+        'email': fields.String(required=True, description='Email address', example='jane@example.com'),
+        'role': fields.String(required=True, description='User role', example='driver',
+                             enum=['admin', 'driver', 'salesman', 'warehouse_manager']),
+        'city': fields.String(description='City name', example='Mumbai'),
+        'city_id': fields.Integer(description='City ID', example=1),
+        'phone': fields.String(description='Phone number', example='+91-9876543210'),
+        'warehouse_id': fields.Integer(description='Warehouse ID', example=1)
+    })
+    
+    user_update_request = api.model('UserUpdateRequest', {
+        'name': fields.String(description='User name', example='Jane Doe'),
+        'role': fields.String(description='User role', example='driver',
+                             enum=['admin', 'driver', 'salesman', 'warehouse_manager']),
+        'city': fields.String(description='City name', example='Mumbai'),
+        'city_id': fields.Integer(description='City ID', example=1),
+        'phone': fields.String(description='Phone number', example='+91-9876543210'),
+        'warehouse_id': fields.Integer(description='Warehouse ID', example=1),
+        'is_active': fields.Boolean(description='Active status', example=True)
+    })
+    
     # Add the endpoint documentation
     try:
         from swagger_endpoints import add_swagger_endpoints
@@ -572,6 +634,7 @@ def create_swagger_docs():
         'ns_loadout': ns_loadout,
         'ns_warehouse_orders': ns_warehouse_orders,
         'ns_trip_planning': ns_trip_planning,
+        'ns_beat_management': ns_beat_management,
         'ns_system': ns_system,
         'models': {
             'login_request': login_request,
@@ -587,6 +650,12 @@ def create_swagger_docs():
             'inventory_movement_request': inventory_movement_request,
             'inventory_movement_result_item': inventory_movement_result_item,
             'inventory_movement_response': inventory_movement_response,
-            'inventory_movement_error_response': inventory_movement_error_response
+            'inventory_movement_error_response': inventory_movement_error_response,
+            'app_user': app_user,
+            'beat_assignment': beat_assignment,
+            'trip_status_update_request': trip_status_update_request,
+            'assign_driver_request': assign_driver_request,
+            'user_create_request': user_create_request,
+            'user_update_request': user_update_request
         }
     }

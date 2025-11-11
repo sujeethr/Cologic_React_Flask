@@ -391,9 +391,11 @@ class Trip(db.Model):
     trip_city = db.Column('trip_city', db.Text)
     trip_type = db.Column('trip_type', db.Text)
     trip_vehicle_id = db.Column('trip_vehicle_id', db.String(255))
-    assigned_driver = db.Column('assigned_driver', db.BigInteger)
+    assigned_driver = db.Column('assigned_driver', db.Integer, db.ForeignKey('inventory.appusers.user_id'))
+    trip_status = db.Column('trip_status', db.Text, default='planned')
     
     # Relationships
+    driver = db.relationship('AppUser', foreign_keys=[assigned_driver], backref='assigned_trips')
     orders = db.relationship('SecondaryOrder', 
                            foreign_keys=[SecondaryOrder.trip_assigned],
                            primaryjoin='Trip.trip_id == SecondaryOrder.trip_assigned',
@@ -407,6 +409,9 @@ class Trip(db.Model):
             'trip_type': self.trip_type,
             'trip_vehicle_id': self.trip_vehicle_id,
             'assigned_driver': self.assigned_driver,
+            'trip_status': self.trip_status,
+            'driver_name': self.driver.name if self.driver else None,
+            'driver_phone': self.driver.phone if self.driver else None,
             'orders_count': len(self.orders) if self.orders else 0
         }
 
@@ -625,38 +630,10 @@ class AppUser(db.Model):
     firebase_uid = db.Column('firebase_uid', db.String(255), unique=True)
     auth_provider = db.Column('auth_provider', db.String(50), default='firebase')
     
-    def to_dict(self, include_sensitive=False):
-        result = {
-            'user_id': self.user_id,
-            'email': self.email,
-            'name': self.name,
-            'role': self.role,
-            'city': self.city,
-            'city_id': self.city_id,
-            'warehouse_id': self.warehouse_id,
-            'phone': self.phone,
-            'photo_url': self.photo_url,
-            'is_active': self.is_active,
-            'last_login': self.last_login.isoformat() if self.last_login else None,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
-            'auth_provider': self.auth_provider
-        }
-        
-        if include_sensitive:
-            result['firebase_uid'] = self.firebase_uid
-            result['created_by'] = self.created_by
-            result['updated_by'] = self.updated_by
-        
-        return result
-    created_by = db.Column('created_by', db.Integer)
-    updated_by = db.Column('updated_by', db.Integer)
-    
     # Relationships
     warehouse = db.relationship('Warehouse', backref=db.backref('users', lazy=True))
-    trip_assignments = db.relationship('TripDriverAssignment', backref='assigned_user', lazy=True)
     
-    def to_dict(self, include_assignments=False):
+    def to_dict(self, include_sensitive=False):
         result = {
             'user_id': self.user_id,
             'email': self.email,
@@ -671,65 +648,13 @@ class AppUser(db.Model):
             'is_active': self.is_active,
             'last_login': self.last_login.isoformat() if self.last_login else None,
             'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
+            'updated_at': self.updated_at.isoformat() if self.updated_at else None,
+            'auth_provider': self.auth_provider
         }
         
-        if include_assignments:
-            result['current_assignments'] = [
-                assignment.to_dict() for assignment in self.trip_assignments 
-                if assignment.status in ['assigned', 'accepted', 'in_progress']
-            ]
-        
-        return result
-
-
-class TripDriverAssignment(db.Model):
-    """Beat management: assigns drivers to trips (routes) with vehicles on specific dates"""
-    __tablename__ = 'trip_driver_assignments'
-    __table_args__ = {'schema': 'inventory'}
-    
-    assignment_id = db.Column('assignment_id', db.Integer, primary_key=True)
-    trip_id = db.Column('trip_id', db.Integer, db.ForeignKey('inventory.trips.trip_id'), nullable=False)
-    user_id = db.Column('user_id', db.Integer, db.ForeignKey('inventory.appusers.user_id'), nullable=False)
-    vehicle_id = db.Column('vehicle_id', db.Integer, db.ForeignKey('inventory.vehicles.vehicleiid'))
-    assignment_date = db.Column('assignment_date', db.Date, nullable=False)
-    status = db.Column('status', db.String(20), default='assigned')  # assigned, accepted, in_progress, completed, cancelled
-    assigned_at = db.Column('assigned_at', db.DateTime, default=datetime.utcnow)
-    accepted_at = db.Column('accepted_at', db.DateTime)
-    started_at = db.Column('started_at', db.DateTime)
-    completed_at = db.Column('completed_at', db.DateTime)
-    notes = db.Column('notes', db.Text)
-    created_by = db.Column('created_by', db.Integer)
-    updated_by = db.Column('updated_by', db.Integer)
-    created_at = db.Column('created_at', db.DateTime, default=datetime.utcnow)
-    updated_at = db.Column('updated_at', db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
-    # Relationships
-    trip = db.relationship('Trip', backref=db.backref('driver_assignments', lazy=True))
-    vehicle = db.relationship('Vehicle', backref=db.backref('driver_assignments', lazy=True))
-    
-    def to_dict(self, include_details=False):
-        result = {
-            'assignment_id': self.assignment_id,
-            'trip_id': self.trip_id,
-            'user_id': self.user_id,
-            'vehicle_id': self.vehicle_id,
-            'assignment_date': self.assignment_date.isoformat() if self.assignment_date else None,
-            'status': self.status,
-            'assigned_at': self.assigned_at.isoformat() if self.assigned_at else None,
-            'accepted_at': self.accepted_at.isoformat() if self.accepted_at else None,
-            'started_at': self.started_at.isoformat() if self.started_at else None,
-            'completed_at': self.completed_at.isoformat() if self.completed_at else None,
-            'notes': self.notes,
-            'created_at': self.created_at.isoformat() if self.created_at else None,
-            'updated_at': self.updated_at.isoformat() if self.updated_at else None
-        }
-        
-        if include_details:
-            result.update({
-                'trip_info': self.trip.to_dict() if self.trip else None,
-                'vehicle_info': self.vehicle.to_dict() if self.vehicle else None,
-                'user_info': self.assigned_user.to_dict() if self.assigned_user else None
-            })
+        if include_sensitive:
+            result['firebase_uid'] = self.firebase_uid
+            result['created_by'] = self.created_by
+            result['updated_by'] = self.updated_by
         
         return result
