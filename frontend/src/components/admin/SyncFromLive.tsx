@@ -99,6 +99,26 @@ interface TotalSyncResult {
   total_records_synced: number;
 }
 
+interface ResetPreview {
+  reset_date: string;
+  tables_affected: Array<{
+    table: string;
+    records_to_delete: number;
+    date_field: string;
+  }>;
+  total_records_to_delete: number;
+  warnings: string[];
+}
+
+interface ResetResult {
+  reset_date: string;
+  deletion_summary: {
+    [key: string]: number;
+  };
+  total_records_deleted: number;
+  auto_sync?: boolean;
+}
+
 const SyncFromLive: React.FC = () => {
   const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
   const [selectedState, setSelectedState] = useState<string>('');
@@ -118,6 +138,14 @@ const SyncFromLive: React.FC = () => {
   const [totalSyncResult, setTotalSyncResult] = useState<TotalSyncResult | null>(null);
   const [isLoadingTotalSync, setIsLoadingTotalSync] = useState(false);
   const [isTotalSyncing, setIsTotalSyncing] = useState(false);
+
+  // Reset by Date State
+  const [resetDate, setResetDate] = useState<string>(new Date().toISOString().split('T')[0]);
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetPreview, setResetPreview] = useState<ResetPreview | null>(null);
+  const [resetResult, setResetResult] = useState<ResetResult | null>(null);
+  const [isLoadingReset, setIsLoadingReset] = useState(false);
+  const [isResetting, setIsResetting] = useState(false);
 
   // Load available states on component mount
   useEffect(() => {
@@ -264,6 +292,97 @@ const SyncFromLive: React.FC = () => {
     setTotalSyncPreview(null);
   };
 
+  // Reset by Date Handlers
+  const handleResetPreview = async () => {
+    if (!resetDate) {
+      setError('Please select a reset date');
+      return;
+    }
+
+    setIsLoadingReset(true);
+    setError('');
+    setResetPreview(null);
+
+    try {
+      const response: any = await apiService.post('/sync/total-sync/preview-reset', {
+        reset_date: resetDate,
+      });
+
+      if (response.isSuccess) {
+        setResetPreview(response.data);
+        setShowResetModal(true);
+      } else {
+        setError(response.message || 'Reset preview failed');
+      }
+    } catch (error: any) {
+      const errorMsg = error.response?.data?.message || 'Reset preview failed';
+      setError(errorMsg);
+    } finally {
+      setIsLoadingReset(false);
+    }
+  };
+
+  const handleConfirmedReset = async () => {
+    setShowResetModal(false);
+    setIsResetting(true);
+    setError('');
+    setResetResult(null);
+
+    try {
+      // Send auto_sync flag to backend
+      const response: any = await apiService.post('/sync/total-sync/reset-by-date', {
+        reset_date: resetDate,
+        auto_sync: true,  // Always enable auto-sync after reset
+      });
+
+      if (response.isSuccess) {
+        setResetResult(response.data);
+        setShowSuccess(true);
+
+        // If auto_sync flag is true, automatically trigger total sync
+        if (response.data.auto_sync) {
+          console.log('🔄 Auto-sync enabled, triggering total sync...');
+          setIsResetting(false); // End reset loading
+          
+          // Small delay to show reset results, then start sync
+          setTimeout(async () => {
+            setIsTotalSyncing(true);
+            try {
+              const syncResponse: any = await apiService.post('/sync/total-sync/execute', {}, { timeout: 1200000 });
+              
+              if (syncResponse.isSuccess) {
+                setTotalSyncResult(syncResponse.data);
+                setShowSuccess(true);
+              } else {
+                setError(syncResponse.message || 'Auto-sync failed');
+                setTotalSyncResult(syncResponse.data);
+              }
+            } catch (syncError: any) {
+              const errorMsg = syncError.response?.data?.message || 'Auto-sync failed';
+              setError(errorMsg);
+            } finally {
+              setIsTotalSyncing(false);
+            }
+          }, 2000);
+        }
+      } else {
+        setError(response.message || 'Reset operation failed');
+      }
+    } catch (error: any) {
+      const errorMsg = error.response?.data?.message || 'Reset operation failed';
+      setError(errorMsg);
+    } finally {
+      if (!resetResult?.auto_sync) {
+        setIsResetting(false);
+      }
+    }
+  };
+
+  const handleCancelReset = () => {
+    setShowResetModal(false);
+    setResetPreview(null);
+  };
+
   return (
     <Box sx={{ p: 3, maxWidth: '800px', mx: 'auto' }}>
       <Typography variant="h4" sx={{ mb: 3, display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -354,6 +473,52 @@ const SyncFromLive: React.FC = () => {
             The live database will only be read from and remains unaffected.
           </Alert>
 
+          <Divider sx={{ my: 3 }} />
+
+          {/* Reset by Date Section */}
+          <Typography variant="subtitle1" sx={{ mb: 2, fontWeight: 'bold' }}>
+            Reset Transactional Data (Optional)
+          </Typography>
+          
+          <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
+            Before syncing, you can reset transactional data from a specific date onwards. 
+            This removes orders, trips, and warehouse data while preserving master data (stores, products, brands).
+          </Typography>
+
+          <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-end', mb: 3, flexDirection: { xs: 'column', sm: 'row' } }}>
+            <TextField
+              label="Reset from Date"
+              type="date"
+              value={resetDate}
+              onChange={(e) => setResetDate(e.target.value)}
+              sx={{ minWidth: 200 }}
+              variant="outlined"
+              size="small"
+              InputLabelProps={{
+                shrink: true,
+              }}
+              helperText="All data >= this date will be deleted"
+            />
+
+            <Button
+              variant="outlined"
+              color="error"
+              onClick={handleResetPreview}
+              disabled={isLoadingReset || isResetting || !resetDate}
+              startIcon={isLoadingReset ? <CircularProgress size={20} /> : <WarningIcon />}
+            >
+              {isLoadingReset ? 'Loading...' : 'Preview Reset'}
+            </Button>
+
+            {(isLoadingReset || isResetting) && (
+              <Typography variant="caption" color="text.secondary">
+                {isLoadingReset ? 'Loading preview...' : 'Resetting data...'}
+              </Typography>
+            )}
+          </Box>
+
+          <Divider sx={{ my: 3 }} />
+
           <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
             <Button
               variant="outlined"
@@ -374,6 +539,42 @@ const SyncFromLive: React.FC = () => {
           </Box>
         </CardContent>
       </Card>
+
+      {/* Reset Results Section */}
+      {resetResult && (
+        <Card sx={{ mb: 3 }}>
+          <CardContent>
+            <Typography variant="h6" sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
+              <WarningIcon color="warning" />
+              Reset Results
+            </Typography>
+
+            <Alert severity="success" sx={{ mb: 2 }}>
+              Successfully reset {resetResult.total_records_deleted} records from {resetResult.reset_date} onwards
+            </Alert>
+
+            <Typography variant="subtitle2" sx={{ mb: 1 }}>Deletion Summary by Table:</Typography>
+            <TableContainer component={Paper} variant="outlined">
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Table Name</TableCell>
+                    <TableCell align="right">Records Deleted</TableCell>
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {Object.entries(resetResult.deletion_summary).map(([table, count]) => (
+                    <TableRow key={table}>
+                      <TableCell>{table}</TableCell>
+                      <TableCell align="right">{count.toLocaleString()}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Sync Results Section */}
       {syncResult && (
@@ -620,6 +821,99 @@ const SyncFromLive: React.FC = () => {
           </CardContent>
         </Card>
       )}
+
+      {/* Reset Confirmation Modal */}
+      <Dialog 
+        open={showResetModal} 
+        onClose={handleCancelReset}
+        maxWidth="md"
+        fullWidth
+      >
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <WarningIcon color="error" />
+          Confirm Data Reset
+        </DialogTitle>
+        <DialogContent>
+          {resetPreview && (
+            <Box sx={{ mt: 1 }}>
+              <Alert severity="error" sx={{ mb: 3 }}>
+                <strong>⚠️ CRITICAL WARNING:</strong> You are about to delete{' '}
+                <strong>{resetPreview.total_records_to_delete.toLocaleString()} records</strong> from{' '}
+                {resetPreview.reset_date} onwards. This action is <strong>IRREVERSIBLE</strong>!
+              </Alert>
+
+              <Alert severity="info" sx={{ mb: 3 }}>
+                <Typography variant="subtitle2" gutterBottom>Before proceeding:</Typography>
+                <ul style={{ margin: '8px 0 0 20px', paddingLeft: 0 }}>
+                  {resetPreview.warnings.map((warning, index) => (
+                    <li key={index}>{warning}</li>
+                  ))}
+                </ul>
+              </Alert>
+
+              <Typography variant="h6" sx={{ mb: 2 }}>Affected Tables</Typography>
+              <TableContainer component={Paper} variant="outlined">
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Table Name</TableCell>
+                      <TableCell>Date Field</TableCell>
+                      <TableCell align="right">Records to Delete</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {resetPreview.tables_affected.map((table, index) => (
+                      <TableRow key={index}>
+                        <TableCell>
+                          <strong>{table.table}</strong>
+                        </TableCell>
+                        <TableCell>
+                          <Typography variant="caption" color="text.secondary">
+                            {table.date_field}
+                          </Typography>
+                        </TableCell>
+                        <TableCell align="right">
+                          <Chip 
+                            label={table.records_to_delete.toLocaleString()} 
+                            color={table.records_to_delete > 0 ? 'error' : 'default'}
+                            size="small"
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    <TableRow>
+                      <TableCell colSpan={2}>
+                        <strong>TOTAL</strong>
+                      </TableCell>
+                      <TableCell align="right">
+                        <Chip 
+                          label={resetPreview.total_records_to_delete.toLocaleString()} 
+                          color="error"
+                          size="small"
+                        />
+                      </TableCell>
+                    </TableRow>
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </Box>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={handleCancelReset} variant="outlined">
+            Cancel
+          </Button>
+          <Button 
+            onClick={handleConfirmedReset} 
+            variant="contained" 
+            color="error"
+            disabled={isResetting}
+            startIcon={isResetting ? <CircularProgress size={20} /> : <WarningIcon />}
+          >
+            {isResetting ? 'Resetting...' : 'Confirm Reset'}
+          </Button>
+        </DialogActions>
+      </Dialog>
 
       {/* Total Sync Confirmation Modal */}
       <Dialog 

@@ -787,3 +787,448 @@ def get_available_states():
             'message': f'Error retrieving states: {str(e)}',
             'errors': {'states': [str(e)]}
         }), 500
+
+@sync_bp.route('/total-sync/preview-reset', methods=['POST'])
+@jwt_required()
+def preview_reset_by_date():
+    """Preview what would be deleted in date-based reset"""
+    try:
+        data = request.get_json()
+        reset_date = data.get('reset_date')
+        
+        if not reset_date:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Reset date is required',
+                'errors': {'validation': ['reset_date parameter is required']}
+            }), 400
+        
+        try:
+            parsed_date = datetime.strptime(reset_date, '%Y-%m-%d').date()
+        except ValueError:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Invalid date format. Use YYYY-MM-DD',
+                'errors': {'date': ['Invalid date format']}
+            }), 400
+        
+        print(f"🔍 Previewing date-based reset for date: {reset_date}")
+        
+        preview_data = {
+            'reset_date': reset_date,
+            'tables_affected': [],
+            'warnings': [
+                'This will DELETE all transactional data >= selected date',
+                'Master data (stores, products, brands) will be preserved',
+                'Operation is IRREVERSIBLE - make sure you have a backup!'
+            ]
+        }
+        
+        with db.engine.connect() as conn:
+            # Preview warehouseorders
+            result = conn.execute(text("""
+                SELECT COUNT(*) as count FROM inventory.warehouseorders
+                WHERE wh_current_date >= :reset_date
+            """), {'reset_date': parsed_date}).fetchone()
+            wh_orders = result.count if result else 0
+            
+            result = conn.execute(text("""
+                SELECT COUNT(*) as count FROM inventory.warehouseorderdetails
+                WHERE wh_order_id IN (
+                    SELECT wh_order_id FROM inventory.warehouseorders
+                    WHERE wh_current_date >= :reset_date
+                )
+            """), {'reset_date': parsed_date}).fetchone()
+            wh_details = result.count if result else 0
+            
+            preview_data['tables_affected'].append({
+                'table': 'warehouseorders',
+                'records_to_delete': wh_orders,
+                'date_field': 'wh_current_date'
+            })
+            preview_data['tables_affected'].append({
+                'table': 'warehouseorderdetails',
+                'records_to_delete': wh_details,
+                'date_field': 'parent: warehouseorders.wh_current_date'
+            })
+            
+            # Preview secondaryorders
+            result = conn.execute(text("""
+                SELECT COUNT(*) as count FROM inventory.secondaryorders
+                WHERE booking_date >= :reset_date
+            """), {'reset_date': parsed_date}).fetchone()
+            so_orders = result.count if result else 0
+            
+            result = conn.execute(text("""
+                SELECT COUNT(*) as count FROM inventory.secondaryorderdetails
+                WHERE order_no IN (
+                    SELECT order_no FROM inventory.secondaryorders
+                    WHERE booking_date >= :reset_date
+                )
+            """), {'reset_date': parsed_date}).fetchone()
+            so_details = result.count if result else 0
+            
+            preview_data['tables_affected'].append({
+                'table': 'secondaryorders',
+                'records_to_delete': so_orders,
+                'date_field': 'booking_date'
+            })
+            preview_data['tables_affected'].append({
+                'table': 'secondaryorderdetails',
+                'records_to_delete': so_details,
+                'date_field': 'parent: secondaryorders.booking_date'
+            })
+            
+            # Preview secondaryattachmentmaps
+            result = conn.execute(text("""
+                SELECT COUNT(*) as count FROM inventory.secondaryattachmentmaps
+                WHERE secondary_order_no IN (
+                    SELECT order_no FROM inventory.secondaryorders
+                    WHERE booking_date >= :reset_date
+                )
+            """), {'reset_date': parsed_date}).fetchone()
+            so_attachments = result.count if result else 0
+            
+            preview_data['tables_affected'].append({
+                'table': 'secondaryattachmentmaps',
+                'records_to_delete': so_attachments,
+                'date_field': 'parent: secondaryorders.booking_date'
+            })
+            
+            # Preview primaryorders
+            result = conn.execute(text("""
+                SELECT COUNT(*) as count FROM inventory.primaryorders
+                WHERE primary_order_booking_date >= :reset_date
+            """), {'reset_date': parsed_date}).fetchone()
+            po_orders = result.count if result else 0
+            
+            result = conn.execute(text("""
+                SELECT COUNT(*) as count FROM inventory.primaryorderdetails
+                WHERE primary_order_id IN (
+                    SELECT primary_order_id FROM inventory.primaryorders
+                    WHERE primary_order_booking_date >= :reset_date
+                )
+            """), {'reset_date': parsed_date}).fetchone()
+            po_details = result.count if result else 0
+            
+            preview_data['tables_affected'].append({
+                'table': 'primaryorders',
+                'records_to_delete': po_orders,
+                'date_field': 'primary_order_booking_date'
+            })
+            preview_data['tables_affected'].append({
+                'table': 'primaryorderdetails',
+                'records_to_delete': po_details,
+                'date_field': 'parent: primaryorders.primary_order_booking_date'
+            })
+            
+            # Preview primaryattachmentmaps
+            result = conn.execute(text("""
+                SELECT COUNT(*) as count FROM inventory.primaryattachmentmaps
+                WHERE primary_order_id IN (
+                    SELECT primary_order_id FROM inventory.primaryorders
+                    WHERE primary_order_booking_date >= :reset_date
+                )
+            """), {'reset_date': parsed_date}).fetchone()
+            po_attachments = result.count if result else 0
+            
+            preview_data['tables_affected'].append({
+                'table': 'primaryattachmentmaps',
+                'records_to_delete': po_attachments,
+                'date_field': 'parent: primaryorders.primary_order_booking_date'
+            })
+            
+            # Preview warehouseattachmentmaps
+            result = conn.execute(text("""
+                SELECT COUNT(*) as count FROM inventory.warehouseattachmentmaps
+                WHERE wh_order_id NOT IN (SELECT wh_order_id FROM inventory.warehouseorders)
+                   OR wh_order_id IN (
+                       SELECT wh_order_id FROM inventory.warehouseorders
+                       WHERE wh_current_date >= :reset_date
+                          OR linked_secondary_order_id IN (
+                              SELECT order_no FROM inventory.secondaryorders
+                              WHERE booking_date >= :reset_date
+                          )
+                   )
+            """), {'reset_date': parsed_date}).fetchone()
+            wh_attachments = result.count if result else 0
+            
+            preview_data['tables_affected'].append({
+                'table': 'warehouseattachmentmaps',
+                'records_to_delete': wh_attachments,
+                'date_field': 'parent: warehouseorders'
+            })
+            
+            # Preview trip_assignments
+            result = conn.execute(text("""
+                SELECT COUNT(*) as count FROM inventory.trip_assignments
+                WHERE assigned_date >= :reset_date
+            """), {'reset_date': parsed_date}).fetchone()
+            ta_count = result.count if result else 0
+            
+            preview_data['tables_affected'].append({
+                'table': 'trip_assignments',
+                'records_to_delete': ta_count,
+                'date_field': 'assigned_date'
+            })
+            
+            # Preview trips
+            result = conn.execute(text("""
+                SELECT COUNT(*) as count FROM inventory.trips
+                WHERE trip_date >= :reset_date
+            """), {'reset_date': parsed_date}).fetchone()
+            trips_count = result.count if result else 0
+            
+            preview_data['tables_affected'].append({
+                'table': 'trips',
+                'records_to_delete': trips_count,
+                'date_field': 'trip_date'
+            })
+        
+        total_to_delete = sum(t['records_to_delete'] for t in preview_data['tables_affected'])
+        preview_data['total_records_to_delete'] = total_to_delete
+        
+        print(f"📊 Preview: {total_to_delete} total records would be deleted")
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': f'Preview completed: {total_to_delete} total records would be deleted',
+            'data': preview_data
+        }), 200
+        
+    except Exception as e:
+        print(f"❌ Preview failed: {str(e)}")
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Preview failed: {str(e)}',
+            'errors': {'preview': [str(e)]}
+        }), 500
+
+@sync_bp.route('/total-sync/reset-by-date', methods=['POST'])
+@jwt_required()
+def reset_by_date():
+    """Reset transactional data from a specific date onwards before total sync"""
+    try:
+        current_user_email = get_jwt_identity()
+        data = request.get_json()
+        reset_date = data.get('reset_date')
+        auto_sync = data.get('auto_sync', False)  # Optional: auto-trigger total sync after reset
+        
+        if not reset_date:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Reset date is required',
+                'errors': {'validation': ['reset_date parameter is required (format: YYYY-MM-DD)']}
+            }), 400
+        
+        # Parse and validate date
+        try:
+            parsed_date = datetime.strptime(reset_date, '%Y-%m-%d').date()
+        except ValueError:
+            return jsonify({
+                'isSuccess': False,
+                'message': 'Invalid date format. Use YYYY-MM-DD',
+                'errors': {'date': ['Invalid date format']}
+            }), 400
+        
+        print(f"🗑️ Starting date-based reset for user: {current_user_email}")
+        print(f"📅 Reset date: {reset_date} (all data >= this date will be deleted)")
+        
+        deletion_summary = {}
+        
+        with db.engine.connect() as conn:
+            with conn.begin():  # Single transaction for all deletions
+                
+                # CORRECT DELETION ORDER: Delete children before parents, and tables with FKs before referenced tables
+                
+                # 1. Delete warehouseorderdetails (child of warehouseorders)
+                # Must delete for ALL warehouseorders that link to secondaryorders >= reset_date
+                print("  🗑️ Deleting warehouseorderdetails...")
+                delete_whod = text("""
+                    WITH orders_to_delete AS (
+                        SELECT wh_order_id
+                        FROM inventory.warehouseorders
+                        WHERE wh_current_date >= :reset_date
+                           OR linked_secondary_order_id IN (
+                               SELECT order_no 
+                               FROM inventory.secondaryorders 
+                               WHERE booking_date >= :reset_date
+                           )
+                    )
+                    DELETE FROM inventory.warehouseorderdetails
+                    WHERE wh_order_id IN (SELECT wh_order_id FROM orders_to_delete)
+                """)
+                result = conn.execute(delete_whod, {'reset_date': parsed_date})
+                deletion_summary['warehouseorderdetails'] = result.rowcount
+                print(f"    ✅ Deleted {result.rowcount} warehouseorderdetails")
+                
+                # 2. Delete warehouseorders (references secondaryorders via FK)
+                # Delete by date OR if they reference any secondaryorder being deleted
+                print("  🗑️ Deleting warehouseorders...")
+                delete_who = text("""
+                    DELETE FROM inventory.warehouseorders
+                    WHERE wh_current_date >= :reset_date
+                       OR linked_secondary_order_id IN (
+                           SELECT order_no 
+                           FROM inventory.secondaryorders 
+                           WHERE booking_date >= :reset_date
+                       )
+                """)
+                result = conn.execute(delete_who, {'reset_date': parsed_date})
+                deletion_summary['warehouseorders'] = result.rowcount
+                print(f"    ✅ Deleted {result.rowcount} warehouseorders")
+                
+                # 3. Delete secondaryattachmentmaps (references secondaryorders)
+                print("  🗑️ Deleting secondaryattachmentmaps...")
+                delete_sam = text("""
+                    WITH orders_to_delete AS (
+                        SELECT order_no
+                        FROM inventory.secondaryorders
+                        WHERE booking_date >= :reset_date
+                    )
+                    DELETE FROM inventory.secondaryattachmentmaps
+                    WHERE secondary_order_no IN (SELECT order_no FROM orders_to_delete)
+                """)
+                result = conn.execute(delete_sam, {'reset_date': parsed_date})
+                deletion_summary['secondaryattachmentmaps'] = result.rowcount
+                print(f"    ✅ Deleted {result.rowcount} secondaryattachmentmaps")
+                
+                # 4. Delete secondaryorderdetails (child of secondaryorders)
+                print("  🗑️ Deleting secondaryorderdetails...")
+                delete_sod = text("""
+                    WITH orders_to_delete AS (
+                        SELECT order_no
+                        FROM inventory.secondaryorders
+                        WHERE booking_date >= :reset_date
+                    )
+                    DELETE FROM inventory.secondaryorderdetails
+                    WHERE order_no IN (SELECT order_no FROM orders_to_delete)
+                """)
+                result = conn.execute(delete_sod, {'reset_date': parsed_date})
+                deletion_summary['secondaryorderdetails'] = result.rowcount
+                print(f"    ✅ Deleted {result.rowcount} secondaryorderdetails")
+                
+                # 5. Delete secondaryorders (now safe after all FKs deleted)
+                print("  🗑️ Deleting secondaryorders...")
+                delete_so = text("""
+                    DELETE FROM inventory.secondaryorders
+                    WHERE booking_date >= :reset_date
+                """)
+                result = conn.execute(delete_so, {'reset_date': parsed_date})
+                deletion_summary['secondaryorders'] = result.rowcount
+                print(f"    ✅ Deleted {result.rowcount} secondaryorders")
+                
+                # 6. Delete primaryattachmentmaps (references primaryorders)
+                print("  🗑️ Deleting primaryattachmentmaps...")
+                delete_pam = text("""
+                    WITH orders_to_delete AS (
+                        SELECT primary_order_id
+                        FROM inventory.primaryorders
+                        WHERE primary_order_booking_date >= :reset_date
+                    )
+                    DELETE FROM inventory.primaryattachmentmaps
+                    WHERE primary_order_id IN (SELECT primary_order_id FROM orders_to_delete)
+                """)
+                result = conn.execute(delete_pam, {'reset_date': parsed_date})
+                deletion_summary['primaryattachmentmaps'] = result.rowcount
+                print(f"    ✅ Deleted {result.rowcount} primaryattachmentmaps")
+                
+                # 7. Delete primaryorderdetails (child of primaryorders)
+                print("  🗑️ Deleting primaryorderdetails...")
+                delete_pod = text("""
+                    WITH orders_to_delete AS (
+                        SELECT primary_order_id
+                        FROM inventory.primaryorders
+                        WHERE primary_order_booking_date >= :reset_date
+                    )
+                    DELETE FROM inventory.primaryorderdetails
+                    WHERE primary_order_id IN (SELECT primary_order_id FROM orders_to_delete)
+                """)
+                result = conn.execute(delete_pod, {'reset_date': parsed_date})
+                deletion_summary['primaryorderdetails'] = result.rowcount
+                print(f"    ✅ Deleted {result.rowcount} primaryorderdetails")
+                
+                # 8. Delete primaryorders (parent)
+                print("  🗑️ Deleting primaryorders...")
+                delete_po = text("""
+                    DELETE FROM inventory.primaryorders
+                    WHERE primary_order_booking_date >= :reset_date
+                """)
+                result = conn.execute(delete_po, {'reset_date': parsed_date})
+                deletion_summary['primaryorders'] = result.rowcount
+                print(f"    ✅ Deleted {result.rowcount} primaryorders")
+                
+                # 9. Delete warehouseattachmentmaps (references warehouseorders - already deleted above)
+                print("  🗑️ Deleting warehouseattachmentmaps...")
+                delete_wam = text("""
+                    DELETE FROM inventory.warehouseattachmentmaps
+                    WHERE wh_order_id NOT IN (SELECT wh_order_id FROM inventory.warehouseorders)
+                """)
+                result = conn.execute(delete_wam, {'reset_date': parsed_date})
+                deletion_summary['warehouseattachmentmaps'] = result.rowcount
+                print(f"    ✅ Deleted {result.rowcount} warehouseattachmentmaps")
+                
+                # 10. Delete trip_assignments first (before trips)
+                print("  🗑️ Deleting trip_assignments...")
+                delete_ta = text("""
+                    DELETE FROM inventory.trip_assignments
+                    WHERE assigned_date >= :reset_date
+                       OR trip_id IN (
+                           SELECT trip_id FROM inventory.trips
+                           WHERE trip_date >= :reset_date
+                       )
+                """)
+                result = conn.execute(delete_ta, {'reset_date': parsed_date})
+                deletion_summary['trip_assignments'] = result.rowcount
+                print(f"    ✅ Deleted {result.rowcount} trip_assignments")
+                
+                # 11. Update secondaryorders to remove trip references before deleting trips
+                print("  🗑️ Nullifying trip references in remaining secondaryorders...")
+                nullify_trips = text("""
+                    UPDATE inventory.secondaryorders
+                    SET trip_assigned = NULL
+                    WHERE trip_assigned IN (
+                        SELECT trip_id FROM inventory.trips
+                        WHERE trip_date >= :reset_date
+                    )
+                """)
+                result = conn.execute(nullify_trips, {'reset_date': parsed_date})
+                print(f"    ✅ Nullified {result.rowcount} trip references")
+                
+                # 12. Delete trips (now safe after references removed)
+                print("  🗑️ Deleting trips...")
+                delete_trips = text("""
+                    DELETE FROM inventory.trips
+                    WHERE trip_date >= :reset_date
+                """)
+                result = conn.execute(delete_trips, {'reset_date': parsed_date})
+                deletion_summary['trips'] = result.rowcount
+                print(f"    ✅ Deleted {result.rowcount} trips")
+        
+        total_deleted = sum(deletion_summary.values())
+        print(f"✅ Date-based reset completed: {total_deleted} total records deleted")
+        
+        message = f'Successfully reset data from {reset_date} onwards. {total_deleted} total records deleted.'
+        if auto_sync:
+            message += ' Auto-sync will be triggered next.'
+        
+        return jsonify({
+            'isSuccess': True,
+            'message': message,
+            'data': {
+                'reset_date': reset_date,
+                'deletion_summary': deletion_summary,
+                'total_records_deleted': total_deleted,
+                'auto_sync': auto_sync  # Flag for frontend to trigger sync
+            }
+        }), 200
+        
+    except Exception as e:
+        print(f"❌ Date-based reset failed: {str(e)}")
+        import traceback
+        traceback.print_exc()
+        return jsonify({
+            'isSuccess': False,
+            'message': f'Date-based reset failed: {str(e)}',
+            'errors': {'reset': [str(e)]}
+        }), 500
