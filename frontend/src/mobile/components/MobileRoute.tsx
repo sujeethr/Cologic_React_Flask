@@ -98,6 +98,65 @@ const MobileRoute: React.FC = () => {
         <Container sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <CircularProgress />
         </Container>
+
+        {/* Bottom Navigation */}
+        <Paper 
+          sx={{ 
+            position: 'fixed', 
+            bottom: 0, 
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: '100%',
+            maxWidth: '480px',
+            zIndex: 1000,
+            borderTop: '1px solid #e5e7eb'
+          }} 
+          elevation={8}
+        >
+          <BottomNavigation
+            value={bottomNavValue}
+            onChange={(event, newValue) => {
+              setBottomNavValue(newValue);
+              const paths = ['dashboard', 'inventory', 'route', 'orders'];
+              navigate(`/mobile/${paths[newValue]}`);
+            }}
+            showLabels
+            sx={{
+              height: 70,
+              '& .MuiBottomNavigationAction-root': {
+                minWidth: 'auto',
+                px: 1,
+                '&.Mui-selected': {
+                  color: '#1976d2'
+                }
+              },
+              '& .MuiBottomNavigationAction-label': {
+                fontSize: '0.7rem',
+                '&.Mui-selected': {
+                  fontSize: '0.75rem',
+                  fontWeight: 600
+                }
+              }
+            }}
+          >
+            <BottomNavigationAction
+              label="Home"
+              icon={<HomeIcon />}
+            />
+            <BottomNavigationAction
+              label="Inventory"
+              icon={<InventoryIcon />}
+            />
+            <BottomNavigationAction
+              label="Route"
+              icon={<RouteIconMUI />}
+            />
+            <BottomNavigationAction
+              label="Orders"
+              icon={<OrdersIcon />}
+            />
+          </BottomNavigation>
+        </Paper>
       </Box>
     );
   }
@@ -128,6 +187,65 @@ const MobileRoute: React.FC = () => {
             </Typography>
           </Alert>
         </Container>
+
+        {/* Bottom Navigation */}
+        <Paper 
+          sx={{ 
+            position: 'fixed', 
+            bottom: 0, 
+            left: '50%',
+            transform: 'translateX(-50%)',
+            width: '100%',
+            maxWidth: '480px',
+            zIndex: 1000,
+            borderTop: '1px solid #e5e7eb'
+          }} 
+          elevation={8}
+        >
+          <BottomNavigation
+            value={bottomNavValue}
+            onChange={(event, newValue) => {
+              setBottomNavValue(newValue);
+              const paths = ['dashboard', 'inventory', 'route', 'orders'];
+              navigate(`/mobile/${paths[newValue]}`);
+            }}
+            showLabels
+            sx={{
+              height: 70,
+              '& .MuiBottomNavigationAction-root': {
+                minWidth: 'auto',
+                px: 1,
+                '&.Mui-selected': {
+                  color: '#1976d2'
+                }
+              },
+              '& .MuiBottomNavigationAction-label': {
+                fontSize: '0.7rem',
+                '&.Mui-selected': {
+                  fontSize: '0.75rem',
+                  fontWeight: 600
+                }
+              }
+            }}
+          >
+            <BottomNavigationAction
+              label="Home"
+              icon={<HomeIcon />}
+            />
+            <BottomNavigationAction
+              label="Inventory"
+              icon={<InventoryIcon />}
+            />
+            <BottomNavigationAction
+              label="Route"
+              icon={<RouteIconMUI />}
+            />
+            <BottomNavigationAction
+              label="Orders"
+              icon={<OrdersIcon />}
+            />
+          </BottomNavigation>
+        </Paper>
       </Box>
     );
   }
