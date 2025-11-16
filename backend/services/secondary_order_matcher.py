@@ -1,0 +1,312 @@
+"""
+Secondary Order Matcher
+Fuzzy matching service for invoice data against master data
+"""
+from typing import Dict, List, Any, Optional, Tuple
+from fuzzywuzzy import fuzz
+import logging
+
+from models import db, Brand, Store, Product
+
+logger = logging.getLogger(__name__)
+
+# Matching threshold (70% from C# implementation)
+MATCH_THRESHOLD = 70
+
+
+class MatchResult:
+    """Represents a matching result with confidence"""
+    
+    def __init__(
+        self,
+        matched_id: Optional[int],
+        matched_name: str,
+        confidence: int,
+        is_exact: bool = False
+    ):
+        self.matched_id = matched_id
+        self.matched_name = matched_name
+        self.confidence = confidence
+        self.is_exact = is_exact
+    
+    def to_dict(self) -> Dict[str, Any]:
+        """Convert to dictionary"""
+        return {
+            'matched_id': self.matched_id,
+            'matched_name': self.matched_name,
+            'confidence': self.confidence,
+            'is_exact': self.is_exact,
+            'match_type': 'exact' if self.is_exact else (
+                'high' if self.confidence >= 90 else
+                'medium' if self.confidence >= MATCH_THRESHOLD else
+                'low'
+            )
+        }
+
+
+class SecondaryOrderMatcher:
+    """Matches invoice data with master data using fuzzy matching"""
+    
+    @staticmethod
+    def match_brand(brand_name: str) -> Optional[MatchResult]:
+        """
+        Match brand name with Brand master
+        
+        Args:
+            brand_name: Brand name from invoice
+        
+        Returns:
+            MatchResult or None
+        """
+        if not brand_name or not brand_name.strip():
+            return None
+        
+        try:
+            brands = Brand.query.all()
+            
+            best_match = None
+            best_score = 0
+            
+            for brand in brands:
+                if not brand.brand_name:
+                    continue
+                
+                # Exact match (case-insensitive)
+                if brand.brand_name.strip().lower() == brand_name.strip().lower():
+                    return MatchResult(
+                        matched_id=brand.brand_id,
+                        matched_name=brand.brand_name,
+                        confidence=100,
+                        is_exact=True
+                    )
+                
+                # Fuzzy match
+                score = fuzz.ratio(brand_name.lower(), brand.brand_name.lower())
+                
+                if score > best_score:
+                    best_score = score
+                    best_match = brand
+            
+            if best_match and best_score >= MATCH_THRESHOLD:
+                return MatchResult(
+                    matched_id=best_match.brand_id,
+                    matched_name=best_match.brand_name,
+                    confidence=best_score,
+                    is_exact=False
+                )
+            
+            logger.warning(f"No brand match found for '{brand_name}' (best: {best_score}%)")
+            return None
+            
+        except Exception as e:
+            logger.error(f"Brand matching error: {str(e)}")
+            return None
+    
+    @staticmethod
+    def match_store(
+        store_name: str,
+        brand_id: Optional[int] = None,
+        city_name: Optional[str] = None
+    ) -> Optional[MatchResult]:
+        """
+        Match store name with Store master
+        
+        Args:
+            store_name: Store name from invoice
+            brand_id: Optional brand filter
+            city_name: Optional city filter
+        
+        Returns:
+            MatchResult or None
+        """
+        if not store_name or not store_name.strip():
+            return None
+        
+        try:
+            # Build query with filters
+            query = Store.query
+            
+            # Filter by brand if provided
+            if brand_id:
+                query = query.filter(Store.brand_master.ilike(f'%{brand_id}%'))
+            
+            # Filter by city if provided (note: city_id is int, we'd need city mapping)
+            # For now, skip city filtering unless we have city_id
+            
+            stores = query.all()
+            
+            best_match = None
+            best_score = 0
+            
+            for store in stores:
+                if not store.store_name:
+                    continue
+                
+                # Exact match (case-insensitive)
+                if store.store_name.strip().lower() == store_name.strip().lower():
+                    return MatchResult(
+                        matched_id=store.store_id,
+                        matched_name=store.store_name,
+                        confidence=100,
+                        is_exact=True
+                    )
+                
+                # Fuzzy match
+                score = fuzz.ratio(store_name.lower(), store.store_name.lower())
+                
+                if score > best_score:
+                    best_score = score
+                    best_match = store
+            
+            if best_match and best_score >= MATCH_THRESHOLD:
+                return MatchResult(
+                    matched_id=best_match.store_id,
+                    matched_name=best_match.store_name,
+                    confidence=best_score,
+                    is_exact=False
+                )
+            
+            logger.warning(f"No store match found for '{store_name}' (best: {best_score}%)")
+            return None
+            
+        except Exception as e:
+            logger.error(f"Store matching error: {str(e)}")
+            return None
+    
+    @staticmethod
+    def match_product(
+        product_name: str,
+        brand_id: Optional[int] = None
+    ) -> Optional[MatchResult]:
+        """
+        Match product name with Product master
+        
+        Args:
+            product_name: Product name from invoice
+            brand_id: Optional brand filter
+        
+        Returns:
+            MatchResult or None
+        """
+        if not product_name or not product_name.strip():
+            return None
+        
+        try:
+            # Build query with filters
+            query = Product.query
+            
+            # Filter by brand if provided
+            if brand_id:
+                query = query.filter(Product.brand_id == brand_id)
+            
+            products = query.all()
+            
+            best_match = None
+            best_score = 0
+            
+            for product in products:
+                if not product.product_name:
+                    continue
+                
+                # Exact match (case-insensitive)
+                if product.product_name.strip().lower() == product_name.strip().lower():
+                    return MatchResult(
+                        matched_id=product.product_id,
+                        matched_name=product.product_name,
+                        confidence=100,
+                        is_exact=True
+                    )
+                
+                # Fuzzy match using token_sort_ratio (better for products with varying word order)
+                score = fuzz.token_sort_ratio(product_name.lower(), product.product_name.lower())
+                
+                if score > best_score:
+                    best_score = score
+                    best_match = product
+            
+            if best_match and best_score >= MATCH_THRESHOLD:
+                return MatchResult(
+                    matched_id=best_match.product_id,
+                    matched_name=best_match.product_name,
+                    confidence=best_score,
+                    is_exact=False
+                )
+            
+            logger.warning(f"No product match found for '{product_name}' (best: {best_score}%)")
+            return None
+            
+        except Exception as e:
+            logger.error(f"Product matching error: {str(e)}")
+            return None
+    
+    @staticmethod
+    def match_invoice_data(invoice_data: Dict[str, Any]) -> Dict[str, Any]:
+        """
+        Match all invoice data with master data
+        
+        Args:
+            invoice_data: Parsed invoice data from InvoiceDataModel
+        
+        Returns:
+            Dict with matched data and confidence scores
+        """
+        result = {
+            'header': {
+                'original': invoice_data.get('header', {}),
+                'matched': {}
+            },
+            'line_items': []
+        }
+        
+        # Match brand (Biller)
+        biller = invoice_data.get('header', {}).get('biller')
+        brand_match = SecondaryOrderMatcher.match_brand(biller) if biller else None
+        
+        if brand_match:
+            result['header']['matched']['brand'] = brand_match.to_dict()
+            brand_id = brand_match.matched_id
+        else:
+            result['header']['matched']['brand'] = None
+            brand_id = None
+        
+        # Match store (Billed to)
+        billed_to = invoice_data.get('header', {}).get('billed_to')
+        city = invoice_data.get('header', {}).get('city')
+        store_match = SecondaryOrderMatcher.match_store(
+            billed_to, brand_id=brand_id, city_name=city
+        ) if billed_to else None
+        
+        if store_match:
+            result['header']['matched']['store'] = store_match.to_dict()
+        else:
+            result['header']['matched']['store'] = None
+        
+        # Match products in line items
+        for item in invoice_data.get('line_items', []):
+            product_name = item.get('product_name')
+            product_match = SecondaryOrderMatcher.match_product(
+                product_name, brand_id=brand_id
+            ) if product_name else None
+            
+            matched_item = {
+                'original': item,
+                'matched_product': product_match.to_dict() if product_match else None
+            }
+            
+            result['line_items'].append(matched_item)
+        
+        # Calculate overall match quality
+        total_fields = 2 + len(invoice_data.get('line_items', []))  # brand + store + products
+        matched_fields = (
+            (1 if brand_match else 0) +
+            (1 if store_match else 0) +
+            sum(1 for item in result['line_items'] if item['matched_product'])
+        )
+        
+        result['match_quality'] = {
+            'total_fields': total_fields,
+            'matched_fields': matched_fields,
+            'match_percentage': int((matched_fields / total_fields) * 100) if total_fields > 0 else 0
+        }
+        
+        return result

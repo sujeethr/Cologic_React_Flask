@@ -26,6 +26,7 @@ import {
 } from '@mui/icons-material';
 import { ordersApiService } from '../../services/ordersApi';
 import { SecondaryOrderDetail } from '../../types/orders';
+import MatchBadge from '../MatchBadge';
 
 // Interface definitions for dropdown data
 interface DropdownOption {
@@ -70,13 +71,46 @@ interface SecondaryOrderFormData {
   priority: string;
 }
 
+interface PrefillLineItem {
+  product: { Key: string; Value: string } | null;
+  quantity: number;
+  rate: number;
+  mfgDate?: string;
+  expDate?: string;
+  matchConfidence?: number;
+  matchType?: 'exact' | 'high' | 'medium' | 'low';
+}
+
+interface PrefillData {
+  brand: { Key: string; Value: string } | null;
+  store: { Key: string; Value: string } | null;
+  invoiceNumber?: string;
+  invoiceDate?: string;
+  totalAmount?: number;
+  remarks?: string;
+  lineItems?: PrefillLineItem[];
+  matchQuality?: {
+    total_fields: number;
+    matched_fields: number;
+    match_percentage: number;
+  };
+}
+
 interface SecondaryOrderFormProps {
   onClose?: () => void;
   editMode?: boolean;
   existingOrder?: any; // Using any for now since SecondaryOrder interface needs to match backend structure
+  prefillData?: PrefillData | null; // AI-extracted invoice data
+  showMatchBadges?: boolean; // Show confidence indicators
 }
 
-const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose, editMode = false, existingOrder }) => {
+const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ 
+  onClose, 
+  editMode = false, 
+  existingOrder,
+  prefillData = null,
+  showMatchBadges = false
+}) => {
   // Form state
   const [formData, setFormData] = useState<SecondaryOrderFormData>({
     brand: null,
@@ -145,10 +179,60 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose, editMo
   useEffect(() => {
     loadBrands();
     // Generate initial order number for new orders
-    if (!editMode) {
+    if (!editMode && !prefillData) {
       setFormData(prev => ({ ...prev, orderNumber: generateOrderNumber() }));
     }
-  }, [editMode]);
+  }, [editMode, prefillData]);
+
+  // Handle AI-extracted invoice prefill data
+  useEffect(() => {
+    if (prefillData) {
+      console.log('Prefilling form with AI-extracted data:', prefillData);
+      
+      // Pre-populate form fields
+      setFormData(prev => ({
+        ...prev,
+        brand: prefillData.brand || null,
+        store: prefillData.store || null,
+        orderNumber: prefillData.invoiceNumber || generateOrderNumber(),
+        remarks: prefillData.remarks || '',
+        totalAmount: prefillData.totalAmount || 0,
+      }));
+
+      // Pre-populate dropdown options to ensure they appear
+      if (prefillData.brand) {
+        setDropdownData(prev => ({
+          ...prev,
+          brands: [prefillData.brand!]
+        }));
+      }
+      if (prefillData.store) {
+        setDropdownData(prev => ({
+          ...prev,
+          stores: [prefillData.store!]
+        }));
+      }
+
+      // Pre-populate line items from invoice
+      if (prefillData.lineItems && prefillData.lineItems.length > 0) {
+        const mappedLineItems: SecondaryOrderDetail[] = prefillData.lineItems.map((item, index) => ({
+          line_number: index + 1,
+          product_name: item.product?.Value || '',
+          product_id: item.product ? parseInt(item.product.Key) : 0,
+          batch_code: '',
+          quantity: item.quantity || 0,
+          unit_price: item.rate || 0,
+          total_amount: (item.quantity || 0) * (item.rate || 0),
+          manufacturing_date: item.mfgDate || '',
+          expiry_date: item.expDate || '',
+          // Store match metadata for badge display
+          match_confidence: item.matchConfidence,
+          match_type: item.matchType,
+        }));
+        setLineItems(mappedLineItems);
+      }
+    }
+  }, [prefillData]);
 
   // Populate form data when editing existing order
   useEffect(() => {
@@ -828,7 +912,22 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose, editMo
                   renderInput={(params) => (
                     <TextField
                       {...params}
-                      label="Brand *"
+                      label={
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                          Brand *
+                          {showMatchBadges && prefillData?.matchQuality && (
+                            <MatchBadge
+                              confidence={prefillData.matchQuality.match_percentage}
+                              matchType={
+                                prefillData.brand ? (
+                                  prefillData.matchQuality.match_percentage >= 90 ? 'high' :
+                                  prefillData.matchQuality.match_percentage >= 70 ? 'medium' : 'low'
+                                ) : undefined
+                              }
+                            />
+                          )}
+                        </Box>
+                      }
                       InputProps={{
                         ...params.InputProps,
                         endAdornment: (
@@ -924,7 +1023,14 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ onClose, editMo
                   renderInput={(params) => (
                     <TextField
                       {...params}
-                      label="Store Name *"
+                      label={
+                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                          Store Name *
+                          {showMatchBadges && prefillData?.store && (
+                            <MatchBadge confidence={100} matchType="exact" />
+                          )}
+                        </Box>
+                      }
                       InputProps={{
                         ...params.InputProps,
                         endAdornment: (

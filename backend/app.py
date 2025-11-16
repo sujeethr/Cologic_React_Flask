@@ -74,6 +74,7 @@ from sync_api import sync_bp
 from primary_orders import primary_orders_bp
 from inventory_movement import inventory_bp
 from beat_management import beat_management_bp
+from routes.invoice_upload import invoice_upload_bp
 app.register_blueprint(auth_bp, url_prefix='/api/v1/auth')
 app.register_blueprint(orders_bp, url_prefix='/api/v1/orders')
 app.register_blueprint(primary_orders_bp, url_prefix='/api/v1/primary-orders')
@@ -83,15 +84,16 @@ app.register_blueprint(loadout_bp, url_prefix='/api/v1/loadout')
 app.register_blueprint(sync_bp, url_prefix='/api/v1/sync')
 app.register_blueprint(inventory_bp, url_prefix='/api/v1/inventory')
 app.register_blueprint(beat_management_bp, url_prefix='/api/v1/beat-management')
+app.register_blueprint(invoice_upload_bp, url_prefix='/api/v1/invoice')
 
 # Swagger documentation setup
 swagger_enabled = False
 try:
     from flask_restx import Api, Resource
     swagger_enabled = True
-    print("✅ Flask-RESTX available - Swagger will be initialized after routes")
+    print("[OK] Flask-RESTX available - Swagger will be initialized after routes")
 except ImportError:
-    print("ℹ️  Swagger not available - install flask-restx for API docs")
+    print("[INFO] Swagger not available - install flask-restx for API docs")
 
 # JWT error handlers
 @jwt.expired_token_loader

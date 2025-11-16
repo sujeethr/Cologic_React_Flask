@@ -8,3 +8,7 @@ Flask-SQLAlchemy==3.1.1
 bcrypt==4.1.2
 python-dotenv==1.0.0
 Werkzeug==3.0.1
+google-cloud-aiplatform==1.42.1
+google-cloud-storage==2.14.0
+fuzzywuzzy==0.18.0
+python-Levenshtein==0.21.1

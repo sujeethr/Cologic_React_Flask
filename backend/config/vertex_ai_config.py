@@ -1,0 +1,62 @@
+"""
+Google Vertex AI Configuration
+"""
+import os
+from google.oauth2 import service_account
+
+# Vertex AI Configuration
+VERTEX_AI_CONFIG = {
+    'project_id': 'tactile-vial-431915-k3',
+    'location': 'us-central1',
+    'publisher': 'google',
+    'model': 'gemini-2.0-flash',
+    'credentials_path': os.path.join(
+        os.path.dirname(__file__), 
+        'credentials',
+        'tactile-vial-431915-k3-d44bfe208db7.json'
+    ),
+    # Google Cloud Storage for invoice PDFs (using same bucket as C# app)
+    'gcs_bucket': 'cologic-vendor-invoices-samples',
+    'gcs_folder': 'uploaded-invoices'
+}
+
+def get_credentials():
+    """Get Google Cloud credentials"""
+    return service_account.Credentials.from_service_account_file(
+        VERTEX_AI_CONFIG['credentials_path'],
+        scopes=['https://www.googleapis.com/auth/cloud-platform']
+    )
+
+# Default AI extraction prompt
+DEFAULT_EXTRACTION_PROMPT = """
+Extract the following fields from the uploaded document and tabulate it: 
+header, table and table summary as separate tables. Give me the final response as json.
+
+Header:
+"Biller" field represented variably as Biller / Shipper / Bill From
+"Invoice Number" as an Alpha numeric Value
+"Invoice Date" as a Date Value
+"Billed to" field represented variably as Consignee / Ship To / Bill To
+"City" as the delivery location city name
+
+Table Body:
+"Item" represented as Item / Product / SKU / Description
+"Qty" represented as Qty / Units / Nos as Integers
+"Rate" represented as Rate / Unit Rate / Price as a Rupee Value
+"barcode" as the product barcode if available
+"ManufacturingDate" as a Date Value if available
+"ExpiryDate" as a Date Value if available
+
+Table Summary:
+"Total Amount" represented as Total / Grand Total / Net Amount as a Rupee Value
+"Remarks" any additional notes or comments
+"""
+
+def get_extraction_prompt():
+    """
+    Get AI extraction prompt from database settings or use default.
+    TODO: Implement fetching from inventory.settings table
+    """
+    # For now, return default prompt
+    # Later, fetch from: SELECT setting_value FROM inventory.settings WHERE setting_code = 'VERTEX_SECONDARY_PROMPT'
+    return DEFAULT_EXTRACTION_PROMPT

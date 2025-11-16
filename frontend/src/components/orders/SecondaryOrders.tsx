@@ -50,6 +50,8 @@ import { SecondaryOrder } from '../../types/orders';
 import { ordersApiService } from '../../services/ordersApi';
 import SecondaryOrderForm from './SecondaryOrderForm';
 import RouteOptimizationModal from './RouteOptimizationModal';
+import InvoiceUploader from '../InvoiceUploader';
+import InvoiceProcessor from './InvoiceProcessor';
 
 // Resizable Table Cell Component
 const ResizableTableCell: React.FC<{
@@ -159,6 +161,10 @@ const SecondaryOrders: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<string>('order_date');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
+  
+  // Invoice upload states
+  const [showInvoiceUploader, setShowInvoiceUploader] = useState(false);
+  const [uploadedInvoice, setUploadedInvoice] = useState<{ uploadId: string; filename: string; filePath: string } | null>(null);
   
   // Route optimization modal state
   const [routeModalOpen, setRouteModalOpen] = useState(false);
@@ -420,6 +426,21 @@ const SecondaryOrders: React.FC = () => {
             }}
           >
             Reset
+          </Button>
+          <Button
+            variant="outlined"
+            startIcon={<AttachmentIcon />}
+            onClick={() => setShowInvoiceUploader(true)}
+            sx={{ 
+              borderRadius: 2,
+              px: 3,
+              py: 1.5,
+              textTransform: 'none',
+              fontWeight: 500,
+              mr: 2,
+            }}
+          >
+            Upload Invoice
           </Button>
           <Button
             variant="contained"
@@ -891,6 +912,43 @@ const SecondaryOrders: React.FC = () => {
           setSelectedTripId(null);
         }}
       />
+
+      {/* Invoice Upload Dialog */}
+      {showInvoiceUploader && !uploadedInvoice && (
+        <Dialog 
+          open={showInvoiceUploader} 
+          onClose={() => setShowInvoiceUploader(false)}
+          maxWidth="sm"
+          fullWidth
+        >
+          <DialogTitle>Upload Invoice</DialogTitle>
+          <DialogContent>
+            <InvoiceUploader
+              onUploadComplete={(uploadId, filename, filePath) => {
+                setUploadedInvoice({ uploadId, filename, filePath });
+                setShowInvoiceUploader(false);
+              }}
+              onError={(error) => {
+                setError(error);
+                setShowInvoiceUploader(false);
+              }}
+            />
+          </DialogContent>
+        </Dialog>
+      )}
+
+      {/* Invoice Processor (Split Pane) */}
+      {uploadedInvoice && (
+        <InvoiceProcessor
+          uploadId={uploadedInvoice.uploadId}
+          filename={uploadedInvoice.filename}
+          filePath={uploadedInvoice.filePath}
+          onClose={() => {
+            setUploadedInvoice(null);
+            loadOrders(); // Refresh orders after submission
+          }}
+        />
+      )}
     </Box>
   );
 };
