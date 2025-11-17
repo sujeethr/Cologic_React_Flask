@@ -214,14 +214,17 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
   // Handle AI-extracted invoice prefill data - CLEAN APPROACH
   useEffect(() => {
     if (prefillData && !aiDataProcessed) {
-      console.log('🎯 Received AI-extracted data, processing...');
+      console.log('\n\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('🎯 AI DATA PROCESSING STARTED');
+      console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+      console.log('📋 API Call Sequence:');
+      console.log('  1️⃣  GET /orders/dropdown/brands');
+      console.log('  2️⃣  GET /orders/dropdown/cities?brandId=X');
+      console.log('  3️⃣  GET /orders/dropdown/stores?brandId=X&cityId=Y');
+      console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n');
       setIsProcessingAI(true);
       setAiDataProcessed(true);
       
-      // Step a: Prefetch Brand and City dropdowns immediately
-      loadBrands();
-      
-      // Step b: Wait for Google API data, then process
       const extractedBrandName = prefillData.brand?.Value || prefillData.originalBrandName;
       const extractedCityName = prefillData.city;
       const extractedStoreName = prefillData.originalStoreName;
@@ -232,77 +235,80 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
         store: extractedStoreName 
       });
 
-      // Load all brands first, then match
-      loadBrands().then(() => {
-        // Try to match brand from extracted data
-        ordersApiService.getDropdownBrands().then(brandsResponse => {
-          if (brandsResponse.isSuccess && brandsResponse.data) {
-            let matchedBrand: DropdownOption | null = null;
-            
-            if (prefillData.brand && prefillData.brand.Key !== '0') {
-              // Already matched by backend
-              matchedBrand = prefillData.brand;
-            } else if (extractedBrandName) {
-              // Try to match against dropdown
-              matchedBrand = brandsResponse.data.find(
-                (b: DropdownOption) => b.Value.toLowerCase().includes(extractedBrandName.toLowerCase())
-              ) || null;
-            }
-
-            if (matchedBrand) {
-              console.log('✅ Brand matched:', matchedBrand);
-              setFormData(prev => ({ ...prev, brand: matchedBrand! }));
-              setDropdownData(prev => ({ ...prev, brands: brandsResponse.data }));
-              
-              // Now load cities for this brand
-              ordersApiService.getDropdownCities(matchedBrand.Key).then(citiesResponse => {
-                if (citiesResponse.isSuccess && citiesResponse.data) {
-                  setDropdownData(prev => ({ ...prev, cities: citiesResponse.data }));
-                  
-                  // Try to match city
-                  let matchedCity: DropdownOption | null = null;
-                  if (extractedCityName) {
-                    matchedCity = citiesResponse.data.find(
-                      (c: DropdownOption) => c.Value.toLowerCase() === extractedCityName.toLowerCase()
-                    ) || null;
-                  }
-                  
-                  if (matchedCity && matchedBrand) {
-                    console.log('✅ City matched:', matchedCity);
-                    setFormData(prev => ({ ...prev, city: matchedCity! }));
-                    
-                    // Step c: Now fetch stores with Brand + City combo
-                    ordersApiService.getDropdownStores(matchedBrand.Key, matchedCity.Key).then(storesResponse => {
-                      if (storesResponse.isSuccess && storesResponse.data) {
-                        console.log('📍 Stores loaded:', storesResponse.data.length);
-                        setDropdownData(prev => ({ ...prev, stores: storesResponse.data }));
-                        
-                        // Try to match store
-                        let matchedStore: DropdownOption | null = null;
-                        if (extractedStoreName) {
-                          matchedStore = storesResponse.data.find(
-                            (s: DropdownOption) => s.Value.toLowerCase().includes(extractedStoreName.toLowerCase())
-                          ) || null;
-                        }
-                        
-                        if (matchedStore) {
-                          console.log('✅ Store matched:', matchedStore);
-                          setFormData(prev => ({ ...prev, store: matchedStore! }));
-                          setUnmatchedStoreName('');
-                        } else {
-                          console.log('❌ Store NOT matched, keeping store null');
-                          // Keep store as null so dropdown works, store extracted name separately
-                          setFormData(prev => ({ ...prev, store: null }));
-                          setUnmatchedStoreName(extractedStoreName || '');
-                        }
-                      }
-                    });
-                  }
-                }
-              });
-            }
+      // Load brands once and match
+      ordersApiService.getDropdownBrands().then(brandsResponse => {
+        if (brandsResponse.isSuccess && brandsResponse.data) {
+          setDropdownData(prev => ({ ...prev, brands: brandsResponse.data }));
+          
+          let matchedBrand: DropdownOption | null = null;
+          
+          if (prefillData.brand && prefillData.brand.Key !== '0') {
+            // Already matched by backend
+            matchedBrand = prefillData.brand;
+          } else if (extractedBrandName) {
+            // Try to match against dropdown
+            matchedBrand = brandsResponse.data.find(
+              (b: DropdownOption) => b.Value.toLowerCase().includes(extractedBrandName.toLowerCase())
+            ) || null;
           }
-        });
+
+          if (matchedBrand) {
+            console.log('✅ Brand matched:', matchedBrand);
+            setFormData(prev => ({ ...prev, brand: matchedBrand! }));
+            
+            // Store brand reference for nested closures
+            const brand = matchedBrand;
+            
+            // Now load cities for this brand
+            ordersApiService.getDropdownCities(brand.Key).then(citiesResponse => {
+              if (citiesResponse.isSuccess && citiesResponse.data) {
+                setDropdownData(prev => ({ ...prev, cities: citiesResponse.data }));
+                
+                // Try to match city
+                let matchedCity: DropdownOption | null = null;
+                if (extractedCityName) {
+                  matchedCity = citiesResponse.data.find(
+                    (c: DropdownOption) => c.Value.toLowerCase() === extractedCityName.toLowerCase()
+                  ) || null;
+                }
+                
+                if (matchedCity) {
+                  console.log('✅ City matched:', matchedCity);
+                  setFormData(prev => ({ ...prev, city: matchedCity! }));
+                  
+                  // Store city reference for nested closures
+                  const city = matchedCity;
+                  
+                  // Now fetch stores with Brand + City combo
+                  ordersApiService.getDropdownStores(brand.Key, city.Key).then(storesResponse => {
+                    if (storesResponse.isSuccess && storesResponse.data) {
+                      console.log('📍 Stores loaded:', storesResponse.data.length);
+                      setDropdownData(prev => ({ ...prev, stores: storesResponse.data }));
+                      
+                      // Try to match store
+                      let matchedStore: DropdownOption | null = null;
+                      if (extractedStoreName) {
+                        matchedStore = storesResponse.data.find(
+                          (s: DropdownOption) => s.Value.toLowerCase().includes(extractedStoreName.toLowerCase())
+                        ) || null;
+                      }
+                      
+                      if (matchedStore) {
+                        console.log('✅ Store matched:', matchedStore);
+                        setFormData(prev => ({ ...prev, store: matchedStore! }));
+                        setUnmatchedStoreName('');
+                      } else {
+                        console.log('❌ Store NOT matched, keeping store null');
+                        setFormData(prev => ({ ...prev, store: null }));
+                        setUnmatchedStoreName(extractedStoreName || '');
+                      }
+                    }
+                  });
+                }
+              }
+            });
+          }
+        }
       });
 
       // Set other fields
@@ -316,7 +322,13 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
       // Processing complete - unlock form
       setTimeout(() => {
         setIsProcessingAI(false);
-        console.log('✅ AI processing complete, form unlocked');
+        console.log('\n━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+        console.log('✅ AI DATA PROCESSING COMPLETE');
+        console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+        console.log('📊 Summary:');
+        console.log('  • Total API calls made during AI processing');
+        console.log('  • Form unlocked and ready for user input');
+        console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n\n');
       }, 1000);
 
       // Pre-populate line items from invoice

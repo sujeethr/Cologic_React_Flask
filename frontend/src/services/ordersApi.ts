@@ -21,11 +21,17 @@ class OrdersApiService {
 
   // Generic GET method
   async get(endpoint: string) {
+    console.log(`🔵 API CALL → GET ${endpoint}`);
+    const startTime = performance.now();
+    
     const response = await fetch(`${API_BASE_URL}${endpoint}`, {
       method: 'GET',
       headers: this.getAuthHeaders(),
     });
 
+    const endTime = performance.now();
+    console.log(`🟢 API RESPONSE ← GET ${endpoint} (${(endTime - startTime).toFixed(0)}ms) [Status: ${response.status}]`);
+    
     return this.handleResponse(response);
   }
 
@@ -154,15 +160,22 @@ class OrdersApiService {
     if (brandId) queryParams.append('brandId', brandId.toString());
     if (cityId) queryParams.append('cityId', cityId.toString());
 
+    const endpoint = `/orders/dropdown/brands?${queryParams}`;
+    console.log(`🔵 API CALL → GET ${endpoint}`);
+    const startTime = performance.now();
+
     const response = await fetch(
-      `${API_BASE_URL}/orders/dropdown/brands?${queryParams}`,
+      `${API_BASE_URL}${endpoint}`,
       {
         method: 'GET',
         headers: this.getAuthHeaders(),
       }
     );
 
-    return this.handleResponse(response);
+    const endTime = performance.now();
+    const result = await this.handleResponse(response);
+    console.log(`🟢 API RESPONSE ← GET ${endpoint} (${(endTime - startTime).toFixed(0)}ms) [${result.data?.length || 0} brands]`);
+    return result;
   }
 
   // Get stores for dropdown selection, filtered by brand and/or city
@@ -172,15 +185,22 @@ class OrdersApiService {
     if (cityId) queryParams.append('cityId', cityId);
     if (detailed) queryParams.append('detailed', 'true');
 
+    const endpoint = `/orders/dropdown/stores?${queryParams}`;
+    console.log(`🔵 API CALL → GET ${endpoint}`);
+    const startTime = performance.now();
+
     const response = await fetch(
-      `${API_BASE_URL}/orders/dropdown/stores?${queryParams}`,
+      `${API_BASE_URL}${endpoint}`,
       {
         method: 'GET',
         headers: this.getAuthHeaders(),
       }
     );
 
-    return this.handleResponse(response);
+    const endTime = performance.now();
+    const result = await this.handleResponse(response);
+    console.log(`🟢 API RESPONSE ← GET ${endpoint} (${(endTime - startTime).toFixed(0)}ms) [${result.data?.length || 0} stores]`);
+    return result;
   }
 
   // Get warehouses for dropdown selection, filtered by brand and/or city
@@ -189,15 +209,22 @@ class OrdersApiService {
     if (brandId) queryParams.append('brandId', brandId);
     if (cityId) queryParams.append('cityId', cityId);
 
+    const endpoint = `/orders/dropdown/warehouses?${queryParams}`;
+    console.log(`🔵 API CALL → GET ${endpoint}`);
+    const startTime = performance.now();
+
     const response = await fetch(
-      `${API_BASE_URL}/orders/dropdown/warehouses?${queryParams}`,
+      `${API_BASE_URL}${endpoint}`,
       {
         method: 'GET',
         headers: this.getAuthHeaders(),
       }
     );
 
-    return this.handleResponse(response);
+    const endTime = performance.now();
+    const result = await this.handleResponse(response);
+    console.log(`🟢 API RESPONSE ← GET ${endpoint} (${(endTime - startTime).toFixed(0)}ms) [${result.data?.length || 0} warehouses]`);
+    return result;
   }
 
   // Get cities for dropdown - filtered by brand if provided
@@ -205,15 +232,22 @@ class OrdersApiService {
     const queryParams = new URLSearchParams();
     if (brandId) queryParams.append('brandId', brandId);
 
+    const endpoint = `/orders/dropdown/cities?${queryParams}`;
+    console.log(`🔵 API CALL → GET ${endpoint}`);
+    const startTime = performance.now();
+
     const response = await fetch(
-      `${API_BASE_URL}/orders/dropdown/cities?${queryParams}`,
+      `${API_BASE_URL}${endpoint}`,
       {
         method: 'GET',
         headers: this.getAuthHeaders(),
       }
     );
 
-    return this.handleResponse(response);
+    const endTime = performance.now();
+    const result = await this.handleResponse(response);
+    console.log(`🟢 API RESPONSE ← GET ${endpoint} (${(endTime - startTime).toFixed(0)}ms) [${result.data?.length || 0} cities]`);
+    return result;
   }
 
   // Advanced product search with filtering and inventory checking
