@@ -71,7 +71,7 @@ class SecondaryOrderMatcher:
                 if not brand.brand_name:
                     continue
                 
-                # Exact match (case-insensitive)
+                # Exact match against brand_name (case-insensitive)
                 if brand.brand_name.strip().lower() == brand_name.strip().lower():
                     return MatchResult(
                         matched_id=brand.brand_id,
@@ -80,8 +80,25 @@ class SecondaryOrderMatcher:
                         is_exact=True
                     )
                 
-                # Fuzzy match
-                score = fuzz.ratio(brand_name.lower(), brand.brand_name.lower())
+                # Exact match against legal_entity (case-insensitive)
+                if brand.legal_entity and brand.legal_entity.strip().lower() == brand_name.strip().lower():
+                    return MatchResult(
+                        matched_id=brand.brand_id,
+                        matched_name=brand.brand_name,
+                        confidence=100,
+                        is_exact=True
+                    )
+                
+                # Fuzzy match against brand_name
+                score_name = fuzz.ratio(brand_name.lower(), brand.brand_name.lower())
+                
+                # Fuzzy match against legal_entity
+                score_legal = 0
+                if brand.legal_entity:
+                    score_legal = fuzz.ratio(brand_name.lower(), brand.legal_entity.lower())
+                
+                # Use the best score from either field
+                score = max(score_name, score_legal)
                 
                 if score > best_score:
                     best_score = score

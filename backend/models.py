@@ -110,6 +110,7 @@ class Brand(db.Model):
             'Value': self.brand_name or '',
             'brand_id': self.brand_id,
             'brand_name': self.brand_name,
+            'legal_entity': self.legal_entity,
             'address': self.address,
             'gstno': self.gstno,
             'active': self.active

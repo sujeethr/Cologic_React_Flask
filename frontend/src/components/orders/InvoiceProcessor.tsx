@@ -149,12 +149,14 @@ const InvoiceProcessor: React.FC<InvoiceProcessorProps> = ({
             Value: matchedData.header.matched.brand.matched_name,
           }
         : null,
+      originalBrandName: matchedData.header.original.biller || '', // Always include original
       store: matchedData.header.matched.store
         ? {
             Key: String(matchedData.header.matched.store.matched_id),
             Value: matchedData.header.matched.store.matched_name,
           }
         : null,
+      originalStoreName: matchedData.header.original.billed_to || '', // Always include original
       invoiceNumber: invoiceData.header.invoice_number || '',
       invoiceDate: invoiceData.header.invoice_date || '',
       totalAmount: invoiceData.summary.total_amount || 0,
@@ -166,6 +168,7 @@ const InvoiceProcessor: React.FC<InvoiceProcessorProps> = ({
               Value: item.matched_product.matched_name,
             }
           : null,
+        originalProductName: item.original.product_name || '', // Always include original
         quantity: item.original.quantity || 0,
         rate: item.original.rate || 0,
         mfgDate: item.original.manufacturing_date,

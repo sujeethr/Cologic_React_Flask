@@ -73,6 +73,7 @@ interface SecondaryOrderFormData {
 
 interface PrefillLineItem {
   product: { Key: string; Value: string } | null;
+  originalProductName?: string; // Original product name from invoice (used when no match found)
   quantity: number;
   rate: number;
   mfgDate?: string;
@@ -83,7 +84,9 @@ interface PrefillLineItem {
 
 interface PrefillData {
   brand: { Key: string; Value: string } | null;
+  originalBrandName?: string; // Original brand name from invoice (used when no match found)
   store: { Key: string; Value: string } | null;
+  originalStoreName?: string; // Original store name from invoice (used when no match found)
   invoiceNumber?: string;
   invoiceDate?: string;
   totalAmount?: number;
@@ -192,8 +195,15 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
       // Pre-populate form fields
       setFormData(prev => ({
         ...prev,
-        brand: prefillData.brand || null,
-        store: prefillData.store || null,
+        // If no match, create a temporary object with the original name for display
+        brand: prefillData.brand || (prefillData.originalBrandName ? {
+          Key: '0',
+          Value: prefillData.originalBrandName
+        } : null),
+        store: prefillData.store || (prefillData.originalStoreName ? {
+          Key: '0',
+          Value: prefillData.originalStoreName
+        } : null),
         orderNumber: prefillData.invoiceNumber || generateOrderNumber(),
         remarks: prefillData.remarks || '',
         totalAmount: prefillData.totalAmount || 0,
@@ -217,7 +227,8 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
       if (prefillData.lineItems && prefillData.lineItems.length > 0) {
         const mappedLineItems: SecondaryOrderDetail[] = prefillData.lineItems.map((item, index) => ({
           line_number: index + 1,
-          product_name: item.product?.Value || '',
+          // Use matched product name if available, otherwise use original extracted name
+          product_name: item.product?.Value || item.originalProductName || '',
           product_id: item.product ? parseInt(item.product.Key) : 0,
           batch_code: '',
           quantity: item.quantity || 0,
@@ -458,10 +469,15 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
   };
 
   // Handle brand change - cascade to reset and reload dependent dropdowns
-  const handleBrandChange = (brand: DropdownOption | null) => {
+  const handleBrandChange = (brand: string | DropdownOption | null) => {
+    // Convert string to DropdownOption if needed (for freeSolo input)
+    const brandOption: DropdownOption | null = typeof brand === 'string' 
+      ? { Key: '0', Value: brand }
+      : brand;
+
     setFormData(prev => ({
       ...prev,
-      brand,
+      brand: brandOption,
       city: null,
       warehouse: null,
       store: null,
@@ -479,9 +495,9 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
       batches: [],
     }));
 
-    // Load cities for the selected brand
-    if (brand) {
-      loadCities(brand.Key);
+    // Load cities for the selected brand (only if it's a matched brand with valid Key)
+    if (brandOption && brandOption.Key !== '0') {
+      loadCities(brandOption.Key);
     }
   };
 
@@ -520,8 +536,13 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
   };
 
   // Handle store change
-  const handleStoreChange = (store: DropdownOption | null) => {
-    setFormData(prev => ({ ...prev, store }));
+  const handleStoreChange = (store: string | DropdownOption | null) => {
+    // Convert string to DropdownOption if needed (for freeSolo input)
+    const storeOption: DropdownOption | null = typeof store === 'string'
+      ? { Key: '0', Value: store }
+      : store;
+
+    setFormData(prev => ({ ...prev, store: storeOption }));
   };
 
   // Handle product change - load batches
@@ -898,15 +919,19 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
               <FormControl fullWidth>
                 <Autocomplete
+                  freeSolo
                   options={dropdownData.brands}
-                  getOptionLabel={(option) => option.Value}
-                  isOptionEqualToValue={(option, value) => option.Key === value.Key}
+                  getOptionLabel={(option) => typeof option === 'string' ? option : option.Value}
+                  isOptionEqualToValue={(option, value) => {
+                    if (typeof option === 'string' || typeof value === 'string') return false;
+                    return option.Key === value.Key;
+                  }}
                   value={formData.brand}
                   onChange={(_, newValue) => handleBrandChange(newValue)}
                   loading={loading.brands}
                   renderOption={(props, option) => (
-                    <Box component="li" {...props} key={option.Key}>
-                      {option.Value}
+                    <Box component="li" {...props} key={typeof option === 'string' ? option : option.Key}>
+                      {typeof option === 'string' ? option : option.Value}
                     </Box>
                   )}
                   renderInput={(params) => (
@@ -915,16 +940,19 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                       label={
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                           Brand *
-                          {showMatchBadges && prefillData?.matchQuality && (
+                          {showMatchBadges && prefillData?.brand && prefillData.brand.Key !== '0' && (
                             <MatchBadge
-                              confidence={prefillData.matchQuality.match_percentage}
+                              confidence={prefillData.matchQuality?.match_percentage || 100}
                               matchType={
-                                prefillData.brand ? (
+                                prefillData.matchQuality ? (
                                   prefillData.matchQuality.match_percentage >= 90 ? 'high' :
                                   prefillData.matchQuality.match_percentage >= 70 ? 'medium' : 'low'
-                                ) : undefined
+                                ) : 'exact'
                               }
                             />
+                          )}
+                          {showMatchBadges && prefillData?.originalBrandName && (!prefillData.brand || prefillData.brand.Key === '0') && (
+                            <Chip label="No Match - Verify" size="small" color="warning" />
                           )}
                         </Box>
                       }
@@ -937,6 +965,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                           </>
                         ),
                       }}
+                      helperText={prefillData?.originalBrandName && (!prefillData.brand || prefillData.brand.Key === '0') ? `Extracted: "${prefillData.originalBrandName}" - Please select matching brand` : ''}
                     />
                   )}
                 />
@@ -1008,16 +1037,20 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
 
               <FormControl fullWidth>
                 <Autocomplete
+                  freeSolo
                   options={dropdownData.stores}
-                  getOptionLabel={(option) => option.Value}
-                  isOptionEqualToValue={(option, value) => option.Key === value.Key}
+                  getOptionLabel={(option) => typeof option === 'string' ? option : option.Value}
+                  isOptionEqualToValue={(option, value) => {
+                    if (typeof option === 'string' || typeof value === 'string') return false;
+                    return option.Key === value.Key;
+                  }}
                   value={formData.store}
                   onChange={(_, newValue) => handleStoreChange(newValue)}
                   loading={loading.stores}
                   disabled={!formData.city}
                   renderOption={(props, option) => (
-                    <Box component="li" {...props} key={option.Key}>
-                      {option.Value}
+                    <Box component="li" {...props} key={typeof option === 'string' ? option : option.Key}>
+                      {typeof option === 'string' ? option : option.Value}
                     </Box>
                   )}
                   renderInput={(params) => (
@@ -1026,8 +1059,11 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                       label={
                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                           Store Name *
-                          {showMatchBadges && prefillData?.store && (
+                          {showMatchBadges && prefillData?.store && prefillData.store.Key !== '0' && (
                             <MatchBadge confidence={100} matchType="exact" />
+                          )}
+                          {showMatchBadges && prefillData?.originalStoreName && (!prefillData.store || prefillData.store.Key === '0') && (
+                            <Chip label="No Match - Verify" size="small" color="warning" />
                           )}
                         </Box>
                       }
@@ -1040,6 +1076,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                           </>
                         ),
                       }}
+                      helperText={prefillData?.originalStoreName && (!prefillData.store || prefillData.store.Key === '0') ? `Extracted: "${prefillData.originalStoreName}" - Please select matching store` : ''}
                     />
                   )}
                 />
