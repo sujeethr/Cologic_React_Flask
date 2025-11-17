@@ -188,80 +188,106 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
     }
   }, [editMode, prefillData]);
 
-  // Handle AI-extracted invoice prefill data
+  // Handle AI-extracted invoice prefill data - SIMPLIFIED APPROACH
   useEffect(() => {
     if (prefillData) {
-      console.log('Prefilling form with AI-extracted data:', prefillData);
+      console.log('🎯 Step 1: Received AI-extracted data:', prefillData);
       
-      // Pre-populate form fields
+      // Step a: Prefetch Brand and City dropdowns immediately
+      loadBrands();
+      
+      // Step b: Wait for Google API data, then process
+      const extractedBrandName = prefillData.brand?.Value || prefillData.originalBrandName;
+      const extractedCityName = prefillData.city;
+      const extractedStoreName = prefillData.originalStoreName;
+      
+      console.log('📦 Extracted from invoice:', { 
+        brand: extractedBrandName, 
+        city: extractedCityName, 
+        store: extractedStoreName 
+      });
+
+      // Load all brands first, then match
+      loadBrands().then(() => {
+        // Try to match brand from extracted data
+        ordersApiService.getDropdownBrands().then(brandsResponse => {
+          if (brandsResponse.isSuccess && brandsResponse.data) {
+            let matchedBrand: DropdownOption | null = null;
+            
+            if (prefillData.brand && prefillData.brand.Key !== '0') {
+              // Already matched by backend
+              matchedBrand = prefillData.brand;
+            } else if (extractedBrandName) {
+              // Try to match against dropdown
+              matchedBrand = brandsResponse.data.find(
+                (b: DropdownOption) => b.Value.toLowerCase().includes(extractedBrandName.toLowerCase())
+              ) || null;
+            }
+
+            if (matchedBrand) {
+              console.log('✅ Brand matched:', matchedBrand);
+              setFormData(prev => ({ ...prev, brand: matchedBrand! }));
+              setDropdownData(prev => ({ ...prev, brands: brandsResponse.data }));
+              
+              // Now load cities for this brand
+              ordersApiService.getDropdownCities(matchedBrand.Key).then(citiesResponse => {
+                if (citiesResponse.isSuccess && citiesResponse.data) {
+                  setDropdownData(prev => ({ ...prev, cities: citiesResponse.data }));
+                  
+                  // Try to match city
+                  let matchedCity: DropdownOption | null = null;
+                  if (extractedCityName) {
+                    matchedCity = citiesResponse.data.find(
+                      (c: DropdownOption) => c.Value.toLowerCase() === extractedCityName.toLowerCase()
+                    ) || null;
+                  }
+                  
+                  if (matchedCity && matchedBrand) {
+                    console.log('✅ City matched:', matchedCity);
+                    setFormData(prev => ({ ...prev, city: matchedCity! }));
+                    
+                    // Step c: Now fetch stores with Brand + City combo
+                    ordersApiService.getDropdownStores(matchedBrand.Key, matchedCity.Key).then(storesResponse => {
+                      if (storesResponse.isSuccess && storesResponse.data) {
+                        console.log('📍 Stores loaded:', storesResponse.data.length);
+                        setDropdownData(prev => ({ ...prev, stores: storesResponse.data }));
+                        
+                        // Try to match store
+                        let matchedStore: DropdownOption | null = null;
+                        if (extractedStoreName) {
+                          matchedStore = storesResponse.data.find(
+                            (s: DropdownOption) => s.Value.toLowerCase().includes(extractedStoreName.toLowerCase())
+                          ) || null;
+                        }
+                        
+                        if (matchedStore) {
+                          console.log('✅ Store matched:', matchedStore);
+                          setFormData(prev => ({ ...prev, store: matchedStore! }));
+                        } else {
+                          console.log('❌ Store NOT matched, displaying extracted name in red');
+                          // Show extracted name but mark as unmatched
+                          setFormData(prev => ({ 
+                            ...prev, 
+                            store: { Key: '0', Value: extractedStoreName || '' }
+                          }));
+                        }
+                      }
+                    });
+                  }
+                }
+              });
+            }
+          }
+        });
+      });
+
+      // Set other fields
       setFormData(prev => ({
         ...prev,
-        // If no match, create a temporary object with the original name for display
-        brand: prefillData.brand || (prefillData.originalBrandName ? {
-          Key: '0',
-          Value: prefillData.originalBrandName
-        } : null),
-        store: prefillData.store || (prefillData.originalStoreName ? {
-          Key: '0',
-          Value: prefillData.originalStoreName
-        } : null),
         orderNumber: prefillData.invoiceNumber || generateOrderNumber(),
         remarks: prefillData.remarks || '',
         totalAmount: prefillData.totalAmount || 0,
       }));
-
-      // Pre-populate dropdown options to ensure they appear
-      if (prefillData.brand) {
-        setDropdownData(prev => ({
-          ...prev,
-          brands: [prefillData.brand!]
-        }));
-      }
-      if (prefillData.store) {
-        setDropdownData(prev => ({
-          ...prev,
-          stores: [prefillData.store!]
-        }));
-      }
-
-      // Load Brand, City, and Store dropdowns simultaneously (no waiting for brand match)
-      const brandKey = prefillData.brand?.Key;
-      
-      // Always load brands
-      loadBrands();
-      
-      // Load cities and stores in parallel if we have brand data
-      if (brandKey && brandKey !== '0') {
-        Promise.all([
-          ordersApiService.getDropdownCities(brandKey),
-          // Load stores even without city for now - will show all stores for brand
-          ordersApiService.getDropdownStores(brandKey, undefined)
-        ]).then(([citiesResponse, storesResponse]) => {
-          // Set cities dropdown
-          if (citiesResponse.isSuccess && citiesResponse.data) {
-            setDropdownData(prev => ({ ...prev, cities: citiesResponse.data }));
-            
-            // Try to match extracted city
-            if (prefillData.city) {
-              const matchedCity = citiesResponse.data.find(
-                (city: DropdownOption) => city.Value.toLowerCase() === prefillData.city!.toLowerCase()
-              );
-              if (matchedCity) {
-                setFormData(prev => ({ ...prev, city: matchedCity }));
-                // Reload stores with matched city
-                loadStores(brandKey, matchedCity.Key);
-              }
-            }
-          }
-          
-          // Set stores dropdown
-          if (storesResponse.isSuccess && storesResponse.data) {
-            setDropdownData(prev => ({ ...prev, stores: storesResponse.data }));
-          }
-        }).catch(err => {
-          console.error('Error loading dropdowns:', err);
-        });
-      }
 
       // Pre-populate line items from invoice
       if (prefillData.lineItems && prefillData.lineItems.length > 0) {
@@ -977,27 +1003,12 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                   renderInput={(params) => (
                     <TextField
                       {...params}
-                      label={
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                          Brand *
-                          {showMatchBadges && prefillData?.brand && prefillData.brand.Key !== '0' && (
-                            <MatchBadge
-                              confidence={prefillData.matchQuality?.match_percentage || 100}
-                              matchType={
-                                prefillData.matchQuality ? (
-                                  prefillData.matchQuality.match_percentage >= 90 ? 'high' :
-                                  prefillData.matchQuality.match_percentage >= 70 ? 'medium' : 'low'
-                                ) : 'exact'
-                              }
-                            />
-                          )}
-                          {showMatchBadges && prefillData?.originalBrandName && (!prefillData.brand || prefillData.brand.Key === '0') && (
-                            <Chip label="No Match - Verify" size="small" color="warning" />
-                          )}
-                        </Box>
-                      }
+                      label="Brand *"
                       InputProps={{
                         ...params.InputProps,
+                        style: {
+                          color: formData.brand?.Key === '0' ? '#d32f2f' : (formData.brand ? '#2e7d32' : undefined)
+                        },
                         endAdornment: (
                           <>
                             {loading.brands ? <CircularProgress color="inherit" size={20} /> : null}
@@ -1005,7 +1016,13 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                           </>
                         ),
                       }}
-                      helperText={prefillData?.originalBrandName && (!prefillData.brand || prefillData.brand.Key === '0') ? `Extracted: "${prefillData.originalBrandName}" - Please select matching brand` : ''}
+                      helperText={
+                        formData.brand?.Key === '0' 
+                          ? `❌ No match found for "${formData.brand.Value}"`
+                          : formData.brand 
+                          ? `✅ Matched brand`
+                          : 'Select a brand'
+                      }
                     />
                   )}
                 />
@@ -1031,6 +1048,9 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                       label="City *"
                       InputProps={{
                         ...params.InputProps,
+                        style: {
+                          color: formData.city ? '#2e7d32' : undefined
+                        },
                         endAdornment: (
                           <>
                             {loading.cities ? <CircularProgress color="inherit" size={20} /> : null}
@@ -1038,6 +1058,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                           </>
                         ),
                       }}
+                      helperText={formData.city ? '✅ Matched city' : 'Select a city'}
                     />
                   )}
                 />
@@ -1096,19 +1117,13 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                   renderInput={(params) => (
                     <TextField
                       {...params}
-                      label={
-                        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                          Store Name *
-                          {showMatchBadges && prefillData?.store && prefillData.store.Key !== '0' && (
-                            <MatchBadge confidence={100} matchType="exact" />
-                          )}
-                          {showMatchBadges && prefillData?.originalStoreName && (!prefillData.store || prefillData.store.Key === '0') && (
-                            <Chip label="No Match - Verify" size="small" color="warning" />
-                          )}
-                        </Box>
-                      }
+                      label="Store Name *"
                       InputProps={{
                         ...params.InputProps,
+                        style: {
+                          // Green text for matched stores, red for unmatched
+                          color: formData.store?.Key === '0' ? '#d32f2f' : (formData.store ? '#2e7d32' : undefined)
+                        },
                         endAdornment: (
                           <>
                             {loading.stores ? <CircularProgress color="inherit" size={20} /> : null}
@@ -1116,7 +1131,13 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                           </>
                         ),
                       }}
-                      helperText={prefillData?.originalStoreName && (!prefillData.store || prefillData.store.Key === '0') ? `Extracted: "${prefillData.originalStoreName}" - Please select matching store` : ''}
+                      helperText={
+                        formData.store?.Key === '0' 
+                          ? `❌ No match found for "${formData.store.Value}" - Please select from dropdown`
+                          : formData.store 
+                          ? `✅ Matched store`
+                          : 'Select a store'
+                      }
                     />
                   )}
                 />
