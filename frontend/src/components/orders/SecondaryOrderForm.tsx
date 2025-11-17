@@ -87,6 +87,7 @@ interface PrefillData {
   originalBrandName?: string; // Original brand name from invoice (used when no match found)
   store: { Key: string; Value: string } | null;
   originalStoreName?: string; // Original store name from invoice (used when no match found)
+  city?: string; // City extracted from invoice
   invoiceNumber?: string;
   invoiceDate?: string;
   totalAmount?: number;
@@ -221,6 +222,45 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
           ...prev,
           stores: [prefillData.store!]
         }));
+      }
+
+      // Load Brand, City, and Store dropdowns simultaneously (no waiting for brand match)
+      const brandKey = prefillData.brand?.Key;
+      
+      // Always load brands
+      loadBrands();
+      
+      // Load cities and stores in parallel if we have brand data
+      if (brandKey && brandKey !== '0') {
+        Promise.all([
+          ordersApiService.getDropdownCities(brandKey),
+          // Load stores even without city for now - will show all stores for brand
+          ordersApiService.getDropdownStores(brandKey, undefined)
+        ]).then(([citiesResponse, storesResponse]) => {
+          // Set cities dropdown
+          if (citiesResponse.isSuccess && citiesResponse.data) {
+            setDropdownData(prev => ({ ...prev, cities: citiesResponse.data }));
+            
+            // Try to match extracted city
+            if (prefillData.city) {
+              const matchedCity = citiesResponse.data.find(
+                (city: DropdownOption) => city.Value.toLowerCase() === prefillData.city!.toLowerCase()
+              );
+              if (matchedCity) {
+                setFormData(prev => ({ ...prev, city: matchedCity }));
+                // Reload stores with matched city
+                loadStores(brandKey, matchedCity.Key);
+              }
+            }
+          }
+          
+          // Set stores dropdown
+          if (storesResponse.isSuccess && storesResponse.data) {
+            setDropdownData(prev => ({ ...prev, stores: storesResponse.data }));
+          }
+        }).catch(err => {
+          console.error('Error loading dropdowns:', err);
+        });
       }
 
       // Pre-populate line items from invoice
@@ -1047,7 +1087,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                   value={formData.store}
                   onChange={(_, newValue) => handleStoreChange(newValue)}
                   loading={loading.stores}
-                  disabled={!formData.city}
+                  disabled={!formData.brand}
                   renderOption={(props, option) => (
                     <Box component="li" {...props} key={typeof option === 'string' ? option : option.Key}>
                       {typeof option === 'string' ? option : option.Value}

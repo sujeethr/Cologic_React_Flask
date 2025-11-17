@@ -157,6 +157,7 @@ const InvoiceProcessor: React.FC<InvoiceProcessorProps> = ({
           }
         : null,
       originalStoreName: matchedData.header.original.billed_to || '', // Always include original
+      city: invoiceData.header.city || '', // Extract city from invoice
       invoiceNumber: invoiceData.header.invoice_number || '',
       invoiceDate: invoiceData.header.invoice_date || '',
       totalAmount: invoiceData.summary.total_amount || 0,
