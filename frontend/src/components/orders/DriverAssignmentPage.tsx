@@ -28,8 +28,6 @@ import {
   AccordionDetails,
   Card,
   CardContent,
-  Tab,
-  Tabs,
   Stack
 } from '@mui/material';
 import {
@@ -50,30 +48,7 @@ import { Switch, FormControlLabel } from '@mui/material';
 import { beatManagementService } from '../../services/beatManagementService';
 import RouteOptimizationModal from './RouteOptimizationModal';
 
-interface TabPanelProps {
-  children?: React.ReactNode;
-  index: number;
-  value: number;
-}
-
-function TabPanel(props: TabPanelProps) {
-  const { children, value, index, ...other } = props;
-  return (
-    <div
-      role="tabpanel"
-      hidden={value !== index}
-      id={`beat-tabpanel-${index}`}
-      aria-labelledby={`beat-tab-${index}`}
-      {...other}
-    >
-      {value === index && <Box sx={{ p: 3 }}>{children}</Box>}
-    </div>
-  );
-}
-
 const DriverAssignmentPage: React.FC = () => {
-  const [tabValue, setTabValue] = useState(0);
-  
   // State for users management
   const [users, setUsers] = useState<any[]>([]);
   const [usersLoading, setUsersLoading] = useState(true);
@@ -264,17 +239,8 @@ const DriverAssignmentPage: React.FC = () => {
   // Initial data load
   useEffect(() => {
     loadCitiesDropdown(); // Load cities dropdown on mount
-    if (tabValue === 0) {
-      loadUsers();
-    } else if (tabValue === 1) {
-      loadBeats();
-    }
-  }, [tabValue, loadUsers, loadBeats, loadCitiesDropdown]);
-  
-  // Handle tab change
-  const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
-    setTabValue(newValue);
-  };
+    loadBeats();
+  }, [loadBeats, loadCitiesDropdown]);
   
   // Handle user operations
   const handleUserSave = async () => {
@@ -442,10 +408,10 @@ const DriverAssignmentPage: React.FC = () => {
       <Stack direction="row" justifyContent="space-between" alignItems="center" mb={3}>
         <Box>
           <Typography variant="h4" component="h1" sx={{ fontWeight: 600, color: 'text.primary' }}>
-            Driver Assignment Management
+            Beat Management
           </Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary', mt: 0.5 }}>
-            Manage users and beat assignments for trip planning
+            Manage trip assignments and driver allocation
           </Typography>
         </Box>
       </Stack>
@@ -464,142 +430,7 @@ const DriverAssignmentPage: React.FC = () => {
       )}
 
       <Paper sx={{ width: '100%', mb: 2 }}>
-        {/* Tabs */}
-        <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
-          <Tabs value={tabValue} onChange={handleTabChange}>
-            <Tab
-              icon={<PersonIcon />}
-              label="User Management"
-              id="beat-tab-0"
-              aria-controls="beat-tabpanel-0"
-            />
-            <Tab
-              icon={<AssignmentIcon />}
-              label="Beat Assignments"
-              id="beat-tab-1"
-              aria-controls="beat-tabpanel-1"
-            />
-          </Tabs>
-        </Box>
-
-        {/* User Management Tab */}
-        <TabPanel value={tabValue} index={0}>
-          {/* Filters */}
-          <Stack direction="row" justifyContent="space-between" alignItems="center" mb={3}>
-            <Stack direction="row" spacing={2} alignItems="center">
-              <TextField
-                size="small"
-                placeholder="Search users..."
-                value={userFilters.search}
-                onChange={(e) => setUserFilters({...userFilters, search: e.target.value})}
-                sx={{ width: 250 }}
-                InputProps={{
-                  startAdornment: <SearchIcon sx={{ mr: 1, color: 'text.secondary' }} />
-                }}
-              />
-              <FormControl size="small" sx={{ minWidth: 150 }}>
-                <InputLabel>City</InputLabel>
-                <Select
-                  value={userFilters.city}
-                  label="City"
-                  onChange={(e) => setUserFilters({...userFilters, city: e.target.value})}
-                >
-                  <MenuItem value="All">All Cities</MenuItem>
-                  {availableCities.map((city) => (
-                    <MenuItem key={city} value={city}>{city}</MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
-            </Stack>
-            <Stack direction="row" spacing={2}>
-              <Button
-                variant="contained"
-                startIcon={<AddIcon />}
-                onClick={() => {
-                  resetUserForm();
-                  setUserModalOpen(true);
-                }}
-              >
-                Add User
-              </Button>
-              <Button
-                variant="outlined"
-                startIcon={<RefreshIcon />}
-                onClick={() => loadUsers()}
-                disabled={usersLoading}
-              >
-                Refresh
-              </Button>
-            </Stack>
-          </Stack>
-
-          {/* Users Table */}
-          {usersLoading ? (
-            <Box display="flex" justifyContent="center" p={3}>
-              <CircularProgress />
-            </Box>
-          ) : (
-            <TableContainer>
-              <Table>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Name</TableCell>
-                    <TableCell>Email</TableCell>
-                    <TableCell>Role</TableCell>
-                    <TableCell>City</TableCell>
-                    <TableCell>Phone</TableCell>
-                    <TableCell>Status</TableCell>
-                    <TableCell>Actions</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {users.map((user) => (
-                    <TableRow key={user.user_id}>
-                      <TableCell>{user.name}</TableCell>
-                      <TableCell>{user.email}</TableCell>
-                      <TableCell>
-                        <Chip 
-                          label={user.role.replace('_', ' ')}
-                          color={user.role === 'admin' ? 'secondary' : 'default'}
-                          size="small"
-                        />
-                      </TableCell>
-                      <TableCell>{user.city || '-'}</TableCell>
-                      <TableCell>{user.phone || '-'}</TableCell>
-                      <TableCell>
-                        <Chip 
-                          label={user.is_active ? 'Active' : 'Inactive'}
-                          color={user.is_active ? 'success' : 'error'}
-                          size="small"
-                        />
-                      </TableCell>
-                      <TableCell>
-                        <IconButton 
-                          size="small" 
-                          onClick={() => handleUserEdit(user)}
-                          title="Edit User"
-                        >
-                          <EditIcon />
-                        </IconButton>
-                        <IconButton 
-                          size="small" 
-                          onClick={() => handleUserDelete(user.user_id)}
-                          title="Deactivate User"
-                          color="error"
-                        >
-                          <DeleteIcon />
-                        </IconButton>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          )}
-        </TabPanel>
-
-        {/* Beat Assignments Tab */}
-        <TabPanel value={tabValue} index={1}>
+        <Box sx={{ p: 3 }}>
           {/* Filters */}
           <Stack direction="row" justifyContent="space-between" alignItems="center" mb={3}>
             <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
@@ -783,7 +614,7 @@ const DriverAssignmentPage: React.FC = () => {
               </Table>
             </TableContainer>
           )}
-        </TabPanel>
+        </Box>
       </Paper>
 
       {/* User Modal */}
