@@ -17,6 +17,13 @@ import {
   Alert,
   Stack,
   Chip,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  List,
+  ListItem,
+  ListItemButton,
+  ListItemText,
 } from '@mui/material';
 import {
   Save as SaveIcon,
@@ -178,6 +185,22 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
 
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  
+  // Lock form while processing Google AI response
+  const [isProcessingAI, setIsProcessingAI] = useState(false);
+  
+  // Track if AI data has been processed to prevent loops
+  const [unmatchedStoreName, setUnmatchedStoreName] = useState<string>('');
+  const [aiDataProcessed, setAiDataProcessed] = useState(false);
+  
+  // Store selection modal
+  const [storeModalOpen, setStoreModalOpen] = useState(false);
+  const [storeSearchTerm, setStoreSearchTerm] = useState('');
+  
+  // Debug modal state
+  useEffect(() => {
+    console.log('🔔 Store modal state changed:', storeModalOpen);
+  }, [storeModalOpen]);
 
   // Load initial data
   useEffect(() => {
@@ -188,10 +211,12 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
     }
   }, [editMode, prefillData]);
 
-  // Handle AI-extracted invoice prefill data - SIMPLIFIED APPROACH
+  // Handle AI-extracted invoice prefill data - CLEAN APPROACH
   useEffect(() => {
-    if (prefillData) {
-      console.log('🎯 Step 1: Received AI-extracted data:', prefillData);
+    if (prefillData && !aiDataProcessed) {
+      console.log('🎯 Received AI-extracted data, processing...');
+      setIsProcessingAI(true);
+      setAiDataProcessed(true);
       
       // Step a: Prefetch Brand and City dropdowns immediately
       loadBrands();
@@ -263,13 +288,12 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                         if (matchedStore) {
                           console.log('✅ Store matched:', matchedStore);
                           setFormData(prev => ({ ...prev, store: matchedStore! }));
+                          setUnmatchedStoreName('');
                         } else {
-                          console.log('❌ Store NOT matched, displaying extracted name in red');
-                          // Show extracted name but mark as unmatched
-                          setFormData(prev => ({ 
-                            ...prev, 
-                            store: { Key: '0', Value: extractedStoreName || '' }
-                          }));
+                          console.log('❌ Store NOT matched, keeping store null');
+                          // Keep store as null so dropdown works, store extracted name separately
+                          setFormData(prev => ({ ...prev, store: null }));
+                          setUnmatchedStoreName(extractedStoreName || '');
                         }
                       }
                     });
@@ -288,6 +312,12 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
         remarks: prefillData.remarks || '',
         totalAmount: prefillData.totalAmount || 0,
       }));
+      
+      // Processing complete - unlock form
+      setTimeout(() => {
+        setIsProcessingAI(false);
+        console.log('✅ AI processing complete, form unlocked');
+      }, 1000);
 
       // Pre-populate line items from invoice
       if (prefillData.lineItems && prefillData.lineItems.length > 0) {
@@ -588,6 +618,10 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
     }));
 
     // Load warehouses and stores for the selected brand and city
+    if (city && formData.brand) {
+      loadWarehouses(formData.brand.Key, city.Key);
+      loadStores(formData.brand.Key, city.Key);
+    }
     if (formData.brand && city) {
       loadWarehouses(formData.brand.Key, city.Key);
       loadStores(formData.brand.Key, city.Key);
@@ -995,6 +1029,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                   value={formData.brand}
                   onChange={(_, newValue) => handleBrandChange(newValue)}
                   loading={loading.brands}
+                  disabled={isProcessingAI}
                   renderOption={(props, option) => (
                     <Box component="li" {...props} key={typeof option === 'string' ? option : option.Key}>
                       {typeof option === 'string' ? option : option.Value}
@@ -1036,7 +1071,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                   value={formData.city}
                   onChange={(_, newValue) => handleCityChange(newValue)}
                   loading={loading.cities}
-                  disabled={!formData.brand}
+                  disabled={!formData.brand || isProcessingAI}
                   renderOption={(props, option) => (
                     <Box component="li" {...props} key={option.Key}>
                       {option.Value}
@@ -1097,49 +1132,34 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
               </FormControl>
 
               <FormControl fullWidth>
-                <Autocomplete
-                  freeSolo
-                  options={dropdownData.stores}
-                  getOptionLabel={(option) => typeof option === 'string' ? option : option.Value}
-                  isOptionEqualToValue={(option, value) => {
-                    if (typeof option === 'string' || typeof value === 'string') return false;
-                    return option.Key === value.Key;
+                <TextField
+                  label="Store Name *"
+                  value={formData.store?.Value || ''}
+                  onClick={() => {
+                    console.log('🖱️ Store field clicked');
+                    console.log('🔒 Disabled?', !formData.brand || isProcessingAI);
+                    console.log('📦 Stores available:', dropdownData.stores.length);
+                    if (!formData.brand || isProcessingAI) return;
+                    console.log('✅ Opening store modal');
+                    setStoreModalOpen(true);
                   }}
-                  value={formData.store}
-                  onChange={(_, newValue) => handleStoreChange(newValue)}
-                  loading={loading.stores}
-                  disabled={!formData.brand}
-                  renderOption={(props, option) => (
-                    <Box component="li" {...props} key={typeof option === 'string' ? option : option.Key}>
-                      {typeof option === 'string' ? option : option.Value}
-                    </Box>
-                  )}
-                  renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      label="Store Name *"
-                      InputProps={{
-                        ...params.InputProps,
-                        style: {
-                          // Green text for matched stores, red for unmatched
-                          color: formData.store?.Key === '0' ? '#d32f2f' : (formData.store ? '#2e7d32' : undefined)
-                        },
-                        endAdornment: (
-                          <>
-                            {loading.stores ? <CircularProgress color="inherit" size={20} /> : null}
-                            {params.InputProps.endAdornment}
-                          </>
-                        ),
-                      }}
-                      helperText={
-                        formData.store?.Key === '0' 
-                          ? `❌ No match found for "${formData.store.Value}" - Please select from dropdown`
-                          : formData.store 
-                          ? `✅ Matched store`
-                          : 'Select a store'
-                      }
-                    />
-                  )}
+                  placeholder={unmatchedStoreName ? `"${unmatchedStoreName}" not found - click to select` : 'Click to select store'}
+                  InputProps={{
+                    readOnly: true,
+                    style: {
+                      cursor: 'pointer',
+                      color: unmatchedStoreName ? '#d32f2f' : (formData.store ? '#2e7d32' : undefined)
+                    },
+                    endAdornment: loading.stores ? <CircularProgress color="inherit" size={20} /> : <SearchIcon />,
+                  }}
+                  disabled={!formData.brand || isProcessingAI}
+                  helperText={
+                    unmatchedStoreName
+                      ? `❌ No match found for "${unmatchedStoreName}" - Click to select from ${dropdownData.stores.length} stores`
+                      : formData.store 
+                      ? `✅ Matched store`
+                      : `Select from ${dropdownData.stores.length} available stores`
+                  }
                 />
               </FormControl>
             </Stack>
@@ -1443,6 +1463,60 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
           </Stack>
         </Box>
       </Paper>
+
+      {/* Store Selection Modal */}
+      <Dialog 
+        open={storeModalOpen} 
+        onClose={() => {
+          console.log('🚪 Closing store modal');
+          setStoreModalOpen(false);
+        }}
+        maxWidth="sm"
+        fullWidth
+        sx={{ zIndex: 9999 }}
+        disablePortal={false}
+      >
+        <DialogTitle>
+          Select Store
+          <TextField
+            fullWidth
+            size="small"
+            placeholder="Search stores..."
+            value={storeSearchTerm}
+            onChange={(e) => setStoreSearchTerm(e.target.value)}
+            sx={{ mt: 2 }}
+            autoFocus
+          />
+        </DialogTitle>
+        <DialogContent>
+          <List sx={{ maxHeight: '400px', overflow: 'auto' }}>
+            {dropdownData.stores
+              .filter(store => 
+                store.Value.toLowerCase().includes(storeSearchTerm.toLowerCase())
+              )
+              .map((store) => (
+                <ListItem key={store.Key} disablePadding>
+                  <ListItemButton
+                    onClick={() => {
+                      handleStoreChange(store);
+                      setUnmatchedStoreName('');
+                      setStoreModalOpen(false);
+                      setStoreSearchTerm('');
+                    }}
+                    selected={formData.store?.Key === store.Key}
+                  >
+                    <ListItemText 
+                      primary={store.Value}
+                      primaryTypographyProps={{
+                        color: formData.store?.Key === store.Key ? 'primary' : 'text.primary'
+                      }}
+                    />
+                  </ListItemButton>
+                </ListItem>
+              ))}
+          </List>
+        </DialogContent>
+      </Dialog>
     </Box>
   );
 };
