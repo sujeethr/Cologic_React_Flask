@@ -104,12 +104,18 @@ const DriverAssignmentPage: React.FC = () => {
   const tomorrow = new Date(today);
   tomorrow.setDate(today.getDate() + 1);
   const tomorrowStr = tomorrow.toISOString().split('T')[0];
+  const todayStr = today.toISOString().split('T')[0];
   
   const [beatFilters, setBeatFilters] = useState({
     search: '',
     status: 'All',
-    city: 'All'
+    city: 'All',
+    dateFrom: todayStr,
+    dateTo: tomorrowStr
   });
+  
+  // Toggle for showing unassigned vs all trips
+  const [showOnlyUnassigned, setShowOnlyUnassigned] = useState(true);
   
   // Available resources for beat assignment
   const [availableDrivers, setAvailableDrivers] = useState<any[]>([]);
@@ -186,6 +192,7 @@ const DriverAssignmentPage: React.FC = () => {
         ...beatFilters
       });
       
+      // Store all beats from backend
       setBeats(response.beats);
       setBeatsPagination(response.pagination);
     } catch (err: any) {
@@ -594,13 +601,31 @@ const DriverAssignmentPage: React.FC = () => {
         <TabPanel value={tabValue} index={1}>
           {/* Filters */}
           <Stack direction="row" justifyContent="space-between" alignItems="center" mb={3}>
-            <Stack direction="row" spacing={2} alignItems="center">
+            <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap">
+              <TextField
+                size="small"
+                label="From Date"
+                type="date"
+                value={beatFilters.dateFrom}
+                onChange={(e) => setBeatFilters({...beatFilters, dateFrom: e.target.value})}
+                InputLabelProps={{ shrink: true }}
+                sx={{ width: 160 }}
+              />
+              <TextField
+                size="small"
+                label="To Date"
+                type="date"
+                value={beatFilters.dateTo}
+                onChange={(e) => setBeatFilters({...beatFilters, dateTo: e.target.value})}
+                InputLabelProps={{ shrink: true }}
+                sx={{ width: 160 }}
+              />
               <TextField
                 size="small"
                 placeholder="Search assignments..."
                 value={beatFilters.search}
                 onChange={(e) => setBeatFilters({...beatFilters, search: e.target.value})}
-                sx={{ width: 250 }}
+                sx={{ width: 200 }}
                 InputProps={{
                   startAdornment: <SearchIcon sx={{ mr: 1, color: 'text.secondary' }} />
                 }}
@@ -634,6 +659,14 @@ const DriverAssignmentPage: React.FC = () => {
                   <MenuItem value="cancelled">Cancelled</MenuItem>
                 </Select>
               </FormControl>
+              <Button
+                variant={showOnlyUnassigned ? "contained" : "outlined"}
+                size="small"
+                onClick={() => setShowOnlyUnassigned(!showOnlyUnassigned)}
+                sx={{ minWidth: 140 }}
+              >
+                {showOnlyUnassigned ? "Unassigned" : "All Trips"}
+              </Button>
             </Stack>
             <Stack direction="row" spacing={2}>
               <Button
@@ -670,14 +703,25 @@ const DriverAssignmentPage: React.FC = () => {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {beats.length === 0 ? (
-                    <TableRow>
-                      <TableCell colSpan={10} align="center" sx={{ py: 3 }}>
-                        No beat assignments found. Assign drivers to trips to see them here.
-                      </TableCell>
-                    </TableRow>
-                  ) : (
-                    beats.map((beat: any) => {
+                  {(() => {
+                    // Filter trips based on toggle
+                    const filteredBeats = showOnlyUnassigned 
+                      ? beats.filter(beat => !beat.assigned_driver)
+                      : beats;
+                    
+                    if (filteredBeats.length === 0) {
+                      return (
+                        <TableRow>
+                          <TableCell colSpan={10} align="center" sx={{ py: 3 }}>
+                            {showOnlyUnassigned 
+                              ? 'No unassigned trips found for the selected date range.'
+                              : 'No trips found for the selected date range.'}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    }
+                    
+                    return filteredBeats.map((beat: any) => {
                       const canEdit = beat.trip_status !== 'on-route' && 
                                      beat.trip_status !== 'ready_for_settlement' && 
                                      beat.trip_status !== 'settled' && 
@@ -731,8 +775,8 @@ const DriverAssignmentPage: React.FC = () => {
                           </TableCell>
                         </TableRow>
                       );
-                    })
-                  )}
+                    });
+                  })()}
                 </TableBody>
               </Table>
             </TableContainer>
@@ -932,16 +976,6 @@ const DriverAssignmentPage: React.FC = () => {
                 ))}
               </Select>
             </FormControl>
-
-            <TextField
-              fullWidth
-              label="Notes"
-              multiline
-              rows={3}
-              value={beatForm.notes}
-              onChange={(e) => setBeatForm({...beatForm, notes: e.target.value})}
-              placeholder="Optional notes about this assignment..."
-            />
           </Stack>
         </DialogContent>
         <DialogActions>

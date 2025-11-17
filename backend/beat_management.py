@@ -227,18 +227,26 @@ def delete_app_user(user_id):
 @beat_management_bp.route('/beats', methods=['GET'])
 @jwt_required()
 def get_beat_assignments():
-    """Get trip assignments (beats) - trips with assigned drivers"""
+    """Get trip assignments (beats) - all trips with optional date range filtering"""
     try:
         page = request.args.get('page', 1, type=int)
         per_page = request.args.get('per_page', 10, type=int)
         search = request.args.get('search', '', type=str)
         status = request.args.get('status', 'All', type=str)
         city = request.args.get('city', 'All', type=str)
+        date_from = request.args.get('dateFrom', '', type=str)
+        date_to = request.args.get('dateTo', '', type=str)
         
-        logger.info(f"🔍 Get beat assignments - page={page}, search='{search}', status='{status}', city='{city}'")
+        logger.info(f"🔍 Get beat assignments - page={page}, search='{search}', status='{status}', city='{city}', dateFrom='{date_from}', dateTo='{date_to}'")
         
-        # Build query for trips with assigned drivers
-        query = db.session.query(Trip).filter(Trip.assigned_driver.isnot(None))
+        # Build query for ALL trips (removed assigned_driver filter)
+        query = db.session.query(Trip)
+        
+        # Filter by date range
+        if date_from:
+            query = query.filter(func.date(Trip.trip_date) >= date_from)
+        if date_to:
+            query = query.filter(func.date(Trip.trip_date) <= date_to)
         
         # Filter by city
         if city and city != 'All':
@@ -250,11 +258,13 @@ def get_beat_assignments():
         
         # Search by driver name or trip details
         if search:
-            query = query.join(AppUser, Trip.assigned_driver == AppUser.user_id).filter(
+            # Left join to include trips without assigned drivers
+            query = query.outerjoin(AppUser, Trip.assigned_driver == AppUser.user_id).filter(
                 or_(
                     AppUser.name.ilike(f'%{search}%'),
                     Trip.trip_city.ilike(f'%{search}%'),
-                    Trip.trip_type.ilike(f'%{search}%')
+                    Trip.trip_type.ilike(f'%{search}%'),
+                    Trip.trip_vehicle_id.ilike(f'%{search}%')
                 )
             )
         
