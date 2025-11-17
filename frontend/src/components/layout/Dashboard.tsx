@@ -48,6 +48,7 @@ import DriverAssignmentPage from '../orders/DriverAssignmentPage';
 import ContractsDashboard from '../contracts/ContractsDashboard';
 import WarehouseLoadoutPage from '../warehouse/WarehouseLoadoutPage';
 import SyncFromLive from '../admin/SyncFromLive';
+import UserManagement from '../admin/UserManagement';
 import InwardStock from '../inventory/InwardStock';
 import StoresManagement from '../stores/StoresManagement';
 
@@ -138,6 +139,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <ContractsDashboard />;
       case 'stores-management':
         return <StoresManagement />;
+      case 'user-management':
+        return <UserManagement />;
       case 'sync-from-live':
         return <SyncFromLive />;
       default:
@@ -614,7 +617,16 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                 '&:hover': {
                   backgroundColor: 'rgba(255,255,255,0.15)',
                 },
+                '&.Mui-selected': {
+                  backgroundColor: 'rgba(255,255,255,0.25)',
+                  borderLeft: '3px solid white',
+                  '&:hover': {
+                    backgroundColor: 'rgba(255,255,255,0.3)',
+                  },
+                },
               }}
+              onClick={() => handleMenuItemClick('user-management')}
+              selected={activeView === 'user-management'}
             >
               <ListItemIcon sx={{ minWidth: 40 }}>
                 <People sx={{ fontSize: 20 }} />
