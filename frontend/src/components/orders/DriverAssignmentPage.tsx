@@ -45,6 +45,7 @@ import {
   Assignment as AssignmentIcon,
   Visibility as VisibilityIcon
 } from '@mui/icons-material';
+import { Switch, FormControlLabel } from '@mui/material';
 
 import { beatManagementService } from '../../services/beatManagementService';
 import RouteOptimizationModal from './RouteOptimizationModal';
@@ -659,14 +660,15 @@ const DriverAssignmentPage: React.FC = () => {
                   <MenuItem value="cancelled">Cancelled</MenuItem>
                 </Select>
               </FormControl>
-              <Button
-                variant={showOnlyUnassigned ? "contained" : "outlined"}
-                size="small"
-                onClick={() => setShowOnlyUnassigned(!showOnlyUnassigned)}
-                sx={{ minWidth: 140 }}
-              >
-                {showOnlyUnassigned ? "Unassigned" : "All Trips"}
-              </Button>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Typography variant="body2" color="text.secondary">Unassigned Only</Typography>
+                <Switch
+                  checked={!showOnlyUnassigned}
+                  onChange={(e) => setShowOnlyUnassigned(!e.target.checked)}
+                  color="primary"
+                />
+                <Typography variant="body2" color="text.secondary">All Trips</Typography>
+              </Box>
             </Stack>
             <Stack direction="row" spacing={2}>
               <Button
