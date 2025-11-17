@@ -18,14 +18,18 @@ class InvoiceParser:
         Args:
             json_string: JSON string from Vertex AI
         """
+        import logging
+        logger = logging.getLogger(__name__)
+        
         # Clean the JSON string
-        cleaned = json_string.replace("```json", "").replace("```", "")
-        cleaned = cleaned.replace("Table Body", "TableBody")
-        cleaned = cleaned.replace("Table Summary", "TableSummary")
+        cleaned = json_string.replace("```json", "").replace("```", "").strip()
         
         try:
             self.data = json.loads(cleaned)
+            logger.info(f"✅ Parsed JSON successfully. Keys: {list(self.data.keys())}")
         except json.JSONDecodeError as e:
+            logger.error(f"❌ JSON parse error: {str(e)}")
+            logger.error(f"First 500 chars: {cleaned[:500]}")
             raise ValueError(f"Invalid JSON from AI: {str(e)}")
     
     def get_header(self, key: str) -> Optional[str]:
@@ -43,10 +47,17 @@ class InvoiceParser:
     def get_summary(self, key: str) -> Optional[str]:
         """Extract summary field value"""
         try:
-            if 'TableSummary' in self.data and self.data['TableSummary']:
-                summary = self.data['TableSummary'][0] if isinstance(
-                    self.data['TableSummary'], list
-                ) else self.data['TableSummary']
+            # Try both "Table Summary" (new format) and "TableSummary" (old format)
+            summary_key = None
+            if 'Table Summary' in self.data:
+                summary_key = 'Table Summary'
+            elif 'TableSummary' in self.data:
+                summary_key = 'TableSummary'
+            
+            if summary_key and self.data[summary_key]:
+                summary = self.data[summary_key][0] if isinstance(
+                    self.data[summary_key], list
+                ) else self.data[summary_key]
                 return summary.get(key)
         except (KeyError, IndexError, AttributeError):
             return None
@@ -55,11 +66,23 @@ class InvoiceParser:
     def get_table_body_rows(self) -> List[Dict[str, str]]:
         """Extract all table body rows"""
         try:
-            if 'TableBody' in self.data and self.data['TableBody']:
+            # Try both "Table Body" (new format) and "TableBody" (old format)
+            if 'Table Body' in self.data and self.data['Table Body']:
+                return self.data['Table Body']
+            elif 'TableBody' in self.data and self.data['TableBody']:
                 return self.data['TableBody']
             return []
         except (KeyError, AttributeError):
             return []
+    
+    def get_remarks(self) -> Optional[str]:
+        """Extract remarks field (top-level in new format)"""
+        try:
+            if 'Remarks' in self.data:
+                return self.data['Remarks']
+        except (KeyError, AttributeError):
+            pass
+        return None
     
     def get_table_values(self, key: str) -> List[str]:
         """Extract specific column values from table"""
@@ -91,7 +114,8 @@ class InvoiceDataModel:
         
         # Summary fields
         self.total_amount = self._parse_amount(parser.get_summary("Total Amount"))
-        self.remarks = parser.get_summary("Remarks")
+        # Try remarks from summary first, then top-level
+        self.remarks = parser.get_summary("Remarks") or parser.get_remarks()
         
         # Line items
         self.line_items = self._parse_line_items()
@@ -144,8 +168,12 @@ class InvoiceDataModel:
     
     def _parse_line_items(self) -> List[Dict[str, Any]]:
         """Parse table body rows into line items"""
+        import logging
+        logger = logging.getLogger(__name__)
+        
         items = []
         rows = self.parser.get_table_body_rows()
+        logger.info(f"📦 Parsing {len(rows)} line items from Table Body")
         
         for row in rows:
             item = {

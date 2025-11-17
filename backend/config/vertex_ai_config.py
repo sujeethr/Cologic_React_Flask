@@ -54,9 +54,21 @@ Table Summary:
 
 def get_extraction_prompt():
     """
-    Get AI extraction prompt from database settings or use default.
-    TODO: Implement fetching from inventory.settings table
+    Get AI extraction prompt from database (matching C# implementation)
     """
-    # For now, return default prompt
-    # Later, fetch from: SELECT setting_value FROM inventory.settings WHERE setting_code = 'VERTEX_SECONDARY_PROMPT'
+    try:
+        import psycopg2
+        conn = psycopg2.connect('postgresql://postgres:postgres123@127.0.0.1:5432/cologictest')
+        cur = conn.cursor()
+        cur.execute("SELECT setting_value FROM inventory.settings WHERE setting_code = 'VERTEX_SECONDARY_PROMPT'")
+        row = cur.fetchone()
+        cur.close()
+        conn.close()
+        
+        if row and row[0]:
+            return row[0]
+    except Exception as e:
+        print(f"Warning: Could not fetch prompt from database: {e}")
+    
+    # Fallback to default
     return DEFAULT_EXTRACTION_PROMPT

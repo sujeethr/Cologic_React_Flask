@@ -118,11 +118,16 @@ class VertexAIClient:
             )
             
             # Generate content
+            logger.info("Sending request to Vertex AI...")
             response = self.client.generate_content(request)
+            
+            logger.info(f"Response received. Candidates count: {len(response.candidates) if response.candidates else 0}")
             
             # Extract text from response
             if response.candidates:
                 response_text = response.candidates[0].content.parts[0].text
+                logger.info(f"📝 Raw AI response (first 500 chars): {response_text[:500]}")
+                logger.info(f"📝 Full AI response length: {len(response_text)} characters")
                 return response_text
             else:
                 raise Exception("No response from Vertex AI model")
