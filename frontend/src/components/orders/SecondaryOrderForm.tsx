@@ -312,9 +312,35 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
       });
 
       // Set other fields
+      // Parse invoice date and calculate delivery date (invoice date + 1 day)
+      let orderDate = new Date();
+      let deliveryDate = new Date();
+      
+      if (prefillData.invoiceDate) {
+        try {
+          // Handle formats like "12/11//2025" (with double slash) or "12/11/2025"
+          const cleanedDate = prefillData.invoiceDate.replace(/\/+/g, '/'); // Replace multiple slashes with single
+          const [day, month, year] = cleanedDate.split('/').map(part => parseInt(part, 10));
+          
+          if (day && month && year) {
+            orderDate = new Date(year, month - 1, day); // month is 0-indexed
+            deliveryDate = new Date(year, month - 1, day + 1); // Add 1 day
+            console.log('📅 Dates set from invoice:', {
+              invoiceDate: prefillData.invoiceDate,
+              orderDate: orderDate.toLocaleDateString(),
+              deliveryDate: deliveryDate.toLocaleDateString()
+            });
+          }
+        } catch (error) {
+          console.error('❌ Error parsing invoice date:', error);
+        }
+      }
+      
       setFormData(prev => ({
         ...prev,
         orderNumber: prefillData.invoiceNumber || generateOrderNumber(),
+        orderDate: orderDate,
+        deliveryDate: deliveryDate,
         remarks: prefillData.remarks || '',
         totalAmount: prefillData.totalAmount || 0,
       }));
@@ -1006,19 +1032,6 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                 onChange={(e) => setFormData(prev => ({ ...prev, orderDate: new Date(e.target.value) }))}
                 InputLabelProps={{ shrink: true }}
               />
-              <FormControl fullWidth>
-                <InputLabel>Priority</InputLabel>
-                <Select
-                  value={formData.priority}
-                  label="Priority"
-                  onChange={(e) => setFormData(prev => ({ ...prev, priority: e.target.value }))}
-                >
-                  <MenuItem value="Low">Low</MenuItem>
-                  <MenuItem value="Normal">Normal</MenuItem>
-                  <MenuItem value="High">High</MenuItem>
-                  <MenuItem value="Urgent">Urgent</MenuItem>
-                </Select>
-              </FormControl>
             </Stack>
 
             {/* Location & Store Selection */}
@@ -1112,38 +1125,6 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
               </FormControl>
 
               <FormControl fullWidth>
-                <Autocomplete
-                  options={dropdownData.warehouses}
-                  getOptionLabel={(option) => option.Value}
-                  isOptionEqualToValue={(option, value) => option.Key === value.Key}
-                  value={formData.warehouse}
-                  onChange={(_, newValue) => handleWarehouseChange(newValue)}
-                  loading={loading.warehouses}
-                  disabled={!formData.city}
-                  renderOption={(props, option) => (
-                    <Box component="li" {...props} key={option.Key}>
-                      {option.Value}
-                    </Box>
-                  )}
-                  renderInput={(params) => (
-                    <TextField
-                      {...params}
-                      label="Warehouse"
-                      InputProps={{
-                        ...params.InputProps,
-                        endAdornment: (
-                          <>
-                            {loading.warehouses ? <CircularProgress color="inherit" size={20} /> : null}
-                            {params.InputProps.endAdornment}
-                          </>
-                        ),
-                      }}
-                    />
-                  )}
-                />
-              </FormControl>
-
-              <FormControl fullWidth>
                 <TextField
                   label="Store Name *"
                   value={formData.store?.Value || ''}
@@ -1174,11 +1155,9 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                   }
                 />
               </FormControl>
-            </Stack>
 
-            <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
               <TextField
-                fullWidth
+                sx={{ maxWidth: { md: '300px' } }}
                 label="Delivery Date"
                 type="date"
                 value={formData.deliveryDate.toISOString().split('T')[0]}
@@ -1386,26 +1365,50 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                       </tr>
                     </thead>
                     <tbody>
-                      {lineItems.map((item, index) => (
-                        <tr key={index}>
-                          <td style={{ padding: '8px', border: '1px solid #ddd' }}>{item.line_number}</td>
-                          <td style={{ padding: '8px', border: '1px solid #ddd' }}>{item.product_name}</td>
-                          <td style={{ padding: '8px', border: '1px solid #ddd' }}>{item.batch_code || '-'}</td>
-                          <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.quantity}</td>
-                          <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.unit_price.toFixed(2)}</td>
-                          <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.total_amount.toFixed(2)}</td>
-                          <td style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>
-                            <Button
-                              size="small"
-                              color="error"
-                              onClick={() => removeLineItem(index)}
-                              startIcon={<ClearIcon />}
-                            >
-                              Remove
-                            </Button>
-                          </td>
-                        </tr>
-                      ))}
+                      {lineItems.map((item, index) => {
+                        // Determine product name color based on match confidence
+                        const isMatched = item.match_confidence && item.match_confidence >= 70;
+                        const productNameColor = isMatched ? '#2e7d32' : '#d32f2f'; // green for matched, red for unmatched
+                        const hasMatchData = item.match_confidence !== undefined;
+                        
+                        return (
+                          <tr key={index}>
+                            <td style={{ padding: '8px', border: '1px solid #ddd' }}>{item.line_number}</td>
+                            <td style={{ 
+                              padding: '8px', 
+                              border: '1px solid #ddd',
+                              color: hasMatchData ? productNameColor : 'inherit',
+                              fontWeight: hasMatchData ? 500 : 'normal'
+                            }}>
+                              {item.product_name}
+                              {hasMatchData && item.match_type && (
+                                <span style={{ 
+                                  fontSize: '0.75rem', 
+                                  marginLeft: '8px', 
+                                  color: '#666',
+                                  fontWeight: 'normal'
+                                }}>
+                                  ({item.match_type})
+                                </span>
+                              )}
+                            </td>
+                            <td style={{ padding: '8px', border: '1px solid #ddd' }}>{item.batch_code || '-'}</td>
+                            <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.quantity}</td>
+                            <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.unit_price.toFixed(2)}</td>
+                            <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.total_amount.toFixed(2)}</td>
+                            <td style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>
+                              <Button
+                                size="small"
+                                color="error"
+                                onClick={() => removeLineItem(index)}
+                                startIcon={<ClearIcon />}
+                              >
+                                Remove
+                              </Button>
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </Box>

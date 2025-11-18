@@ -29,6 +29,9 @@ export interface SecondaryOrderDetail {
   total_amount: number;
   manufacturing_date?: string;
   expiry_date?: string;
+  // AI matching metadata
+  match_confidence?: number;
+  match_type?: string;
 }
 
 export interface SecondaryOrder {
