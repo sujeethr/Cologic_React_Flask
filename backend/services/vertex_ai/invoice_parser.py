@@ -34,19 +34,60 @@ class InvoiceParser:
             raise ValueError(f"Invalid JSON from AI: {str(e)}")
     
     def get_header(self, key: str) -> Optional[str]:
-        """Extract header field value"""
+        """Extract header field value (supports old, verbose bbox, and compact bbox formats)"""
         try:
             if 'Header' in self.data and self.data['Header']:
                 header = self.data['Header'][0] if isinstance(
                     self.data['Header'], list
                 ) else self.data['Header']
-                return header.get(key)
+                
+                field = header.get(key)
+                # Compact format: {"v": "...", "b": [...]}
+                if isinstance(field, dict) and 'v' in field:
+                    return field['v']
+                # Verbose format: {"value": "...", "bbox": {...}}
+                if isinstance(field, dict) and 'value' in field:
+                    return field['value']
+                # Old format: direct string value
+                return field
+        except (KeyError, IndexError, AttributeError):
+            return None
+        return None
+    
+    def get_header_with_bbox(self, key: str) -> Optional[Dict[str, Any]]:
+        """Extract header field with bounding box data (supports compact and verbose formats)"""
+        try:
+            if 'Header' in self.data and self.data['Header']:
+                header = self.data['Header'][0] if isinstance(
+                    self.data['Header'], list
+                ) else self.data['Header']
+                
+                field = header.get(key)
+                # Compact format: {"v": "...", "b": [x, y, w, h, p]}
+                if isinstance(field, dict) and 'v' in field and 'b' in field:
+                    bbox_array = field['b']
+                    return {
+                        'value': field['v'],
+                        'bbox': {
+                            'x': bbox_array[0],
+                            'y': bbox_array[1],
+                            'width': bbox_array[2],
+                            'height': bbox_array[3],
+                            'page': bbox_array[4]
+                        } if bbox_array and len(bbox_array) >= 5 else None
+                    }
+                # Verbose format: {"value": "...", "bbox": {...}}
+                if isinstance(field, dict) and 'value' in field:
+                    return field
+                # Old format: convert to new format without bbox
+                if field:
+                    return {'value': field, 'bbox': None}
         except (KeyError, IndexError, AttributeError):
             return None
         return None
     
     def get_summary(self, key: str) -> Optional[str]:
-        """Extract summary field value"""
+        """Extract summary field value (supports old, verbose bbox, and compact bbox formats)"""
         try:
             # Try both "Table Summary" (new format) and "TableSummary" (old format)
             summary_key = None
@@ -59,7 +100,54 @@ class InvoiceParser:
                 summary = self.data[summary_key][0] if isinstance(
                     self.data[summary_key], list
                 ) else self.data[summary_key]
-                return summary.get(key)
+                
+                field = summary.get(key)
+                # Compact format: {"v": "...", "b": [...]}
+                if isinstance(field, dict) and 'v' in field:
+                    return field['v']
+                # Verbose format: {"value": "...", "bbox": {...}}
+                if isinstance(field, dict) and 'value' in field:
+                    return field['value']
+                # Old format: direct string value
+                return field
+        except (KeyError, IndexError, AttributeError):
+            return None
+        return None
+    
+    def get_summary_with_bbox(self, key: str) -> Optional[Dict[str, Any]]:
+        """Extract summary field with bounding box data (supports compact and verbose formats)"""
+        try:
+            summary_key = None
+            if 'Table Summary' in self.data:
+                summary_key = 'Table Summary'
+            elif 'TableSummary' in self.data:
+                summary_key = 'TableSummary'
+            
+            if summary_key and self.data[summary_key]:
+                summary = self.data[summary_key][0] if isinstance(
+                    self.data[summary_key], list
+                ) else self.data[summary_key]
+                
+                field = summary.get(key)
+                # Compact format: {"v": "...", "b": [x, y, w, h, p]}
+                if isinstance(field, dict) and 'v' in field and 'b' in field:
+                    bbox_array = field['b']
+                    return {
+                        'value': field['v'],
+                        'bbox': {
+                            'x': bbox_array[0],
+                            'y': bbox_array[1],
+                            'width': bbox_array[2],
+                            'height': bbox_array[3],
+                            'page': bbox_array[4]
+                        } if bbox_array and len(bbox_array) >= 5 else None
+                    }
+                # Verbose format: {"value": "...", "bbox": {...}}
+                if isinstance(field, dict) and 'value' in field:
+                    return field
+                # Old format: convert to new format without bbox
+                if field:
+                    return {'value': field, 'bbox': None}
         except (KeyError, IndexError, AttributeError):
             return None
         return None
@@ -121,6 +209,9 @@ class InvoiceDataModel:
         
         # Line items
         self.line_items = self._parse_line_items()
+        
+        # Bounding boxes - extract with bbox data
+        self.bounding_boxes = self._extract_bounding_boxes()
     
     def _parse_date(self, date_str: Optional[str]) -> Optional[str]:
         """Parse date string to dd/MM/yyyy format"""
@@ -141,8 +232,8 @@ class InvoiceDataModel:
         except Exception:
             return date_str
     
-    def _parse_amount(self, amount_str: Optional[str]) -> Optional[int]:
-        """Parse amount string to integer"""
+    def _parse_amount(self, amount_str: Optional[str]) -> Optional[float]:
+        """Parse amount string to float"""
         if not amount_str:
             return None
         
@@ -150,7 +241,7 @@ class InvoiceDataModel:
             # Remove currency symbols, commas, etc.
             cleaned = re.sub(r'[^\d.]', '', str(amount_str))
             if cleaned:
-                return int(float(cleaned))
+                return float(cleaned)
             return None
         except (ValueError, TypeError):
             return None
@@ -178,17 +269,84 @@ class InvoiceDataModel:
         logger.info(f"📦 Parsing {len(rows)} line items from Table Body")
         
         for row in rows:
+            # Handle old format (direct values), verbose bbox, and compact bbox
+            def get_value(field):
+                val = row.get(field, '')
+                # Compact format: {"v": "...", "b": [...]}
+                if isinstance(val, dict) and 'v' in val:
+                    return val['v']
+                # Verbose format: {"value": "...", "bbox": {...}}
+                if isinstance(val, dict) and 'value' in val:
+                    return val['value']
+                # Old format: direct value
+                return val
+            
             item = {
-                'product_name': row.get('Item', ''),
-                'barcode': row.get('barcode', ''),
-                'quantity': self._parse_quantity(row.get('Qty')),
-                'rate': self._parse_amount(row.get('Rate')),
-                'manufacturing_date': self._parse_date(row.get('ManufacturingDate')),
-                'expiry_date': self._parse_date(row.get('ExpiryDate'))
+                'product_name': get_value('Item'),
+                'barcode': get_value('barcode'),
+                'quantity': self._parse_quantity(get_value('Qty')),
+                'rate': self._parse_amount(get_value('Rate')),
+                'manufacturing_date': self._parse_date(get_value('ManufacturingDate')),
+                'expiry_date': self._parse_date(get_value('ExpiryDate'))
             }
             items.append(item)
         
         return items
+    
+    def _extract_bounding_boxes(self) -> Dict[str, Any]:
+        """Extract bounding box data from parsed response (handles compact and verbose formats)"""
+        import logging
+        logger = logging.getLogger(__name__)
+        
+        bbox_data = {
+            'header': {},
+            'line_items': [],
+            'summary': {}
+        }
+        
+        # Extract header bounding boxes
+        header_fields = ['Biller', 'Biller Address', 'Billed to', 'Billed to Address', 
+                        'Invoice Number', 'Invoice Date', 'GSTIN', 'City']
+        for field in header_fields:
+            field_data = self.parser.get_header_with_bbox(field)
+            if field_data and field_data.get('bbox'):
+                bbox_data['header'][field] = field_data['bbox']
+        
+        # Extract line item bounding boxes (handles both compact and verbose formats)
+        rows = self.parser.get_table_body_rows()
+        for row in rows:
+            row_bboxes = {}
+            for field in ['Item', 'HSN', 'Qty', 'Rate']:  # Reduced fields for compact format
+                field_val = row.get(field)
+                
+                # Compact format: {"v": "...", "b": [x, y, w, h, p]}
+                if isinstance(field_val, dict) and 'b' in field_val:
+                    bbox_array = field_val['b']
+                    if bbox_array and len(bbox_array) >= 5:
+                        row_bboxes[field] = {
+                            'x': bbox_array[0],
+                            'y': bbox_array[1],
+                            'width': bbox_array[2],
+                            'height': bbox_array[3],
+                            'page': bbox_array[4]
+                        }
+                # Verbose format: {"value": "...", "bbox": {...}}
+                elif isinstance(field_val, dict) and field_val.get('bbox'):
+                    row_bboxes[field] = field_val['bbox']
+            
+            if row_bboxes:
+                bbox_data['line_items'].append(row_bboxes)
+        
+        # Extract summary bounding boxes
+        summary_fields = ['Total Amount', 'CGST', 'SGST']  # Reduced fields
+        for field in summary_fields:
+            field_data = self.parser.get_summary_with_bbox(field)
+            if field_data and field_data.get('bbox'):
+                bbox_data['summary'][field] = field_data['bbox']
+        
+        logger.info(f"📍 Extracted bounding boxes: {len(bbox_data['header'])} header, {len(bbox_data['line_items'])} line items, {len(bbox_data['summary'])} summary")
+        
+        return bbox_data
     
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary"""
@@ -205,5 +363,6 @@ class InvoiceDataModel:
                 'total_amount': self.total_amount,
                 'remarks': self.remarks
             },
-            'line_items': self.line_items
+            'line_items': self.line_items,
+            'bounding_boxes': self.bounding_boxes
         }

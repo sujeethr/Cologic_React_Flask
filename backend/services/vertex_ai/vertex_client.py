@@ -103,6 +103,13 @@ class VertexAIClient:
             
             logger.info("File part created successfully")
             
+            # Create generation config with higher output token limit
+            generation_config = aiplatform_v1.GenerationConfig(
+                max_output_tokens=8192,  # Increase from default
+                temperature=0.2,
+                top_p=0.8,
+            )
+            
             # Create the request
             request = aiplatform_v1.GenerateContentRequest(
                 model=model_path,
@@ -114,7 +121,8 @@ class VertexAIClient:
                             file_part
                         ]
                     )
-                ]
+                ],
+                generation_config=generation_config
             )
             
             # Generate content

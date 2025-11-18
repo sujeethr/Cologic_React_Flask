@@ -105,6 +105,11 @@ interface PrefillData {
     matched_fields: number;
     match_percentage: number;
   };
+  boundingBoxes?: {
+    header: Record<string, { x: number; y: number; width: number; height: number; page: number }>;
+    line_items: Array<Record<string, { x: number; y: number; width: number; height: number; page: number }>>;
+    summary: Record<string, { x: number; y: number; width: number; height: number; page: number }>;
+  };
 }
 
 interface SecondaryOrderFormProps {
@@ -113,11 +118,15 @@ interface SecondaryOrderFormProps {
   existingOrder?: any; // Using any for now since SecondaryOrder interface needs to match backend structure
   prefillData?: PrefillData | null; // AI-extracted invoice data
   showMatchBadges?: boolean; // Show confidence indicators
+  onFieldHover?: (fieldName: string | null) => void; // Callback for field hover
+  onLineItemHover?: (index: number | null) => void; // Callback for line item hover
 }
 
 const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ 
   onClose, 
-  editMode = false, 
+  editMode = false,
+  onFieldHover,
+  onLineItemHover, 
   existingOrder,
   prefillData = null,
   showMatchBadges = false
@@ -234,6 +243,18 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
         city: extractedCityName, 
         store: extractedStoreName 
       });
+      
+      // Log bounding boxes if available
+      if (prefillData.boundingBoxes) {
+        console.log('📍 Bounding boxes received:', {
+          header: Object.keys(prefillData.boundingBoxes.header).length,
+          line_items: prefillData.boundingBoxes.line_items.length,
+          summary: Object.keys(prefillData.boundingBoxes.summary).length
+        });
+        console.log('📍 Full bounding boxes:', prefillData.boundingBoxes);
+      } else {
+        console.log('⚠️ No bounding boxes in prefillData');
+      }
 
       // Load brands once and match
       ordersApiService.getDropdownBrands().then(brandsResponse => {
@@ -1023,6 +1044,8 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                 value={formData.orderNumber}
                 onChange={(e) => setFormData(prev => ({ ...prev, orderNumber: e.target.value }))}
                 disabled
+                onMouseEnter={() => onFieldHover?.('Invoice Number')}
+                onMouseLeave={() => onFieldHover?.(null)}
               />
               <TextField
                 fullWidth
@@ -1031,6 +1054,8 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                 value={formData.orderDate.toISOString().split('T')[0]}
                 onChange={(e) => setFormData(prev => ({ ...prev, orderDate: new Date(e.target.value) }))}
                 InputLabelProps={{ shrink: true }}
+                onMouseEnter={() => onFieldHover?.('Invoice Date')}
+                onMouseLeave={() => onFieldHover?.(null)}
               />
             </Stack>
 
@@ -1042,7 +1067,11 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
             </Divider>
 
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
-              <FormControl fullWidth>
+              <FormControl 
+                fullWidth
+                onMouseEnter={() => onFieldHover?.('Biller')}
+                onMouseLeave={() => onFieldHover?.(null)}
+              >
                 <Autocomplete
                   freeSolo
                   options={dropdownData.brands}
@@ -1088,7 +1117,11 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                 />
               </FormControl>
 
-              <FormControl fullWidth>
+              <FormControl 
+                fullWidth
+                onMouseEnter={() => onFieldHover?.('City')}
+                onMouseLeave={() => onFieldHover?.(null)}
+              >
                 <Autocomplete
                   options={dropdownData.cities}
                   getOptionLabel={(option) => option.Value}
@@ -1124,7 +1157,11 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                 />
               </FormControl>
 
-              <FormControl fullWidth>
+              <FormControl 
+                fullWidth
+                onMouseEnter={() => onFieldHover?.('Billed to')}
+                onMouseLeave={() => onFieldHover?.(null)}
+              >
                 <TextField
                   label="Store Name *"
                   value={formData.store?.Value || ''}
@@ -1163,6 +1200,8 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                 value={formData.deliveryDate.toISOString().split('T')[0]}
                 onChange={(e) => setFormData(prev => ({ ...prev, deliveryDate: new Date(e.target.value) }))}
                 InputLabelProps={{ shrink: true }}
+                onMouseEnter={() => onFieldHover?.('Invoice Date')}
+                onMouseLeave={() => onFieldHover?.(null)}
               />
             </Stack>
 
@@ -1372,7 +1411,12 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                         const hasMatchData = item.match_confidence !== undefined;
                         
                         return (
-                          <tr key={index}>
+                          <tr 
+                            key={index}
+                            onMouseEnter={() => onLineItemHover?.(index)}
+                            onMouseLeave={() => onLineItemHover?.(null)}
+                            style={{ cursor: 'pointer' }}
+                          >
                             <td style={{ padding: '8px', border: '1px solid #ddd' }}>{item.line_number}</td>
                             <td style={{ 
                               padding: '8px', 
@@ -1394,7 +1438,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                             </td>
                             <td style={{ padding: '8px', border: '1px solid #ddd' }}>{item.batch_code || '-'}</td>
                             <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.quantity}</td>
-                            <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.unit_price.toFixed(2)}</td>
+                            <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.unit_price}</td>
                             <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.total_amount.toFixed(2)}</td>
                             <td style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>
                               <Button
@@ -1414,7 +1458,11 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                 </Box>
 
                 {/* Order Summary */}
-                <Box sx={{ mt: 2, p: 2, bgcolor: 'primary.main', color: 'white', borderRadius: 1 }}>
+                <Box 
+                  sx={{ mt: 2, p: 2, bgcolor: 'primary.main', color: 'white', borderRadius: 1 }}
+                  onMouseEnter={() => onFieldHover?.('Total Amount')}
+                  onMouseLeave={() => onFieldHover?.(null)}
+                >
                   <Stack direction="row" justifyContent="space-between">
                     <Typography variant="subtitle2">
                       Total Items: {lineItems.length} | Total Quantity: {calculateOrderTotals().totalQuantity}

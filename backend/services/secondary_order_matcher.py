@@ -242,6 +242,9 @@ class SecondaryOrderMatcher:
             best_match = None
             best_score = 0
             
+            # Collect all candidates with their scores
+            candidates = []
+            
             for product in products:
                 if not product.product_name:
                     continue
@@ -255,22 +258,42 @@ class SecondaryOrderMatcher:
                         is_exact=True
                     )
                 
-                # Fuzzy match using token_sort_ratio (better for products with varying word order)
-                score = fuzz.token_sort_ratio(product_name.lower(), product.product_name.lower())
+                # Calculate multiple fuzzy match scores
+                token_sort_score = fuzz.token_sort_ratio(product_name.lower(), product.product_name.lower())
+                ratio_score = fuzz.ratio(product_name.lower(), product.product_name.lower())
+                token_set_score = fuzz.token_set_ratio(product_name.lower(), product.product_name.lower())
                 
-                if score > best_score:
-                    best_score = score
-                    best_match = product
+                # Use the maximum score (most lenient match)
+                score = max(token_sort_score, ratio_score, token_set_score)
+                
+                if score >= MATCH_THRESHOLD:
+                    candidates.append({
+                        'product': product,
+                        'score': score
+                    })
+                    logger.info(f"🔍 Product candidate: '{product.product_name}' -> score: {score}% (token_sort:{token_sort_score}, ratio:{ratio_score}, token_set:{token_set_score}) for input: '{product_name}'")
             
-            if best_match and best_score >= MATCH_THRESHOLD:
+            # Sort candidates by score (highest first)
+            candidates.sort(key=lambda x: x['score'], reverse=True)
+            
+            # Log all candidates for debugging
+            if candidates:
+                logger.info(f"📊 Found {len(candidates)} candidates for '{product_name}':")
+                for i, candidate in enumerate(candidates[:5]):  # Show top 5
+                    logger.info(f"  {i+1}. {candidate['product'].product_name} ({candidate['score']}%)")
+            
+            # Return the best match
+            if candidates:
+                best_candidate = candidates[0]
+                logger.info(f"✅ Selected best match: '{best_candidate['product'].product_name}' ({best_candidate['score']}%)")
                 return MatchResult(
-                    matched_id=best_match.product_id,
-                    matched_name=best_match.product_name,
-                    confidence=best_score,
+                    matched_id=best_candidate['product'].product_id,
+                    matched_name=best_candidate['product'].product_name,
+                    confidence=best_candidate['score'],
                     is_exact=False
                 )
             
-            logger.warning(f"No product match found for '{product_name}' (best: {best_score}%)")
+            logger.warning(f"No product match found for '{product_name}' (threshold: {MATCH_THRESHOLD}%)")
             return None
             
         except Exception as e:

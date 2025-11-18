@@ -211,13 +211,20 @@ def process_invoice(upload_id: str):
         logger.info(f"   Biller: '{header_original.get('biller')}' → {header_matched.get('brand')}")
         logger.info(f"   Store: '{header_original.get('billed_to')}' → {header_matched.get('store')}")
         logger.info(f"   Match Quality: {match_quality.get('matched_fields')}/{match_quality.get('total_fields')} ({match_quality.get('match_percentage')}%)")
+        
+        # Log bounding box info if available
+        if 'bounding_boxes' in parsed_data:
+            bbox = parsed_data['bounding_boxes']
+            logger.info(f"📍 Bounding Boxes: {len(bbox.get('header', {}))} header, {len(bbox.get('line_items', []))} line items, {len(bbox.get('summary', {}))} summary")
+        
         logger.info("=" * 80)
         
         return jsonify({
             'upload_id': upload_id,
             'status': 'completed',
             'data': parsed_data,
-            'matched_data': matched_data
+            'matched_data': matched_data,
+            'bounding_boxes': parsed_data.get('bounding_boxes', None)
         }), 200
         
     except Exception as e:

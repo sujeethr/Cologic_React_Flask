@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X } from 'lucide-react';
 import PDFViewer from '../PDFViewer';
+import PDFViewerWithOverlay from '../PDFViewerWithOverlay';
 import MatchBadge from '../MatchBadge';
 import SecondaryOrderForm from './SecondaryOrderForm';
 
@@ -87,6 +88,9 @@ const InvoiceProcessor: React.FC<InvoiceProcessorProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [invoiceData, setInvoiceData] = useState<InvoiceData | null>(null);
   const [matchedData, setMatchedData] = useState<MatchedData | null>(null);
+  const [boundingBoxes, setBoundingBoxes] = useState<any>(null);
+  const [hoveredField, setHoveredField] = useState<string | null>(null);
+  const [hoveredLineItem, setHoveredLineItem] = useState<number | null>(null);
   
   // Generate PDF URL from upload ID
   const pdfUrl = `http://localhost:8000/api/v1/invoice/pdf/${uploadId}`;
@@ -115,13 +119,16 @@ const InvoiceProcessor: React.FC<InvoiceProcessorProps> = ({
       console.log('📦 Backend response:', result);
       console.log('📊 Invoice data:', result.data);
       console.log('🎯 Matched data:', result.matched_data);
+      console.log('📍 Bounding boxes:', result.bounding_boxes);
 
       if (result.status === 'completed') {
         setInvoiceData(result.data);
         setMatchedData(result.matched_data);
+        setBoundingBoxes(result.bounding_boxes);
         setProcessed(true);
         console.log('✅ State updated - invoiceData:', result.data);
         console.log('✅ State updated - matchedData:', result.matched_data);
+        console.log('✅ State updated - boundingBoxes:', result.bounding_boxes);
       } else if (result.status === 'failed') {
         throw new Error(result.error || 'Processing failed');
       }
@@ -178,6 +185,7 @@ const InvoiceProcessor: React.FC<InvoiceProcessorProps> = ({
         matchType: item.matched_product?.match_type,
       })),
       matchQuality: matchedData.match_quality,
+      boundingBoxes: boundingBoxes, // Include bounding boxes
     };
   };
 
@@ -201,9 +209,15 @@ const InvoiceProcessor: React.FC<InvoiceProcessorProps> = ({
 
         {!processing && (
           <div className="split-pane-container">
-            {/* Left pane: PDF viewer (40%) - Always show */}
+            {/* Left pane: PDF viewer with optional bounding box overlay (40%) */}
             <div className="left-pane">
-              <PDFViewer fileUrl={pdfUrl} filename={filename} />
+              <PDFViewerWithOverlay
+                fileUrl={pdfUrl}
+                filename={filename}
+                boundingBoxes={boundingBoxes}
+                highlightedField={hoveredField}
+                highlightedLineItem={hoveredLineItem}
+              />
             </div>
 
             {/* Right pane: Form or error (60%) */}
@@ -242,6 +256,8 @@ const InvoiceProcessor: React.FC<InvoiceProcessorProps> = ({
                       prefillData={prepareFormData()}
                       showMatchBadges={true}
                       onClose={onClose}
+                      onFieldHover={(field) => setHoveredField(field)}
+                      onLineItemHover={(index) => setHoveredLineItem(index)}
                     />
                   </div>
                 </>
