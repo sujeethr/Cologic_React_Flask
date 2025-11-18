@@ -164,3 +164,70 @@ console.log = (function(oldLog) {
 - `frontend/src/components/orders/SecondaryOrderForm.tsx` - Main form component
 - `backend/routes/invoice_upload.py` - Invoice processing endpoint
 - `backend/services/secondary_order_matcher.py` - Fuzzy matching logic
+
+---
+
+## Latest Updates (Nov 18, 2025)
+
+### Issue 1: Misleading Empty Logs Fixed ✅
+**Problem:** Logs showed `{}` for matched brand/store data
+```
+INFO:routes.invoice_upload:🔍 Matched brand: {}
+INFO:routes.invoice_upload:🔍 Matched store: {}
+```
+
+**Root Cause:** Accessing wrong level in nested structure
+- Was: `matched_data.get('brand')`
+- Should be: `matched_data['header']['matched']['brand']`
+
+**Solution:** Updated `invoice_upload.py` lines 187-198 to access correct nested structure
+
+**Now Shows:**
+```
+INFO:routes.invoice_upload:🔍 Original Biller: Go Zero Ice Creams
+INFO:routes.invoice_upload:🔍 Matched brand: {'matched_id': 10, 'matched_name': 'Go Zero Ice Cream', 'confidence': 95}
+INFO:routes.invoice_upload:🔍 Original Billed To: SKKY DESSERTS - Worli-Kytchen
+INFO:routes.invoice_upload:🔍 Matched store: {'matched_id': 42, 'matched_name': 'Worli-Kytchens', 'confidence': 88}
+```
+
+### Issue 2: Store Name Extraction Enhanced ✅
+**Problem:** Vertex AI only extracted company name, not location
+- Invoice shows: `SKKY DESSERTS PRIVATE LIMITED - DC Worli-Kytchen`
+- Was extracting: `SKKY DESSERTS PRIVATE LIMITED - DC`
+- Database has: `Worli-Kytchens`
+- Result: ❌ 0% match
+
+**Solution 1 - Updated Vertex AI Prompt:**
+Added detailed instructions in database settings:
+```
+"Billed to" extraction:
+- Look for COMPLETE name including location/branch identifier
+- If format is "Company Name - Location", extract only "Location" part
+- Examples:
+  * "SKKY DESSERTS - DC Worli-Kytchen" → extract "Worli-Kytchen"
+  * "Go Zero - Warehouse" → extract "Warehouse"
+- Use full address field to identify location keywords
+```
+
+**Solution 2 - Enhanced Fuzzy Matching:**
+Updated `secondary_order_matcher.py`:
+- Now accepts `address` parameter
+- Performs dual matching:
+  1. Store name vs extracted name (exact + fuzzy)
+  2. Store name vs full address (partial ratio)
+- Uses BEST score from both methods
+- Added detailed logging with match scores
+
+**Now Shows:**
+```
+INFO:matcher:🏪 Matching store: 'Worli-Kytchen' (brand=10, city=Mumbai)
+INFO:matcher:   Full address: 'EMROSS RD, PAREL, MUMBAI - 400018'
+DEBUG:matcher:   🔍 New best: Worli-Kytchens (name:88%, addr:75%)
+INFO:matcher:   ✅ Exact match found: Worli-Kytchens
+```
+
+### Match Quality Improvements
+- Brand matching: Now checks both `brand_name` AND `legal_entity` fields
+- Store matching: Dual-field matching (name + address)
+- Product matching: Already using brand_id filter
+- Overall: Better match percentages in `match_quality` response

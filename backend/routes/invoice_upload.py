@@ -169,6 +169,13 @@ def process_invoice(upload_id: str):
         logger.info(f"🤖 Sending to Vertex AI with URI: {gcs_uri}")
         json_response = client.process_document(gcs_uri, prompt)
         
+        # Log complete Vertex AI response
+        logger.info("=" * 80)
+        logger.info("📄 COMPLETE GOOGLE VERTEX AI RESPONSE:")
+        logger.info("=" * 80)
+        logger.info(json_response)
+        logger.info("=" * 80)
+        
         # Parse response
         parser = InvoiceParser(json_response)
         model = InvoiceDataModel(parser)
@@ -184,15 +191,27 @@ def process_invoice(upload_id: str):
         invoice_data['matched_data'] = matched_data
         invoice_data['processed_at'] = datetime.now().isoformat()
         
-        logger.info(f"Invoice {upload_id} processed successfully")
-        logger.info(f"📊 Parsed data keys: {list(parsed_data.keys()) if parsed_data else 'None'}")
-        logger.info(f"📊 Matched data keys: {list(matched_data.keys()) if matched_data else 'None'}")
-        logger.info(f"🔍 Matched brand: {matched_data.get('brand', {})}")
-        logger.info(f"🔍 Matched store: {matched_data.get('store', {})}")
-        logger.info(f"🔍 Invoice number: {matched_data.get('invoice_number')}")
-        logger.info(f"🔍 Invoice date: {matched_data.get('invoice_date')}")
-        logger.info(f"🔍 Total amount: {matched_data.get('total_amount')}")
-        logger.info(f"🔍 Line items count: {len(matched_data.get('line_items', []))}")
+        # Log concise summary
+        logger.info("=" * 80)
+        logger.info(f"✅ Invoice {upload_id} PROCESSING COMPLETE")
+        logger.info("=" * 80)
+        
+        # Access nested matched data
+        header_matched = matched_data.get('header', {}).get('matched', {})
+        header_original = matched_data.get('header', {}).get('original', {})
+        match_quality = matched_data.get('match_quality', {})
+        
+        logger.info(f"📋 PARSED DATA:")
+        logger.info(f"   Invoice #: {header_original.get('invoice_number')}")
+        logger.info(f"   Date: {header_original.get('invoice_date')}")
+        logger.info(f"   Total: {parsed_data.get('summary', {}).get('total_amount')}")
+        logger.info(f"   Line Items: {len(matched_data.get('line_items', []))}")
+        logger.info("")
+        logger.info(f"🎯 MATCHING RESULTS:")
+        logger.info(f"   Biller: '{header_original.get('biller')}' → {header_matched.get('brand')}")
+        logger.info(f"   Store: '{header_original.get('billed_to')}' → {header_matched.get('store')}")
+        logger.info(f"   Match Quality: {match_quality.get('matched_fields')}/{match_quality.get('total_fields')} ({match_quality.get('match_percentage')}%)")
+        logger.info("=" * 80)
         
         return jsonify({
             'upload_id': upload_id,

@@ -123,21 +123,27 @@ class SecondaryOrderMatcher:
     def match_store(
         store_name: str,
         brand_id: Optional[int] = None,
-        city_name: Optional[str] = None
+        city_name: Optional[str] = None,
+        address: Optional[str] = None
     ) -> Optional[MatchResult]:
         """
-        Match store name with Store master
+        Match store name with Store master - enhanced with address parsing
         
         Args:
             store_name: Store name from invoice
             brand_id: Optional brand filter
             city_name: Optional city filter
+            address: Optional full address for improved matching
         
         Returns:
             MatchResult or None
         """
         if not store_name or not store_name.strip():
             return None
+        
+        logger.info(f"🏪 Matching store: '{store_name}' (brand={brand_id}, city={city_name})")
+        if address:
+            logger.info(f"   Full address: '{address}'")
         
         try:
             # Build query with filters
@@ -161,6 +167,7 @@ class SecondaryOrderMatcher:
                 
                 # Exact match (case-insensitive)
                 if store.store_name.strip().lower() == store_name.strip().lower():
+                    logger.info(f"   ✅ Exact match found: {store.store_name}")
                     return MatchResult(
                         matched_id=store.store_id,
                         matched_name=store.store_name,
@@ -168,12 +175,26 @@ class SecondaryOrderMatcher:
                         is_exact=True
                     )
                 
-                # Fuzzy match
-                score = fuzz.ratio(store_name.lower(), store.store_name.lower())
+                # Fuzzy match on store name - use BOTH ratio and partial_ratio
+                # ratio: full string comparison
+                score_full = fuzz.ratio(store_name.lower(), store.store_name.lower())
+                # partial_ratio: checks if DB store name is contained in extracted name
+                score_partial = fuzz.partial_ratio(store.store_name.lower(), store_name.lower())
+                score_name = max(score_full, score_partial)
+                
+                # If address provided, also match against it
+                score_address = 0
+                if address and store.store_name:
+                    # Check if store name appears in address
+                    score_address = fuzz.partial_ratio(store.store_name.lower(), address.lower())
+                
+                # Use the best score from all methods
+                score = max(score_name, score_address)
                 
                 if score > best_score:
                     best_score = score
                     best_match = store
+                    logger.debug(f"   🔍 New best: {store.store_name} (name:{score_name}%, addr:{score_address}%)")
             
             if best_match and best_score >= MATCH_THRESHOLD:
                 return MatchResult(
@@ -286,11 +307,12 @@ class SecondaryOrderMatcher:
             result['header']['matched']['brand'] = None
             brand_id = None
         
-        # Match store (Billed to)
+        # Match store (Billed to) - pass address for better matching
         billed_to = invoice_data.get('header', {}).get('billed_to')
+        billed_to_address = invoice_data.get('header', {}).get('billed_to_address')
         city = invoice_data.get('header', {}).get('city')
         store_match = SecondaryOrderMatcher.match_store(
-            billed_to, brand_id=brand_id, city_name=city
+            billed_to, brand_id=brand_id, city_name=city, address=billed_to_address
         ) if billed_to else None
         
         if store_match:

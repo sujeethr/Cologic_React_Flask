@@ -29,7 +29,8 @@ class InvoiceParser:
             logger.info(f"✅ Parsed JSON successfully. Keys: {list(self.data.keys())}")
         except json.JSONDecodeError as e:
             logger.error(f"❌ JSON parse error: {str(e)}")
-            logger.error(f"First 500 chars: {cleaned[:500]}")
+            logger.error(f"FULL RESPONSE (length: {len(cleaned)} chars):")
+            logger.error(cleaned)
             raise ValueError(f"Invalid JSON from AI: {str(e)}")
     
     def get_header(self, key: str) -> Optional[str]:
@@ -110,6 +111,7 @@ class InvoiceDataModel:
         self.invoice_number = parser.get_header("Invoice Number")
         self.invoice_date = self._parse_date(parser.get_header("Invoice Date"))
         self.billed_to = parser.get_header("Billed to")
+        self.billed_to_address = parser.get_header("Billed to Address")
         self.city = parser.get_header("City")
         
         # Summary fields
@@ -196,6 +198,7 @@ class InvoiceDataModel:
                 'invoice_number': self.invoice_number,
                 'invoice_date': self.invoice_date,
                 'billed_to': self.billed_to,
+                'billed_to_address': self.billed_to_address,
                 'city': self.city
             },
             'summary': {
