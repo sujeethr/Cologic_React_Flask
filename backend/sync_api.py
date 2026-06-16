@@ -23,36 +23,37 @@ LIVE_DB_CONFIG = {
 # Total Sync Configuration - Tables ordered by dependencies (parents first)
 TOTAL_SYNC_TABLES = {
     'append_tables': [
-        # Independent tables first (no dependencies)
-        {'name': 'products', 'id_column': 'product_id'},
-        {'name': 'stores', 'id_column': 'store_id'},
-        {'name': 'trips', 'id_column': 'trip_id'},
-        
-        # Primary order chain
+        # Transactional order tables - append only (historical data)
         {'name': 'primaryorders', 'id_column': 'primary_order_id'},
         {'name': 'primaryorderdetails', 'id_column': 'primary_order_detail_id'},
         {'name': 'primaryattachmentmaps', 'id_column': 'primary_attachment_iid'},
         
-        # Secondary order chain (depends on primaryorders via links)  
-        {'name': 'secondaryorders', 'id_column': 'order_no'},  # Parent table first
+        {'name': 'secondaryorders', 'id_column': 'order_no'},
         {'name': 'secondaryorderdetails', 'id_column': 'order_detail_no'},
         {'name': 'secondaryattachmentmaps', 'id_column': 'secondary_attachment_iid'},
         
-        # Warehouse order chain (depends on secondary/primary orders)
         {'name': 'warehouseorders', 'id_column': 'wh_order_id'},
         {'name': 'warehouseorderdetails', 'id_column': 'wh_order_detail_id'},
-        {'name': 'warehouseordermaps', 'id_column': 'wh_order_map_id'},
-        {'name': 'warehouseattachmentmaps', 'id_column': 'warehouse_attachment_iid'},
-        
-        # Journal tables (reference various orders)
-        {'name': 'inventoryjournal', 'id_column': 'journal_no'},
-        {'name': 'orderjournal', 'id_column': 'journal_no'}
+        {'name': 'warehouseattachmentmaps', 'id_column': 'warehouse_attachment_iid'}
     ],
     'rebuild_tables': [
+        # Master data - rebuild to ensure completeness (in dependency order)
+        'brands',
+        'warehouses',
+        'vehicles',
+        'products',
+        'stores',
+        'trips',          # Note: assigned_driver FK may cause issues if employees/appusers doesn't exist
+        
+        # State/snapshot tables - rebuild for current state
         'city_trip_dates',
         'inventories', 
         'order_counter',
-        'tripplannigs'  # This table doesn't have auto-increment ID, so rebuild is safer
+        'tripplannigs',
+        
+        # Journal tables - rebuild to ensure complete transaction history
+        'inventoryjournal',
+        'orderjournal'
     ]
 }
 
@@ -617,7 +618,67 @@ def execute_total_sync():
             'total_records_synced': 0
         }
         
-        # Phase 1: Append Tables
+        # Phase 1: Rebuild Tables (MUST RUN FIRST - provides master data for append)
+        print("🔄 Starting rebuild tables sync...")
+        for table_name in TOTAL_SYNC_TABLES['rebuild_tables']:
+            try:
+                print(f"🗑️ Rebuilding table: {table_name}")
+                
+                # Truncate local table
+                truncate_query = text(f"TRUNCATE TABLE inventory.{table_name} RESTART IDENTITY CASCADE")
+                with db.engine.connect() as local_conn:
+                    with local_conn.begin():
+                        local_conn.execute(truncate_query)
+                
+                # Get all records from live database
+                select_query = text(f"SELECT * FROM inventory.{table_name}")
+                
+                with live_engine.connect() as live_conn:
+                    live_result = live_conn.execute(select_query)
+                    all_records = live_result.fetchall()
+                
+                if all_records:
+                    # Prepare column names
+                    columns = [col.replace('inventory.', '') for col in all_records[0]._fields]
+                    column_list = ', '.join(columns)
+                    placeholder_list = ', '.join([f':{col}' for col in columns])
+                    
+                    # Insert all records
+                    insert_query = text(f"INSERT INTO inventory.{table_name} ({column_list}) VALUES ({placeholder_list})")
+                    
+                    with db.engine.connect() as local_conn:
+                        with local_conn.begin():  # Transaction for this table
+                            for record in all_records:
+                                # Convert record to dict
+                                record_dict = {col: getattr(record, col) for col in columns}
+                                
+                                # Special handling for trips table - nullify assigned_driver to avoid FK errors
+                                if table_name == 'trips' and 'assigned_driver' in record_dict:
+                                    record_dict['assigned_driver'] = None
+                                    print(f"  ⚠️ Nullified assigned_driver for trip_id {record_dict.get('trip_id')}")
+                                
+                                local_conn.execute(insert_query, record_dict)
+                
+                sync_results['completed_tables'].append({
+                    'table': table_name,
+                    'action': 'rebuild',
+                    'records_synced': len(all_records) if all_records else 0
+                })
+                sync_results['total_records_synced'] += len(all_records) if all_records else 0
+                print(f"✅ {table_name}: {len(all_records) if all_records else 0} records rebuilt")
+                
+            except Exception as table_error:
+                error_msg = f"Failed to rebuild {table_name}: {str(table_error)}"
+                print(f"❌ {error_msg}")
+                sync_results['failed_tables'].append({
+                    'table': table_name,
+                    'action': 'rebuild',
+                    'error': error_msg
+                })
+                # Continue with next table - resilient approach
+                continue
+        
+        # Phase 2: Append Tables (runs after rebuild to ensure foreign keys exist)
         print("🔄 Starting append tables sync...")
         for table_info in TOTAL_SYNC_TABLES['append_tables']:
             table_name = table_info['name']
@@ -684,60 +745,6 @@ def execute_total_sync():
                 sync_results['failed_tables'].append({
                     'table': table_name,
                     'action': 'append',
-                    'error': error_msg
-                })
-                # Continue with next table - resilient approach
-                continue
-        
-        # Phase 2: Rebuild Tables
-        print("🔄 Starting rebuild tables sync...")
-        for table_name in TOTAL_SYNC_TABLES['rebuild_tables']:
-            try:
-                print(f"🗑️ Rebuilding table: {table_name}")
-                
-                # Truncate local table
-                truncate_query = text(f"TRUNCATE TABLE inventory.{table_name} RESTART IDENTITY CASCADE")
-                with db.engine.connect() as local_conn:
-                    with local_conn.begin():
-                        local_conn.execute(truncate_query)
-                
-                # Get all records from live database
-                select_query = text(f"SELECT * FROM inventory.{table_name}")
-                
-                with live_engine.connect() as live_conn:
-                    live_result = live_conn.execute(select_query)
-                    all_records = live_result.fetchall()
-                
-                if all_records:
-                    # Prepare column names
-                    columns = [col.replace('inventory.', '') for col in all_records[0]._fields]
-                    column_list = ', '.join(columns)
-                    placeholder_list = ', '.join([f':{col}' for col in columns])
-                    
-                    # Insert all records
-                    insert_query = text(f"INSERT INTO inventory.{table_name} ({column_list}) VALUES ({placeholder_list})")
-                    
-                    with db.engine.connect() as local_conn:
-                        with local_conn.begin():  # Transaction for this table
-                            for record in all_records:
-                                # Convert record to dict
-                                record_dict = {col: getattr(record, col) for col in columns}
-                                local_conn.execute(insert_query, record_dict)
-                
-                sync_results['completed_tables'].append({
-                    'table': table_name,
-                    'action': 'rebuild',
-                    'records_synced': len(all_records) if all_records else 0
-                })
-                sync_results['total_records_synced'] += len(all_records) if all_records else 0
-                print(f"✅ {table_name}: {len(all_records) if all_records else 0} records rebuilt")
-                
-            except Exception as table_error:
-                error_msg = f"Failed to rebuild {table_name}: {str(table_error)}"
-                print(f"❌ {error_msg}")
-                sync_results['failed_tables'].append({
-                    'table': table_name,
-                    'action': 'rebuild',
                     'error': error_msg
                 })
                 # Continue with next table - resilient approach
