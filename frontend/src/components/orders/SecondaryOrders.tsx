@@ -202,29 +202,31 @@ const SecondaryOrders: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const params = {
-        page: 1,
-        per_page: 200, // Get more records since we're using column filtering
+      // Column filtering happens in the browser, so load every page for the period
+      const baseParams = {
+        per_page: 500,
         start_date: startDate ? startDate.toISOString().split('T')[0] : undefined,
         end_date: endDate ? endDate.toISOString().split('T')[0] : undefined,
         sort_by: sortBy,
         sort_order: sortOrder
       };
-      
-      console.log('🔍 Loading orders with params:', params);
-      
-      const response = await ordersApiService.getSecondaryOrders(params);
-      
-      console.log('📦 API Response:', response);
-      
-      if (response.isSuccess) {
-        const orders = response.data.orders || [];
-        console.log(`✅ Loaded ${orders.length} orders from API`);
-        setOrders(orders);
-        setFilteredOrders(orders);
-      } else {
-        throw new Error(response.message || 'API request failed');
+
+      const orders: any[] = [];
+      let page = 1;
+      let hasNext = true;
+      while (hasNext) {
+        const response = await ordersApiService.getSecondaryOrders({ ...baseParams, page });
+        if (!response.isSuccess) {
+          throw new Error(response.message || 'API request failed');
+        }
+        orders.push(...(response.data.orders || []));
+        hasNext = !!response.data.pagination?.has_next;
+        page += 1;
       }
+
+      console.log(`✅ Loaded ${orders.length} orders from API`);
+      setOrders(orders);
+      setFilteredOrders(orders);
     } catch (error) {
       console.error('❌ Failed to load orders:', error);
       setError(`Failed to load orders from server: ${error instanceof Error ? error.message : 'Unknown error'}`);
