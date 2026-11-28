@@ -5,19 +5,20 @@ from sqlalchemy.orm import sessionmaker
 from models import db, SecondaryOrder, SecondaryOrderDetail, Brand, Store, Product, Inventory
 from datetime import datetime, UTC, timedelta
 import os
+from urllib.parse import quote_plus
 from dotenv import load_dotenv
 
 load_dotenv()
 
 sync_bp = Blueprint('sync', __name__)
 
-# Live database configuration
+# Live database configuration (set LIVE_DB_* in backend/.env)
 LIVE_DB_CONFIG = {
-    'host': '136.116.93.165',
-    'database': 'UATCologic',
-    'user': 'uatuser_ro',
-    'password': 'gE5RtMsbrvkqBYw',
-    'port': '5432'
+    'host': os.getenv('LIVE_DB_HOST'),
+    'database': os.getenv('LIVE_DB_NAME'),
+    'user': os.getenv('LIVE_DB_USER'),
+    'password': os.getenv('LIVE_DB_PASSWORD'),
+    'port': os.getenv('LIVE_DB_PORT', '5432')
 }
 
 # Total Sync Configuration - Tables ordered by dependencies (parents first)
@@ -59,9 +60,16 @@ TOTAL_SYNC_TABLES = {
 
 def get_live_db_engine():
     """Create and return SQLAlchemy engine for live database"""
+    missing = [k for k in ('host', 'database', 'user', 'password') if not LIVE_DB_CONFIG[k]]
+    if missing:
+        raise RuntimeError(
+            "Live DB not configured: set "
+            + ", ".join(f"LIVE_DB_{'NAME' if k == 'database' else k.upper()}" for k in missing)
+            + " in backend/.env"
+        )
     connection_string = (
-        f"postgresql://{LIVE_DB_CONFIG['user']}:"
-        f"{LIVE_DB_CONFIG['password']}@"
+        f"postgresql://{quote_plus(LIVE_DB_CONFIG['user'])}:"
+        f"{quote_plus(LIVE_DB_CONFIG['password'])}@"
         f"{LIVE_DB_CONFIG['host']}:"
         f"{LIVE_DB_CONFIG['port']}/"
         f"{LIVE_DB_CONFIG['database']}"

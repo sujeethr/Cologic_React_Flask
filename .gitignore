@@ -66,3 +66,5 @@ yarn-error.log*
 
 # WTF SFA folder (reference material, not part of project)
 WTF_SFA_Code/
+# Service-account keys and other credentials
+backend/config/credentials/*.json
