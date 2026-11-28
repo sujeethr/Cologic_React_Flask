@@ -1221,7 +1221,8 @@ def get_pending_orders_for_trip_planning():
                     'quantity': order.order_qty or 0,
                     'delivery_date': order.delivery_reqd_date.strftime('%Y-%m-%d') if order.delivery_reqd_date else '',
                     'invoice_id': order.invoice_id or '',
-                    'invoice_amount': float(order.invoice_amount) if order.invoice_amount else 0.0
+                    'invoice_amount': float(order.invoice_amount) if order.invoice_amount else 0.0,
+                    'invoice_date': order.invoice_date.strftime('%Y-%m-%d') if order.invoice_date else ''
                 })
         
         return jsonify({

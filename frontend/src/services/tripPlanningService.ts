@@ -15,6 +15,7 @@ export interface PendingOrder {
   delivery_date: string;
   invoice_id?: string;
   invoice_amount?: number;
+  invoice_date?: string;
 }
 
 export interface BrandGroup {

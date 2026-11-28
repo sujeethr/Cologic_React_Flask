@@ -21,7 +21,8 @@ import {
   Inventory,
   BusinessCenter,
   Clear as ClearIcon,
-  CheckCircle as CheckCircleIcon
+  CheckCircle as CheckCircleIcon,
+  CalendarToday
 } from '@mui/icons-material';
 import { PendingOrder, BrandGroup } from '../../services/tripPlanningService';
 
@@ -97,12 +98,18 @@ const DraggableOrderCard: React.FC<DraggableOrderCardProps> = ({ order, isStaged
             </Typography>
           </Box>
           
-          <Box display="flex" alignItems="center" gap={1}>
-            <LocalShipping sx={{ fontSize: 14, color: 'text.secondary' }} />
-            <Typography variant="body2" color="text.secondary">
-              {order.city} {order.locality && `- ${order.locality}`}
-            </Typography>
-          </Box>
+          {order.invoice_date && (
+            <Box display="flex" alignItems="center" gap={1}>
+              <CalendarToday sx={{ fontSize: 14, color: 'text.secondary' }} />
+              <Typography variant="body2" color="text.secondary">
+                {new Date(order.invoice_date).toLocaleDateString('en-IN', { 
+                  day: '2-digit', 
+                  month: 'short', 
+                  year: 'numeric' 
+                })}
+              </Typography>
+            </Box>
+          )}
           
           {order.invoice_amount && (
             <Box display="flex" justifyContent="space-between" alignItems="center" mt={1}>
