@@ -47,24 +47,26 @@ class LoadoutService:
                 SELECT DISTINCT 
                     w.warehouse_id as logical_warehouse_id,
                     w.warehouse_name as logical_warehouse_name,
-                    w.warehouse_parent_city,
+                    c.city_name as warehouse_parent_city,
                     w.wh_type,
                     w.mapped_warehouse_id,
                     -- Get operational warehouse details
                     COALESCE(ow.warehouse_id, w.warehouse_id) as operational_warehouse_id,
                     COALESCE(ow.warehouse_name, w.warehouse_name) as operational_warehouse_name,
-                    COALESCE(ow.warehouse_parent_city, w.warehouse_parent_city) as operational_warehouse_city
+                    COALESCE(oc.city_name, c.city_name) as operational_warehouse_city
                 FROM inventory.warehouses w
+                LEFT JOIN inventory.cities c ON c.city_id = w.warehouse_parent_city_id
                 LEFT JOIN inventory.warehouses ow ON w.mapped_warehouse_id = ow.warehouse_id
+                LEFT JOIN inventory.cities oc ON oc.city_id = ow.warehouse_parent_city_id
                 WHERE w.wh_type = 'own'  -- Loadouts only happen from own warehouses
             """
-            
+
             params = []
             if city and city.upper() != 'ALL':
-                base_query += " AND UPPER(w.warehouse_parent_city) = UPPER(%s)"
+                base_query += " AND UPPER(c.city_name) = UPPER(%s)"
                 params.append(city)
-                
-            base_query += " ORDER BY w.warehouse_parent_city, w.warehouse_name"
+
+            base_query += " ORDER BY c.city_name, w.warehouse_name"
             
             cursor.execute(base_query, params)
             rows = cursor.fetchall()
@@ -102,11 +104,11 @@ class LoadoutService:
             cursor = conn.cursor()
             
             query = """
-                SELECT DISTINCT warehouse_parent_city
-                FROM inventory.warehouses 
-                WHERE warehouse_parent_city IS NOT NULL
-                  AND wh_type = 'own'
-                ORDER BY warehouse_parent_city
+                SELECT DISTINCT c.city_name
+                FROM inventory.warehouses w
+                JOIN inventory.cities c ON c.city_id = w.warehouse_parent_city_id
+                WHERE w.wh_type = 'own'
+                ORDER BY c.city_name
             """
             
             cursor.execute(query)
@@ -167,7 +169,7 @@ class LoadoutService:
                     
                     -- Origin warehouse details
                     wh_origin.warehouse_name as origin_warehouse_name,
-                    wh_origin.warehouse_parent_city as origin_city,
+                    (SELECT city_name FROM inventory.cities WHERE city_id = wh_origin.warehouse_parent_city_id) as origin_city,
                     
                     -- Destination warehouse details (usually vehicle)
                     wh_dest.warehouse_name as destination_warehouse_name
@@ -295,8 +297,8 @@ class LoadoutService:
                     
                     -- Origin warehouse details
                     wh.warehouse_name as origin_warehouse_name,
-                    wh.warehouse_parent_city,
-                    
+                    (SELECT city_name FROM inventory.cities WHERE city_id = wh.warehouse_parent_city_id) as warehouse_parent_city,
+
                     -- Trip details (vehicle details not needed for order details)
                     t.trip_date,
                     t.trip_city
@@ -493,7 +495,32 @@ class LoadoutService:
                 'status': new_status,
                 'wh_order_id': wh_order_id
             })
-            
+
+            # Order journal: "has been dispatched through vehicle <code>" for each secondary order
+            # this load-out carries (once per order, even if its trip has several warehouse orders)
+            from services import order_journal
+            dispatch_rows = db.session.execute(text("""
+                WITH wo AS (SELECT wh_order_id, trip_id, linked_secondary_order_id
+                            FROM inventory.warehouseorders WHERE wh_order_id = :wh_order_id),
+                     linked AS (
+                        SELECT linked_secondary_order_id AS order_no FROM wo WHERE linked_secondary_order_id IS NOT NULL
+                        UNION SELECT d.linked_secondary_order_id FROM inventory.warehouseorderdetails d
+                              WHERE d.wh_order_id = :wh_order_id AND d.linked_secondary_order_id IS NOT NULL),
+                     orders AS (
+                        SELECT order_no FROM linked
+                        UNION SELECT s.order_no FROM inventory.secondaryorders s, wo
+                              WHERE NOT EXISTS (SELECT 1 FROM linked) AND s.trip_assigned = wo.trip_id)
+                SELECT o.order_no, COALESCE(t.trip_vehicle_id, s.vehicle_id, '') AS vehicle
+                FROM orders o
+                JOIN inventory.secondaryorders s ON s.order_no = o.order_no
+                LEFT JOIN inventory.trips t ON t.trip_id = s.trip_assigned
+                WHERE NOT EXISTS (SELECT 1 FROM inventory.orderjournal j
+                                  WHERE j.ordertype = 'Secondary' AND j.order_no = o.order_no
+                                    AND j.description_text LIKE '%has been dispatched through vehicle%')
+                ORDER BY o.order_no"""), {'wh_order_id': wh_order_id}).fetchall()
+            for order_no, vehicle in dispatch_rows:
+                order_journal.dispatched(order_no, vehicle)
+
             # Commit all changes in a single transaction
             db.session.commit()
             

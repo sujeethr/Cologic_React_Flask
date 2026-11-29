@@ -6,6 +6,7 @@ from datetime import datetime, UTC, timedelta, date
 import uuid
 import os
 import logging
+from services import order_journal
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -58,6 +59,7 @@ def get_secondary_orders():
                 db.or_(
                     SecondaryOrder.order_number.ilike(f'%{search}%'),
                     db.cast(SecondaryOrder.order_no, db.String).ilike(f'%{search}%'),
+                    SecondaryOrder.invoice_id.ilike(f'%{search}%'),
                     Brand.brand_name.ilike(f'%{search}%'),
                     Store.store_name.ilike(f'%{search}%'),
                     SecondaryOrder.order_city.ilike(f'%{search}%')
@@ -264,7 +266,7 @@ def create_secondary_order():
             invoice_amount=data.get('invoice_amount', 0),
             cologic_charges=data.get('cologic_charges', 0),
             booking_date=datetime.strptime(data['order_date'], '%Y-%m-%d') if data.get('order_date') else datetime.now(),
-            order_status=data.get('order_status', 'Pending'),
+            order_status=data.get('order_status', 'Accepted'),
             trip_number=data.get('trip_number', ''),
             trip_assigned=data.get('trip_assigned'),
             invoice_id=data.get('invoice_id', ''),
@@ -315,10 +317,22 @@ def create_secondary_order():
             
             db.session.add(order_detail)
             created_details.append(order_detail)
-        
+
+        # Keep the uploaded invoice (if the order was created from one) as the order's attachment
+        if data.get('invoice_upload_id'):
+            _attach_uploaded_invoice(next_order_no, data['invoice_upload_id'])
+
+        # Order journal: "booked from <brand> to <store>" (as in the live system)
+        journal_brand = Brand.query.get(new_order.order_brand) if new_order.order_brand else None
+        journal_store = Store.query.get(new_order.store_id) if new_order.store_id else None
+        order_journal.secondary_booked(
+            next_order_no,
+            journal_brand.brand_name if journal_brand else data.get('brand_name', ''),
+            journal_store.store_name if journal_store else data.get('store_name', ''))
+
         # Commit all changes
         db.session.commit()
-        
+
         # Prepare response with order and line items
         order_dict = new_order.to_dict(
             brand_name=data.get('brand_name', ''),
@@ -438,10 +452,36 @@ def update_secondary_order(order_id):
 @orders_bp.route('/secondary-orders/<int:order_id>', methods=['DELETE'])
 @jwt_required()
 def delete_secondary_order(order_id):
-    """Delete a secondary order"""
+    """Delete a secondary order (with its line items and attachment links).
+    Only orders that are not yet on a trip (status Accepted, no trip) can be deleted."""
     try:
         order = SecondaryOrder.query.get_or_404(order_id)
-        
+
+        if order.trip_assigned or (order.order_status or 'Accepted') != 'Accepted':
+            return jsonify({
+                'isSuccess': False,
+                'message': f'Only Accepted orders that are not on a trip can be deleted '
+                           f'(this one is {order.order_status or "-"}'
+                           f'{", on trip " + str(order.trip_assigned) if order.trip_assigned else ""}).',
+                'errors': {'general': ['Order already in progress']}
+            }), 409
+
+        file_ids = [r[0] for r in db.session.execute(
+            text('SELECT attachmentid FROM inventory.secondaryattachmentmaps WHERE secondary_order_no = :o'),
+            {'o': order.order_no}).fetchall()]
+        db.session.execute(text('DELETE FROM inventory.secondaryattachmentmaps WHERE secondary_order_no = :o'),
+                           {'o': order.order_no})
+        # Remove the order's files unless another order still links to them
+        if file_ids:
+            db.session.execute(text('''
+                DELETE FROM contents."ContentFiles" f
+                WHERE f."ContentFileIID" = ANY(:ids)
+                  AND NOT EXISTS (SELECT 1 FROM inventory.secondaryattachmentmaps m WHERE m.attachmentid = f."ContentFileIID")
+                  AND NOT EXISTS (SELECT 1 FROM inventory.primaryattachmentmaps m WHERE m.attachmentid = f."ContentFileIID")
+                  AND NOT EXISTS (SELECT 1 FROM inventory.warehouseattachmentmaps m WHERE m.attachmentid = f."ContentFileIID")'''),
+                {'ids': file_ids})
+        db.session.execute(text('DELETE FROM inventory.secondaryorderdetails WHERE order_no = :o'),
+                           {'o': order.order_no})
         db.session.delete(order)
         db.session.commit()
         
@@ -599,7 +639,11 @@ def deliver_secondary_order(order_id):
         # Update order status and delivery time
         order.order_status = 'Delivered'
         order.delivered_time = datetime.now()
-        
+
+        # Order journal: "has been delivered to store <store>"
+        journal_store = Store.query.get(order.store_id) if order.store_id else None
+        order_journal.delivered(order.order_no, journal_store.store_name if journal_store else '')
+
         # Commit all changes
         db.session.commit()
         
@@ -1165,7 +1209,7 @@ def get_pending_orders_for_trip_planning():
             Store, SecondaryOrder.store_id == Store.store_id
         ).filter(
             # Include all orders except truly completed ones
-            # Allow 'Pending', 'Trip Assigned', and other statuses except completed/delivered
+            # Allow 'Accepted', 'Planned' (on a trip), and other statuses except completed/delivered
             SecondaryOrder.order_status.notin_(['Completed', 'Delivered', 'Closed', 'Cancelled'])
         )
         
@@ -1340,6 +1384,10 @@ def assign_orders_to_trip():
                 'errors': {'vehicle': ['Invalid vehicle ID']}
             }), 404
         
+        # One trip assignment at a time: trip ids are "highest + 1", so simultaneous requests
+        # (e.g. committing several vehicles at once) must not pick the same id. Held until commit.
+        db.session.execute(text("SELECT pg_advisory_xact_lock(74160502)"))
+        
         # Check if vehicle already has a trip for this date
         existing_trip = db.session.query(Trip).filter(
             Trip.trip_vehicle_id == vehicle_id,
@@ -1391,7 +1439,7 @@ def assign_orders_to_trip():
                     for order in brand_orders:
                         print(f"📦 Assigning order {order.order_no} to trip {trip.trip_id}")
                         order.trip_assigned = trip.trip_id
-                        order.order_status = 'Trip Assigned'
+                        order.order_status = 'Planned'  # live status for an order on a trip
                         order_updates.append(order.order_no)
                         
                 except ValueError as e:
@@ -1409,8 +1457,12 @@ def assign_orders_to_trip():
                 
                 if order:
                     order.trip_assigned = trip.trip_id
-                    order.order_status = 'Trip Assigned'
+                    order.order_status = 'Planned'  # live status for an order on a trip
                     order_updates.append(order.order_no)
+        
+        # Order journal: "has been assigned a trip. Trip no X scheduled for dd/mm/yyyy."
+        for journal_order_no in order_updates:
+            order_journal.trip_assigned(journal_order_no, trip.trip_id, trip.trip_date)
         
         # Commit all changes
         db.session.commit()
@@ -1590,7 +1642,7 @@ def assign_orders_to_trip():
                                 invoice_id=order_data['invoice_id'],
                                 delivery_sequence=sequence,
                                 assignment_status='assigned',
-                                assigned_by=current_user_id,
+                                assigned_by=_user_numeric_id(current_user_id),
                                 assigned_date=datetime.utcnow(),
                                 last_updated=datetime.utcnow()
                             )
@@ -1618,7 +1670,7 @@ def assign_orders_to_trip():
                                 invoice_id=order_data['invoice_id'],
                                 delivery_sequence=0,  # Sequence 0 indicates unknown/manual planning required
                                 assignment_status='assigned',
-                                assigned_by=current_user_id,
+                                assigned_by=_user_numeric_id(current_user_id),
                                 assigned_date=datetime.utcnow(),
                                 last_updated=datetime.utcnow()
                             )
@@ -1666,7 +1718,7 @@ def assign_orders_to_trip():
                                     invoice_id=order_data['invoice_id'],
                                     delivery_sequence=0,
                                     assignment_status='assigned',
-                                    assigned_by=current_user_id,
+                                    assigned_by=_user_numeric_id(current_user_id),
                                     assigned_date=datetime.utcnow(),
                                     last_updated=datetime.utcnow()
                                 )
@@ -1778,8 +1830,14 @@ def unassign_orders_from_trip():
         
         # Update orders
         for order in orders_to_unassign:
+            # Drop the order's stop from the trip's route plan (rows are keyed by invoice number)
+            db.session.execute(text('''
+                DELETE FROM inventory.trip_assignments
+                WHERE trip_id = :t AND invoice_id = ANY(:inv)'''),
+                {'t': trip_id, 'inv': [x for x in (order.invoice_id, f'INV-{order.order_no}') if x]})
             order.trip_assigned = None
-            order.order_status = 'Pending'  # Reset to pending status
+            order.order_status = 'Accepted'  # Back to Accepted (booked, no trip), as on live
+            order_journal.trip_removed(order.order_no, trip_id)
         
         # If no more orders assigned to this trip, optionally delete the trip
         remaining_orders = db.session.query(SecondaryOrder).filter(
@@ -1807,9 +1865,10 @@ def unassign_orders_from_trip():
                     print(f"⚠️  Warning: Failed to delete warehouse orders: {error_msg}")
                     warehouse_warnings.append(f"Failed to delete warehouse orders: {error_msg}")
                     
-                # Now safe to delete the empty trip
+                # Now safe to delete the empty trip (its route plan rows go first: they reference it)
                 trip = db.session.query(Trip).filter(Trip.trip_id == trip_id).first()
                 if trip:
+                    db.session.execute(text('DELETE FROM inventory.trip_assignments WHERE trip_id = :t'), {'t': trip_id})
                     db.session.delete(trip)
                     db.session.commit()
                     print(f"�️  Deleted empty trip {trip_id}")
@@ -2650,7 +2709,7 @@ def confirm_trip_with_route_optimization(trip_id):
                     invoice_id=order_data['invoice_id'],
                     delivery_sequence=sequence,
                     assignment_status='assigned',
-                    assigned_by=current_user_id,
+                    assigned_by=_user_numeric_id(current_user_id),
                     assigned_date=datetime.utcnow(),
                     last_updated=datetime.utcnow()
                 )
@@ -2938,3 +2997,128 @@ def get_trip_assignments(trip_id):
             'message': f'Error getting trip assignments: {str(e)}',
             'errors': {'general': [str(e)]}
         }), 500
+
+# ---------------------------------------------------------------------------
+# Order attachments (invoice PDFs / scans).
+# Files live in contents."ContentFiles" (binary in ContentData); orders link to
+# them through inventory.secondaryattachmentmaps.attachmentid.
+# ---------------------------------------------------------------------------
+
+_ATTACHMENT_MIME = {
+    '.pdf': 'application/pdf', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+    '.png': 'image/png', '.gif': 'image/gif', '.webp': 'image/webp',
+}
+
+
+def _attachment_mime(file_name):
+    return _ATTACHMENT_MIME.get(os.path.splitext(file_name or '')[1].lower(), 'application/octet-stream')
+
+
+def _attach_uploaded_invoice(order_no, upload_id):
+    """Store an uploaded invoice file in ContentFiles and link it to the order (same transaction)."""
+    import glob
+    import re
+    if not re.fullmatch(r'[0-9a-fA-F-]{36}', str(upload_id)):
+        raise ValueError('Invalid invoice upload id')
+    upload_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uploads', 'invoices')
+    matches = glob.glob(os.path.join(upload_dir, f'{upload_id}_*'))
+    if not matches:
+        logger.warning(f'Invoice upload {upload_id} not found; order {order_no} saved without attachment')
+        return
+    path = matches[0]
+    file_name = os.path.basename(path)[len(str(upload_id)) + 1:]
+    with open(path, 'rb') as fh:
+        content = fh.read()
+    # New file ids must stay above every id the attachment maps already point at
+    # (maps synced from live reference files that only exist on live).
+    file_id = db.session.execute(text('''
+        SELECT GREATEST(
+            (SELECT COALESCE(MAX("ContentFileIID"), 0) FROM contents."ContentFiles"),
+            (SELECT COALESCE(MAX(attachmentid), 0) FROM inventory.secondaryattachmentmaps),
+            (SELECT COALESCE(MAX(attachmentid), 0) FROM inventory.primaryattachmentmaps),
+            (SELECT COALESCE(MAX(attachmentid), 0) FROM inventory.warehouseattachmentmaps)) + 1''')).scalar()
+    db.session.execute(text('''
+        INSERT INTO contents."ContentFiles" ("ContentFileIID", "ContentFileName", "ContentData", "CreatedDate")
+        VALUES (:id, :name, :data, now())'''), {'id': file_id, 'name': file_name, 'data': content})
+    db.session.execute(text('''SELECT setval('contents."ContentFiles_ContentFileIID_seq"', :id)'''), {'id': file_id})
+    db.session.execute(text('''
+        INSERT INTO inventory.secondaryattachmentmaps (secondary_attachment_iid, secondary_order_no, attachmentid)
+        VALUES ((SELECT COALESCE(MAX(secondary_attachment_iid), 0) + 1 FROM inventory.secondaryattachmentmaps), :o, :a)'''),
+        {'o': order_no, 'a': file_id})
+
+
+@orders_bp.route('/secondary-orders/<int:order_id>/attachments', methods=['GET'])
+@jwt_required()
+def list_secondary_order_attachments(order_id):
+    """Attachments linked to an order. available=False when the file itself isn't in this database."""
+    try:
+        rows = db.session.execute(text('''
+            SELECT m.attachmentid, f."ContentFileName", (f."ContentFileIID" IS NOT NULL) AS available
+            FROM inventory.secondaryattachmentmaps m
+            LEFT JOIN contents."ContentFiles" f ON f."ContentFileIID" = m.attachmentid
+            WHERE m.secondary_order_no = :o
+            ORDER BY m.secondary_attachment_iid'''), {'o': order_id}).fetchall()
+        return jsonify({'isSuccess': True, 'data': [
+            {'attachment_id': r[0], 'file_name': r[1], 'content_type': _attachment_mime(r[1]) if r[1] else None,
+             'available': bool(r[2])} for r in rows]})
+    except Exception as e:
+        return jsonify({'isSuccess': False, 'message': f'Error loading attachments: {str(e)}'}), 500
+
+
+@orders_bp.route('/secondary-orders/<int:order_id>/attachments/<int:attachment_id>/file', methods=['GET'])
+@jwt_required()
+def get_secondary_order_attachment_file(order_id, attachment_id):
+    """Stream one attachment file. ?download=1 sends it as a download."""
+    from flask import Response
+    try:
+        row = db.session.execute(text('''
+            SELECT f."ContentFileName", f."ContentData"
+            FROM inventory.secondaryattachmentmaps m
+            JOIN contents."ContentFiles" f ON f."ContentFileIID" = m.attachmentid
+            WHERE m.secondary_order_no = :o AND m.attachmentid = :a'''), {'o': order_id, 'a': attachment_id}).fetchone()
+        if not row or row[1] is None:
+            return jsonify({'isSuccess': False, 'message': 'File not available in this database'}), 404
+        name = row[0] or f'attachment-{attachment_id}'
+        disposition = 'attachment' if request.args.get('download') else 'inline'
+        safe_name = name.replace('"', '')
+        return Response(bytes(row[1]), mimetype=_attachment_mime(name),
+                        headers={'Content-Disposition': f'{disposition}; filename="{safe_name}"'})
+    except Exception as e:
+        return jsonify({'isSuccess': False, 'message': f'Error loading file: {str(e)}'}), 500
+
+
+# ---------------------------------------------------------------------------
+# Order journal (traceability) - same data as the live system's Order Journal popup:
+# inventory.orderjournal rows for one order, oldest first (ordered by journal_no).
+# ---------------------------------------------------------------------------
+
+@orders_bp.route('/order-journal', methods=['GET'])
+@jwt_required()
+def get_order_journal():
+    """?order_type=Secondary|Primary&order_no=<internal order no / primary order id>"""
+    order_type = request.args.get('order_type', '')
+    order_no = request.args.get('order_no', type=int)
+    if order_type not in ('Secondary', 'Primary') or order_no is None:
+        return jsonify({'isSuccess': False, 'message': 'order_type (Secondary or Primary) and order_no are required'}), 400
+    try:
+        rows = db.session.execute(text('''
+            SELECT journal_no, date_time, description_text
+            FROM inventory.orderjournal
+            WHERE ordertype = :t AND order_no = :o
+            ORDER BY journal_no'''), {'t': order_type, 'o': order_no}).fetchall()
+        return jsonify({'isSuccess': True, 'data': [
+            {'journal_no': r[0], 'date_time': r[1].isoformat() if r[1] else None, 'description': r[2]}
+            for r in rows]})
+    except Exception as e:
+        return jsonify({'isSuccess': False, 'message': f'Error loading order journal: {str(e)}'}), 500
+
+
+def _user_numeric_id(identity):
+    """JWT identity is the login email; columns like trip_assignments.assigned_by hold the numeric login id."""
+    if identity is None:
+        return None
+    try:
+        return int(identity)
+    except (TypeError, ValueError):
+        user = CologicUser.query.filter_by(LoginEmailID=str(identity)).first()
+        return int(user.LoginIID) if user else None

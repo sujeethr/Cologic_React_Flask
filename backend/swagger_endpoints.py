@@ -1202,7 +1202,7 @@ def add_swagger_endpoints(api, namespaces, models):
             **Process:**
             1. **Validate vehicle and orders**
             2. **Create or find existing trip** for the vehicle
-            3. **Assign orders to trip** and update order status to 'Trip Assigned'
+            3. **Assign orders to trip** and update order status to 'Planned'
             4. **Auto-generate warehouse order** with proper warehouse IDs:
                - **Origin Warehouse**: Physical warehouse for the city (from `/loadout/warehouses`)
                - **Destination Warehouse**: Vehicle's associated warehouse ID

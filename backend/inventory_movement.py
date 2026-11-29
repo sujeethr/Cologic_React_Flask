@@ -7,7 +7,7 @@ import logging
 import re
 from decimal import Decimal
 
-from models import db, Inventory, InventoryJournal, PrimaryOrder
+from models import db, Inventory, InventoryJournal, PrimaryOrder, Warehouse
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -317,18 +317,22 @@ def process_loadout(wh_order_id, loadout_details, secondary_order_refs=None):
         processed_items = []
         
         # Build description with secondary invoices
-        order_no = f"WH-{wh_order_id}"
         secondary_refs_str = ", ".join(secondary_order_refs) if secondary_order_refs else "N/A"
         base_description = f"Loadout for warehouse order {wh_order_id}; Secondary invoices: {secondary_refs_str}"
-        
+
         # Get origin and destination warehouse info from the warehouse order
         wh_order = db.session.execute(
-            text("SELECT origin_wh_id, destination_wh_id FROM inventory.warehouseorders WHERE wh_order_id = :wh_order_id"),
+            text("""SELECT origin_wh_id, destination_wh_id, linked_secondary_order_id
+                    FROM inventory.warehouseorders WHERE wh_order_id = :wh_order_id"""),
             {"wh_order_id": wh_order_id}
         ).first()
-        
+
         if not wh_order:
             raise InventoryMovementError(f"Warehouse order {wh_order_id} not found", error_code="ORDER_NOT_FOUND")
+
+        # inventoryjournal.order_no is numeric: like the live system, record the secondary order the
+        # load-out is for; when the warehouse order covers a whole trip, use the warehouse order id
+        order_no = wh_order[2] or wh_order_id
         
         origin_wh_id = wh_order[0]
         destination_wh_id = wh_order[1]  # This should be the vehicle warehouse
@@ -530,6 +534,11 @@ def process_inventory_movement():
                             primary_order.primary_order_status = 'Completed'
                             primary_order.primary_order_actual_date = datetime.utcnow()
                             logger.info(f"Updated primary order {order_no} (ID: {primary_order_id}) status to Completed")
+                            # Order journal: "has reached destination <warehouse>" (as in the live system)
+                            from services import order_journal
+                            dest = Warehouse.query.get(primary_order.destination_wh_id) if primary_order.destination_wh_id else None
+                            order_journal.primary_reached(primary_order.primary_order_id,
+                                                          dest.warehouse_name if dest else primary_order.destination_wh_id)
                         else:
                             logger.warning(f"Primary order {order_no} (ID: {primary_order_id}) not found for status update")
                     else:

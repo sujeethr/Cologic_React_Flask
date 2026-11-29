@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from models import db, PrimaryOrder, PrimaryOrderDetail, Brand, Store, Product, Warehouse, Inventory
+from models import db, PrimaryOrder, PrimaryOrderDetail, Brand, Store, Product, Warehouse, Inventory, City
 from sqlalchemy import text, func
 from datetime import datetime, UTC, timedelta, date
 import uuid
@@ -70,9 +70,11 @@ def get_warehouse_mapping(brand_id, city_name):
         ).first()
         
         # Get our own warehouse in the city (destination) - own warehouse in the city
-        destination_warehouse = Warehouse.query.filter_by(
-            warehouse_parent_city=city_name,
-            wh_type='own'
+        destination_warehouse = Warehouse.query.join(
+            City, Warehouse.warehouse_parent_city_id == City.city_id
+        ).filter(
+            City.city_name == city_name,
+            Warehouse.wh_type == 'own'
         ).first()
         
         origin_wh_id = origin_warehouse.warehouse_id if origin_warehouse else None
@@ -111,16 +113,20 @@ def get_primary_orders():
             
         print(f"🔍 Primary Orders API Request params: page={page}, per_page={per_page}, search='{search}', status='{status}', city='{city}', dates={start_date} to {end_date}, sort={sort_by} {sort_order}")
         
-        # Build query with joins to get brand names and city from warehouse
+        # Build query with joins to get brand names and city from warehouse.
+        # City comes from the warehouse's city_id.
+        destination_city = City.city_name
         query = db.session.query(
             PrimaryOrder,
             Brand.brand_name,
             Brand.active.label('brand_active'),
-            Warehouse.warehouse_parent_city.label('destination_city')
+            destination_city.label('destination_city')
         ).outerjoin(
             Brand, PrimaryOrder.primary_order_brand_id == Brand.brand_id
         ).outerjoin(
             Warehouse, PrimaryOrder.destination_wh_id == Warehouse.warehouse_id
+        ).outerjoin(
+            City, Warehouse.warehouse_parent_city_id == City.city_id
         )
         
         # Apply filters
@@ -137,8 +143,8 @@ def get_primary_orders():
             query = query.filter(PrimaryOrder.primary_order_status == status)
             
         if city and city != 'All':
-            query = query.filter(Warehouse.warehouse_parent_city.ilike(f'%{city}%'))
-            
+            query = query.filter(destination_city.ilike(f'%{city}%'))
+
         # Date range filter
         if start_date:
             start_datetime = datetime.strptime(start_date, '%Y-%m-%d')
@@ -234,7 +240,7 @@ def get_primary_order(order_id):
         # Get city from destination warehouse
         if order.destination_wh_id:
             warehouse = Warehouse.query.get(order.destination_wh_id)
-            city_name = warehouse.warehouse_parent_city if warehouse else 'Unknown City'
+            city_name = (warehouse.warehouse_parent_city if warehouse else None) or 'Unknown City'
         
         # Prepare response
         order_dict = order.to_dict(brand_name=brand_name)
@@ -323,7 +329,7 @@ def create_primary_order():
                 primary_order_brand_id=data['brand_id'],
                 primary_order_planned_date=datetime.fromisoformat(data['planned_date'].replace('Z', '')) if data.get('planned_date') else datetime.now(),
                 primary_order_booking_date=datetime.fromisoformat(data['order_date'].replace('Z', '')) if data.get('order_date') else datetime.now(),
-                primary_order_status='Pending',
+                primary_order_status='Accepted',
                 order_number=order_number,
                 order_type_id=1,
                 order_type_name='Primary Transport Required' if data.get('primary_transport_required', False) else 'Direct to warehouse',
@@ -362,7 +368,15 @@ def create_primary_order():
             
             # Update total quantity
             primary_order.primary_order_total_qty = total_qty
-            
+
+            # Order journal: "booked from <origin warehouse> to <destination warehouse>" (as in the live system)
+            from services import order_journal
+            origin_wh = Warehouse.query.get(origin_wh_id) if origin_wh_id else None
+            dest_wh = Warehouse.query.get(destination_wh_id) if destination_wh_id else None
+            order_journal.primary_booked(primary_order_id,
+                                         origin_wh.warehouse_name if origin_wh else origin_wh_id,
+                                         dest_wh.warehouse_name if dest_wh else destination_wh_id)
+
             # Commit transaction
             db.session.commit()
             

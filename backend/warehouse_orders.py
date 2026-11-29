@@ -83,6 +83,8 @@ def get_next_warehouse_order_id(cursor) -> int:
         int: Next available warehouse order ID
     """
     try:
+        # Serialise id allocation between simultaneous requests (lock held until this transaction ends)
+        cursor.execute("SELECT pg_advisory_xact_lock(74160503)")
         cursor.execute("SELECT COALESCE(MAX(wh_order_id), 0) + 1 FROM inventory.warehouseorders")
         return cursor.fetchone()[0]
     except Exception as e:

@@ -168,6 +168,15 @@ class Product(db.Model):
     sku_name = db.Column('sku_name', db.Text)
     hsn_code = db.Column('hsn_code', db.Text)
 
+class City(db.Model):
+    """Maps to existing inventory.cities table in PostgreSQL"""
+    __tablename__ = 'cities'
+    __table_args__ = {'schema': 'inventory', 'extend_existing': True}
+
+    city_id = db.Column('city_id', db.Integer, primary_key=True)
+    city_name = db.Column('city_name', db.Text)
+
+
 class Warehouse(db.Model):
     """Maps to existing inventory.warehouses table in PostgreSQL"""
     __tablename__ = 'warehouses'
@@ -175,13 +184,23 @@ class Warehouse(db.Model):
     
     warehouse_id = db.Column('warehouse_id', db.Integer, primary_key=True)
     warehouse_name = db.Column('warehouse_name', db.Text)
-    warehouse_parent_city = db.Column('warehouse_parent_city', db.Text)
     wh_type = db.Column('wh_type', db.Text)
     brand_id = db.Column('brand_id', db.Integer)
     warehouse_parent_city_id = db.Column('warehouse_parent_city_id', db.Integer)
     latitude = db.Column('latitude', db.Numeric(12, 8))
     longitude = db.Column('longitude', db.Numeric(12, 8))
-    
+
+    # The city comes from inventory.cities via warehouse_parent_city_id
+    # (the old warehouse_parent_city text column has been dropped).
+    city = db.relationship(
+        'City',
+        primaryjoin='foreign(Warehouse.warehouse_parent_city_id) == City.city_id',
+        viewonly=True, lazy='joined', uselist=False)
+
+    @property
+    def warehouse_parent_city(self):
+        return self.city.city_name if self.city else None
+
     def to_dict(self):
         return {
             'warehouse_id': self.warehouse_id,
@@ -328,7 +347,7 @@ class SecondaryOrder(db.Model):
             'driver': str(self.trip_assigned) if self.trip_assigned else '',
             'order_date': self.booking_date.strftime('%Y-%m-%d') if self.booking_date else '',
             'booking_date': self.booking_date.isoformat() if self.booking_date else None,
-            'status': self.order_status or 'Pending',
+            'status': self.order_status or 'Accepted',
             'delivery_reqd_date': self.delivery_reqd_date.strftime('%Y-%m-%d') if self.delivery_reqd_date else '',
             'invoice_date': self.invoice_date.strftime('%Y-%m-%d') if self.invoice_date else '',
             'vehicle_id': self.vehicle_id or '',
@@ -661,3 +680,16 @@ class AppUser(db.Model):
             result['updated_by'] = self.updated_by
         
         return result
+
+def user_label(identity):
+    """Human-readable user for logs: the JWT identity is the numeric login id in the web app
+    (and sometimes the email); return the login email when it can be found."""
+    if identity is None:
+        return None
+    try:
+        user = CologicUser.query.get(int(identity))
+    except (TypeError, ValueError):
+        return str(identity)
+    except Exception:
+        return str(identity)
+    return user.LoginEmailID if user and user.LoginEmailID else str(identity)
