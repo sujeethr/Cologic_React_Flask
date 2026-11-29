@@ -97,8 +97,18 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
   Orders "Charges" column, order view, booking form (estimate), Trip Planning (groups, trips, staged
   plan via `/contracts/quote/plan`) and the Trips detail. `secondaryorders.cologic_charges` (live, 0) is unused.
 
+- **Store coordinates** (batch job): `backend/geocode_stores.py` + `backend/services/store_geocoding.py`,
+  table `inventory.store_geocodes` (`migrations/004_store_geocodes.sql`). Per store: `stores.address` if
+  Google places it precisely → the Ship To address Gemini reads from the store's invoices (live content
+  store; 2 invoices agreeing wins; an invoice point shared by 3+ stores = head office, redone without
+  invoices) → Places search by name near the locality → locality centre. Results 15+ km from the store's
+  locality are `far`, 75+ km from every Cologic city `out_of_city`; only high/medium/low are copied into
+  `stores.latitude/longitude` (never replacing live's own coordinates). **Total Sync overwrites them:
+  run `geocode_stores.py --apply` after a sync.** `--check N` measures accuracy against live's coordinates.
+  The old `bulk_geocode_stores.py` / `manual_bulk_geocode.py` (address only, writes stores directly) are superseded.
+
 Local-only tables the syncs never touch: `sync_history`, `planning_rules`, `assistant_audit_log`,
-`trip_assignments` (route plans; cleared for trips that syncs reset), plus contracts, price lists etc.
+`trip_assignments` (route plans; cleared for trips that syncs reset), `store_geocodes`, plus contracts, price lists etc.
 
 ## Known gaps / ideas not done yet
 
