@@ -38,7 +38,10 @@ import {
   Logout,
   Description,
   CloudSync,
+  AutoAwesome,
 } from '@mui/icons-material';
+import AssistantPanel from '../assistant/AssistantPanel';
+import TripsPage from '../orders/TripsPage';
 import { User } from '../../types/auth';
 import SecondaryOrders from '../orders/SecondaryOrders';
 import PrimaryOrders from '../orders/PrimaryOrders';
@@ -72,6 +75,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('md'));
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [activeView, setActiveView] = useState('secondary-orders');
   const [menuState, setMenuState] = useState<MenuState>({
@@ -120,6 +124,8 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <WarehouseOrders />;
       case 'trip-planning':
         return <TripPlanningPage />;
+      case 'trips':
+        return <TripsPage />;
       case 'driver-assignment':
         return <DriverAssignmentPage />;
       case 'warehouse-loadout':
@@ -370,12 +376,44 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                   color: '#98FB98' // Light green color
                 }} />
               </ListItemIcon>
-              <ListItemText 
-                primary="Driver Assignment" 
-                primaryTypographyProps={{ 
+              <ListItemText
+                primary="Driver Assignment"
+                primaryTypographyProps={{
                   fontSize: '14px',
-                  color: activeView === 'driver-assignment' ? 'white' : 'rgba(255,255,255,0.9)' 
-                }} 
+                  color: activeView === 'driver-assignment' ? 'white' : 'rgba(255,255,255,0.9)'
+                }}
+              />
+            </ListItemButton>
+            <ListItemButton
+              sx={{
+                pl: 5,
+                backgroundColor: 'rgba(255,255,255,0.05)',
+                '&:hover': {
+                  backgroundColor: 'rgba(255,255,255,0.15)',
+                },
+                '&.Mui-selected': {
+                  backgroundColor: 'rgba(255,255,255,0.25)',
+                  borderLeft: '3px solid white',
+                  '&:hover': {
+                    backgroundColor: 'rgba(255,255,255,0.35)',
+                  },
+                },
+              }}
+              selected={activeView === 'trips'}
+              onClick={() => handleMenuItemClick('trips')}
+            >
+              <ListItemIcon sx={{ minWidth: 40 }}>
+                <LocalShipping sx={{
+                  fontSize: 20,
+                  color: '#87CEEB'
+                }} />
+              </ListItemIcon>
+              <ListItemText
+                primary="Trips"
+                primaryTypographyProps={{
+                  fontSize: '14px',
+                  color: activeView === 'trips' ? 'white' : 'rgba(255,255,255,0.9)'
+                }}
               />
             </ListItemButton>
           </List>
@@ -714,7 +752,16 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
             </Typography>
           </Box>
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            <Button
+              variant="contained"
+              size="small"
+              startIcon={<AutoAwesome />}
+              onClick={() => setAssistantOpen(true)}
+              sx={{ textTransform: 'none' }}
+            >
+              Ask CoLo
+            </Button>
+            <Typography variant="body2" sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'block' } }}>
               {user.full_name || user.login_email_id}
             </Typography>
             <Button 
@@ -821,6 +868,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         <Toolbar />
         {renderContent()}
       </Box>
+      <AssistantPanel open={assistantOpen} onClose={() => setAssistantOpen(false)} />
     </Box>
   );
 };

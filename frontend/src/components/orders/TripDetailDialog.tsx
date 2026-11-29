@@ -1,0 +1,289 @@
+import React, { useEffect, useState } from 'react';
+import axios from 'axios';
+import {
+  Alert,
+  Box,
+  Button,
+  Chip,
+  CircularProgress,
+  Dialog,
+  DialogContent,
+  DialogTitle,
+  Paper,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  Typography,
+} from '@mui/material';
+import { Close as CloseIcon, Map as MapIcon, LocalShipping as TruckIcon } from '@mui/icons-material';
+import OrderJournalDialog, { JournalTarget } from './OrderJournalDialog';
+import RouteOptimizationModal from './RouteOptimizationModal';
+
+const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api/v1';
+
+export const STATE_COLORS: Record<string, 'default' | 'info' | 'warning' | 'secondary' | 'success' | 'primary'> = {
+  Empty: 'default',
+  Planned: 'info',
+  Loaded: 'warning',
+  'On route': 'secondary',
+  Delivered: 'success',
+  Completed: 'primary',
+};
+
+export const fmtTripDate = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+
+const fmtDateTime = (iso: string | null) =>
+  iso ? new Date(iso).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '-';
+
+const num = (v: any) => (v === null || v === undefined ? '-' : Number(v).toLocaleString('en-IN'));
+
+const Section: React.FC<{ title: string; count: number; children: React.ReactNode }> = ({ title, count, children }) => (
+  <Box sx={{ mb: 3 }}>
+    <Typography variant="subtitle1" sx={{ fontWeight: 600, mb: 1 }}>
+      {title} ({count})
+    </Typography>
+    {count === 0 ? (
+      <Typography variant="body2" color="text.secondary">
+        None.
+      </Typography>
+    ) : (
+      <TableContainer component={Paper} variant="outlined">
+        {children}
+      </TableContainer>
+    )}
+  </Box>
+);
+
+const linkSx = {
+  background: 'none', border: 0, p: 0, cursor: 'pointer', color: 'primary.main', fontWeight: 600,
+  fontSize: '0.8rem', '&:hover': { textDecoration: 'underline' },
+};
+
+/** One trip: its orders, warehouse orders (loading), route plan, and links to each order's journal. */
+const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }> = ({ tripId, onClose }) => {
+  const [trip, setTrip] = useState<any | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [journal, setJournal] = useState<JournalTarget | null>(null);
+  const [routeOpen, setRouteOpen] = useState(false);
+
+  useEffect(() => {
+    if (!tripId) return;
+    let cancelled = false;
+    setTrip(null);
+    setError('');
+    setLoading(true);
+    axios
+      .get(`${API_BASE_URL}/trips/${tripId}`, { headers: { Authorization: `Bearer ${localStorage.getItem('access_token') || ''}` } })
+      .then((r) => !cancelled && setTrip(r.data.data))
+      .catch((e) => !cancelled && setError(e?.response?.data?.message || e.message))
+      .finally(() => !cancelled && setLoading(false));
+    return () => {
+      cancelled = true;
+    };
+  }, [tripId]);
+
+  return (
+    <>
+      <Dialog open={!!tripId} onClose={onClose} maxWidth="lg" fullWidth PaperProps={{ sx: { maxHeight: '92vh' } }}>
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap', borderBottom: 1, borderColor: 'divider' }}>
+          <TruckIcon color="primary" />
+          <Box sx={{ flexGrow: 1 }}>
+            <Typography variant="h6" component="span">
+              Trip {tripId}
+            </Typography>
+            {trip && (
+              <Chip label={trip.state} size="small" color={STATE_COLORS[trip.state] || 'default'} sx={{ ml: 1.5, verticalAlign: 'middle' }} />
+            )}
+            {trip && (
+              <Typography variant="body2" color="text.secondary">
+                {fmtTripDate(trip.trip_date)} · {trip.city || 'no city'} · {trip.vehicle_id}
+                {trip.vehicle_type ? ` (${trip.vehicle_type})` : ''} · {trip.trip_type || ''} trip
+                {trip.driver ? ` · Driver: ${trip.driver}${trip.driver_phone ? ' ' + trip.driver_phone : ''}` : ' · No driver assigned'}
+              </Typography>
+            )}
+          </Box>
+          <Button startIcon={<MapIcon />} onClick={() => setRouteOpen(true)} disabled={!trip || trip.secondary_orders.length === 0}>
+            Route
+          </Button>
+          <Button startIcon={<CloseIcon />} onClick={onClose}>
+            Close
+          </Button>
+        </DialogTitle>
+        <DialogContent sx={{ pt: 2 }}>
+          {loading && (
+            <Box textAlign="center" py={5}>
+              <CircularProgress />
+            </Box>
+          )}
+          {error && <Alert severity="error">{error}</Alert>}
+          {trip && (
+            <Box sx={{ mt: 2 }}>
+              {trip.attention.length > 0 && (
+                <Alert severity="warning" sx={{ mb: 2 }}>
+                  {trip.attention.join(' · ')}
+                </Alert>
+              )}
+              <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap' }} useFlexGap>
+                <Chip variant="outlined" label={`${trip.secondary_orders.length} secondary orders · ${num(trip.totals.secondary_qty)} units`} />
+                {trip.primary_orders.length > 0 && (
+                  <Chip variant="outlined" label={`${trip.primary_orders.length} primary orders · ${num(trip.totals.primary_qty)} units`} />
+                )}
+                <Chip variant="outlined" label={`${trip.warehouse_orders.length} warehouse orders`} />
+                <Chip variant="outlined" label={`Stored trip status: ${trip.stored_status || '-'}`} sx={{ color: 'text.secondary' }} />
+              </Stack>
+
+              <Section title="Secondary orders" count={trip.secondary_orders.length}>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Order #</TableCell>
+                      <TableCell>Status</TableCell>
+                      <TableCell>Brand</TableCell>
+                      <TableCell>Store</TableCell>
+                      <TableCell>Locality</TableCell>
+                      <TableCell align="right">Qty</TableCell>
+                      <TableCell>Invoice</TableCell>
+                      <TableCell align="right">Amount (₹)</TableCell>
+                      <TableCell>Booked</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {trip.secondary_orders.map((o: any) => (
+                      <TableRow key={o.order_no} hover>
+                        <TableCell>
+                          <Box
+                            component="button"
+                            sx={linkSx}
+                            title="Show order journal"
+                            onClick={() => setJournal({ orderType: 'Secondary', orderNo: o.order_no, orderNumber: o.order_number })}
+                          >
+                            {o.order_number}
+                          </Box>
+                        </TableCell>
+                        <TableCell>
+                          <Chip size="small" variant="outlined" label={o.status || 'Accepted'} />
+                        </TableCell>
+                        <TableCell sx={{ fontSize: '0.8rem' }}>{o.brand}</TableCell>
+                        <TableCell sx={{ fontSize: '0.8rem' }}>{o.store}</TableCell>
+                        <TableCell sx={{ fontSize: '0.8rem' }}>{o.locality || '-'}</TableCell>
+                        <TableCell align="right">{num(o.quantity)}</TableCell>
+                        <TableCell sx={{ fontSize: '0.8rem' }}>{o.invoice_id || '-'}</TableCell>
+                        <TableCell align="right">{num(o.invoice_amount)}</TableCell>
+                        <TableCell sx={{ fontSize: '0.8rem' }}>{fmtTripDate(o.booking_date)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Section>
+
+              {trip.primary_orders.length > 0 && (
+                <Section title="Primary orders" count={trip.primary_orders.length}>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Order #</TableCell>
+                        <TableCell>Status</TableCell>
+                        <TableCell>Brand</TableCell>
+                        <TableCell>From</TableCell>
+                        <TableCell>To</TableCell>
+                        <TableCell align="right">Qty</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {trip.primary_orders.map((p: any) => (
+                        <TableRow key={p.primary_order_id} hover>
+                          <TableCell>
+                            <Box
+                              component="button"
+                              sx={linkSx}
+                              title="Show order journal"
+                              onClick={() => setJournal({ orderType: 'Primary', orderNo: p.primary_order_id, orderNumber: p.order_number })}
+                            >
+                              {p.order_number}
+                            </Box>
+                          </TableCell>
+                          <TableCell>
+                            <Chip size="small" variant="outlined" label={p.status} />
+                          </TableCell>
+                          <TableCell sx={{ fontSize: '0.8rem' }}>{p.brand}</TableCell>
+                          <TableCell sx={{ fontSize: '0.8rem' }}>{p.origin}</TableCell>
+                          <TableCell sx={{ fontSize: '0.8rem' }}>{p.destination}</TableCell>
+                          <TableCell align="right">{num(p.quantity)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </Section>
+              )}
+
+              <Section title="Warehouse orders (loading)" count={trip.warehouse_orders.length}>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>#</TableCell>
+                      <TableCell>Status</TableCell>
+                      <TableCell>From</TableCell>
+                      <TableCell>To (vehicle)</TableCell>
+                      <TableCell align="right">Planned</TableCell>
+                      <TableCell align="right">Loaded</TableCell>
+                      <TableCell>Loaded at</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {trip.warehouse_orders.map((w: any) => (
+                      <TableRow key={w.wh_order_id} hover>
+                        <TableCell>{w.wh_order_id}</TableCell>
+                        <TableCell>
+                          <Chip size="small" variant="outlined" label={w.status || 'not loaded'} />
+                        </TableCell>
+                        <TableCell sx={{ fontSize: '0.8rem' }}>{w.origin}</TableCell>
+                        <TableCell sx={{ fontSize: '0.8rem' }}>{w.destination}</TableCell>
+                        <TableCell align="right">{num(w.planned_qty)}</TableCell>
+                        <TableCell align="right">{num(w.actual_qty)}</TableCell>
+                        <TableCell sx={{ fontSize: '0.8rem' }}>{fmtDateTime(w.actual_date)}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Section>
+
+              <Section title="Route plan" count={trip.route.length}>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>Stop</TableCell>
+                      <TableCell>Store</TableCell>
+                      <TableCell>Invoice</TableCell>
+                      <TableCell>Status</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {trip.route.map((r: any, i: number) => (
+                      <TableRow key={i}>
+                        <TableCell>{r.sequence || '-'}</TableCell>
+                        <TableCell sx={{ fontSize: '0.8rem' }}>{r.store}</TableCell>
+                        <TableCell sx={{ fontSize: '0.8rem' }}>{r.invoice_id}</TableCell>
+                        <TableCell sx={{ fontSize: '0.8rem' }}>{r.status}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Section>
+            </Box>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <OrderJournalDialog target={journal} onClose={() => setJournal(null)} />
+      <RouteOptimizationModal open={routeOpen} tripId={routeOpen ? tripId : null} onClose={() => setRouteOpen(false)} />
+    </>
+  );
+};
+
+export default TripDetailDialog;

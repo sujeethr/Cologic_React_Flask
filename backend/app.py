@@ -15,8 +15,11 @@ app = Flask(__name__)
 # Configuration
 app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'your-secret-key-change-in-production')
 app.config['JWT_SECRET_KEY'] = os.getenv('JWT_SECRET_KEY', 'jwt-secret-change-in-production')
-app.config['JWT_ACCESS_TOKEN_EXPIRES'] = timedelta(hours=1)
-app.config['JWT_REFRESH_TOKEN_EXPIRES'] = timedelta(days=30)
+# Sign-in lifetime in hours (JWT_ACCESS_TOKEN_HOURS in .env). 0 = never expire (no auto logout);
+# keep a limit on any shared or deployed server.
+_token_hours = float(os.getenv('JWT_ACCESS_TOKEN_HOURS', '1'))
+app.config['JWT_ACCESS_TOKEN_EXPIRES'] = timedelta(hours=_token_hours) if _token_hours > 0 else False
+app.config['JWT_REFRESH_TOKEN_EXPIRES'] = timedelta(days=30) if _token_hours > 0 else False
 
 # PostgreSQL Database Configuration
 app.config['SQLALCHEMY_DATABASE_URI'] = (
@@ -71,6 +74,9 @@ from contracts import contracts_bp
 from warehouse_orders_api import warehouse_orders_bp
 from loadout_api import loadout_bp
 from sync_api import sync_bp
+from assistant_api import assistant_bp
+from planning_api import planning_bp
+from trips_api import trips_bp
 from primary_orders import primary_orders_bp
 from inventory_movement import inventory_bp
 from beat_management import beat_management_bp
@@ -82,6 +88,9 @@ app.register_blueprint(contracts_bp, url_prefix='/api/v1/contracts')
 app.register_blueprint(warehouse_orders_bp, url_prefix='/api/v1')
 app.register_blueprint(loadout_bp, url_prefix='/api/v1/loadout')
 app.register_blueprint(sync_bp, url_prefix='/api/v1/sync')
+app.register_blueprint(assistant_bp, url_prefix='/api/v1/assistant')
+app.register_blueprint(planning_bp, url_prefix='/api/v1/planning')
+app.register_blueprint(trips_bp, url_prefix='/api/v1/trips')
 app.register_blueprint(inventory_bp, url_prefix='/api/v1/inventory')
 app.register_blueprint(beat_management_bp, url_prefix='/api/v1/beat-management')
 app.register_blueprint(invoice_upload_bp, url_prefix='/api/v1/invoice')
