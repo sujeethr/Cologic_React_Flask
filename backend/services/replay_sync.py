@@ -24,6 +24,7 @@ nothing). Local-only tables other than trip_assignments are never touched.
 from datetime import date, timedelta
 
 import psycopg2.extras
+from services import statuses
 from psycopg2 import sql
 
 from services import total_sync
@@ -229,6 +230,7 @@ def run(local_conn, live_conn, d_from: date, d_to: date, dry_run=True, log=print
             'earlier_orders_on_kept_trips': earlier_on_later_trips,
             'orphan_references': orphans,
         }
+        result['status_refresh'] = statuses.refresh_from_text(lc)   # numeric statuses from live's text
         if dry_run:
             local_conn.rollback()
         else:

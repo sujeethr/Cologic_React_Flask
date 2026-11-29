@@ -52,6 +52,7 @@ export interface SecondaryOrder {
   driver: string;
   order_date: string; // YYYY-MM-DD format
   booking_date?: string; // ISO format
+  status_id?: number | null; // services/statuses.py — the app works on this, not on the status text
   status: 'Pending' | 'Accepted' | 'In Progress' | 'Completed' | 'Cancelled' | string;
   delivery_reqd_date?: string;
   invoice_date?: string;

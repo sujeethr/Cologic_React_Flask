@@ -140,7 +140,10 @@ def get_primary_orders():
             )
         
         if status and status != 'All':
-            query = query.filter(PrimaryOrder.primary_order_status == status)
+            from services import statuses
+            status_id = statuses.id_for_label('primary', status)
+            if status_id is not None:
+                query = query.filter(PrimaryOrder.status_id == status_id)
             
         if city and city != 'All':
             query = query.filter(destination_city.ilike(f'%{city}%'))
@@ -163,7 +166,7 @@ def get_primary_orders():
             # For other columns, map to PrimaryOrder columns
             column_mapping = {
                 'order_number': 'order_number',
-                'status': 'primary_order_status',
+                'status': 'status_id',
                 'order_date': 'primary_order_booking_date',
                 'planned_date': 'primary_order_planned_date',
                 'total_qty': 'primary_order_total_qty',
@@ -330,6 +333,7 @@ def create_primary_order():
                 primary_order_planned_date=datetime.fromisoformat(data['planned_date'].replace('Z', '')) if data.get('planned_date') else datetime.now(),
                 primary_order_booking_date=datetime.fromisoformat(data['order_date'].replace('Z', '')) if data.get('order_date') else datetime.now(),
                 primary_order_status='Accepted',
+                status_id=20,  # services/statuses.py ACCEPTED (no upload flow for primary orders yet)
                 order_number=order_number,
                 order_type_id=1,
                 order_type_name='Primary Transport Required' if data.get('primary_transport_required', False) else 'Direct to warehouse',

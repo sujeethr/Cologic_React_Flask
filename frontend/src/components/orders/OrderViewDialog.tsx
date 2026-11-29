@@ -23,6 +23,7 @@ import {
 import SecondaryOrderForm from './SecondaryOrderForm';
 import { ChargePanel } from './ChargeInfo';
 import { ordersApiService } from '../../services/ordersApi';
+import apiService from '../../services/api';
 
 interface Attachment {
   attachment_id: number;
@@ -77,7 +78,25 @@ const OrderViewDialog: React.FC<OrderViewDialogProps> = ({ open, order, onClose,
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
 
-  const canDelete = !order?.trip_assigned && (order?.status || 'Accepted') === 'Accepted';
+  // status_id (services/statuses.py): 10 Uploaded, 20 Accepted, 30 Planned, 40 Loaded out, 50 Delivered, 60 Completed
+  const statusId: number = order?.status_id ?? 20;
+  const canDelete = !order?.trip_assigned && statusId <= 20;
+  const [accepting, setAccepting] = useState(false);
+  const [acceptError, setAcceptError] = useState('');
+  const [accepted, setAccepted] = useState(false);
+  const handleAccept = async () => {
+    if (!orderId) return;
+    setAccepting(true);
+    setAcceptError('');
+    try {
+      await apiService.post(`/orders/secondary-orders/${orderId}/accept`);
+      setAccepted(true);
+    } catch (e: any) {
+      setAcceptError(e?.response?.data?.message || e.message);
+    } finally {
+      setAccepting(false);
+    }
+  };
 
   // Load the order's attachment list
   useEffect(() => {
@@ -210,7 +229,18 @@ const OrderViewDialog: React.FC<OrderViewDialogProps> = ({ open, order, onClose,
           <Button startIcon={<DownloadIcon />} onClick={handleDownload} disabled={!fileUrl}>
             Download
           </Button>
-          <Tooltip title={canDelete ? '' : 'Only Accepted orders that are not on a trip can be deleted'}>
+          {statusId === 10 && !accepted && (
+            <Tooltip title="Reviewed against the invoice: the order can now be planned">
+              <span>
+                <Button variant="contained" color="success" onClick={handleAccept} disabled={accepting}>
+                  Accept
+                </Button>
+              </span>
+            </Tooltip>
+          )}
+          {accepted && <Chip label="Accepted" color="success" size="small" />}
+          {acceptError && <Typography variant="caption" color="error">{acceptError}</Typography>}
+          <Tooltip title={canDelete ? '' : 'Only Uploaded or Accepted orders that are not on a trip can be deleted'}>
             <span>
               <Button
                 color="error"

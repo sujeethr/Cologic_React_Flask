@@ -18,6 +18,7 @@ import {
   TableHead,
   TableRow,
   Typography,
+  Tooltip,
 } from '@mui/material';
 import { Close as CloseIcon, Map as MapIcon, LocalShipping as TruckIcon } from '@mui/icons-material';
 import OrderJournalDialog, { JournalTarget } from './OrderJournalDialog';
@@ -30,7 +31,9 @@ export const STATE_COLORS: Record<string, 'default' | 'info' | 'warning' | 'seco
   Empty: 'default',
   Planned: 'info',
   Loaded: 'warning',
+  'Loaded out': 'warning',
   'On route': 'secondary',
+  Cancelled: 'default',
   Delivered: 'success',
   Completed: 'primary',
 };
@@ -72,6 +75,24 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
   const [error, setError] = useState('');
   const [journal, setJournal] = useState<JournalTarget | null>(null);
   const [routeOpen, setRouteOpen] = useState(false);
+  const [reload, setReload] = useState(0);
+  const [completing, setCompleting] = useState(false);
+
+  // A user closes the trip (vehicle back): all orders delivered -> orders and trip Completed
+  const completeTrip = async () => {
+    if (!tripId || !window.confirm(`Complete trip ${tripId}? Its delivered orders become Completed.`)) return;
+    setCompleting(true);
+    setError('');
+    try {
+      await axios.post(`${API_BASE_URL}/trips/${tripId}/complete`, {},
+        { headers: { Authorization: `Bearer ${localStorage.getItem('access_token') || ''}` } });
+      setReload((n) => n + 1);
+    } catch (e: any) {
+      setError(e?.response?.data?.message || e.message);
+    } finally {
+      setCompleting(false);
+    }
+  };
 
   useEffect(() => {
     if (!tripId) return;
@@ -87,7 +108,7 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
     return () => {
       cancelled = true;
     };
-  }, [tripId]);
+  }, [tripId, reload]);
 
   return (
     <>
@@ -109,6 +130,16 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
               </Typography>
             )}
           </Box>
+          {trip && trip.status_id !== 60 && (
+            <Tooltip title={trip.can_complete ? 'Vehicle is back: close the trip' : 'Every order must be delivered first'}>
+              <span>
+                <Button variant="contained" color="success" onClick={completeTrip}
+                  disabled={!trip.can_complete || completing}>
+                  Complete trip
+                </Button>
+              </span>
+            </Tooltip>
+          )}
           <Button startIcon={<MapIcon />} onClick={() => setRouteOpen(true)} disabled={!trip || trip.secondary_orders.length === 0}>
             Route
           </Button>
@@ -142,7 +173,6 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
                       + (trip.totals.charges.unpriced ? ` · ${trip.totals.charges.unpriced} without a rate` : '')} />
                 )}
                 <Chip variant="outlined" label={`${trip.warehouse_orders.length} warehouse orders`} />
-                <Chip variant="outlined" label={`Stored trip status: ${trip.stored_status || '-'}`} sx={{ color: 'text.secondary' }} />
               </Stack>
 
               <Section title="Secondary orders" count={trip.secondary_orders.length}>

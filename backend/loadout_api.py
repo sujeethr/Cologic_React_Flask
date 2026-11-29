@@ -521,6 +521,19 @@ class LoadoutService:
             for order_no, vehicle in dispatch_rows:
                 order_journal.dispatched(order_no, vehicle)
 
+            # Statuses: the trip's Planned orders are now Loaded out (live text stays 'Planned'),
+            # and the trip moves to Loaded out
+            from services import statuses
+            trip_id = db.session.execute(text("SELECT trip_id FROM inventory.warehouseorders WHERE wh_order_id = :w"),
+                                         {'w': wh_order_id}).scalar()
+            if trip_id:
+                db.session.execute(text("""
+                    UPDATE inventory.secondaryorders SET status_id = :lo, order_status = :txt
+                    WHERE trip_assigned = :t AND status_id = :planned"""),
+                    {'lo': statuses.LOADED_OUT, 'txt': statuses.live_text('secondary', statuses.LOADED_OUT),
+                     't': trip_id, 'planned': statuses.PLANNED})
+                statuses.sync_trip(db.session, trip_id)
+
             # Commit all changes in a single transaction
             db.session.commit()
             

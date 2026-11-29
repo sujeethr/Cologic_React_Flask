@@ -70,7 +70,7 @@ def _load(city, planning_date):
         FROM inventory.secondaryorders o
         LEFT JOIN inventory.brands b ON b.brand_id = o.order_brand
         LEFT JOIN inventory.stores s ON s.store_id = o.store_id
-        WHERE o.order_city = :city AND o.trip_assigned IS NULL AND COALESCE(o.order_status, 'Accepted') = 'Accepted'
+        WHERE o.order_city = :city AND o.trip_assigned IS NULL AND o.status_id = 20  -- services/statuses.py ACCEPTED
         ORDER BY o.order_no'''), {'city': city}).fetchall()
     vehicles = [r[0] for r in db.session.execute(text(
         'SELECT vehicleid FROM inventory.vehicles WHERE city = :city ORDER BY vehicleid'), {'city': city})]

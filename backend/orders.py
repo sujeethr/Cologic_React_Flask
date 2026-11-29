@@ -1,6 +1,6 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from models import db, SecondaryOrder, SecondaryOrderDetail, Inventory, CologicUser, Brand, Store, Product, Trip, Vehicle, Warehouse, TripAssignment
+from models import db, SecondaryOrder, SecondaryOrderDetail, Inventory, CologicUser, Brand, Store, Product, Trip, Vehicle, Warehouse, TripAssignment, user_label
 from sqlalchemy import text, func
 from datetime import datetime, UTC, timedelta, date
 import uuid
@@ -8,6 +8,7 @@ import os
 import logging
 from services import order_journal
 from services import order_charges
+from services import statuses
 from services import live_content
 
 # Configure logging
@@ -82,7 +83,9 @@ def get_secondary_orders():
             )
         
         if status and status != 'All':
-            query = query.filter(SecondaryOrder.order_status == status)
+            status_id = statuses.id_for_label('secondary', status)
+            if status_id is not None:
+                query = query.filter(SecondaryOrder.status_id == status_id)
             
         if city and city != 'All':
             query = query.filter(SecondaryOrder.order_city == city)
@@ -132,7 +135,7 @@ def get_secondary_orders():
                 'cologic_charges': 'cologic_charges',
                 'driver': 'trip_assigned',
                 'order_date': 'booking_date',
-                'status': 'order_status'
+                'status': 'status_id'
             }
             
             actual_column = column_mapping.get(sort_by, 'booking_date')
@@ -282,7 +285,9 @@ def create_secondary_order():
             invoice_amount=data.get('invoice_amount', 0),
             cologic_charges=data.get('cologic_charges', 0),
             booking_date=datetime.strptime(data['order_date'], '%Y-%m-%d') if data.get('order_date') else datetime.now(),
-            order_status=data.get('order_status', 'Accepted'),
+            # Saved from an uploaded invoice → Uploaded (needs review + Accept); keyed in → Accepted
+            status_id=statuses.UPLOADED if data.get('invoice_upload_id') else statuses.ACCEPTED,
+            order_status=statuses.live_text('secondary', statuses.UPLOADED if data.get('invoice_upload_id') else statuses.ACCEPTED),
             trip_number=data.get('trip_number', ''),
             trip_assigned=data.get('trip_assigned'),
             invoice_id=data.get('invoice_id', ''),
@@ -474,11 +479,11 @@ def delete_secondary_order(order_id):
     try:
         order = SecondaryOrder.query.get_or_404(order_id)
 
-        if order.trip_assigned or (order.order_status or 'Accepted') != 'Accepted':
+        if order.trip_assigned or statuses.current_secondary(order) > statuses.ACCEPTED:
             return jsonify({
                 'isSuccess': False,
-                'message': f'Only Accepted orders that are not on a trip can be deleted '
-                           f'(this one is {order.order_status or "-"}'
+                'message': f'Only Uploaded or Accepted orders that are not on a trip can be deleted '
+                           f'(this one is {statuses.label("secondary", statuses.current_secondary(order))}'
                            f'{", on trip " + str(order.trip_assigned) if order.trip_assigned else ""}).',
                 'errors': {'general': ['Order already in progress']}
             }), 409
@@ -576,6 +581,7 @@ def get_secondary_order_details(order_id):
             'order_no': order.order_no,
             'order_number': order.order_number,
             'order_status': order.order_status,
+            'status_id': order.status_id,
             'booking_date': order.booking_date.isoformat() if order.booking_date else None,
             'delivery_reqd_date': order.delivery_reqd_date.strftime('%Y-%m-%d') if order.delivery_reqd_date else None,
             'brand_name': brand_name,
@@ -654,7 +660,8 @@ def deliver_secondary_order(order_id):
                 })
         
         # Update order status and delivery time
-        order.order_status = 'Delivered'
+        statuses.set_secondary(order, statuses.DELIVERED)
+        statuses.sync_trip(db.session, order.trip_assigned)   # all delivered → trip Delivered
         order.delivered_time = datetime.now()
 
         # Order journal: "has been delivered to store <store>"
@@ -673,6 +680,7 @@ def deliver_secondary_order(order_id):
                 'order_no': order.order_no,
                 'order_number': order.order_number,
                 'order_status': order.order_status,
+                'status_id': order.status_id,
                 'delivered_time': order.delivered_time.isoformat() if order.delivered_time else None,
                 'updated_items': updated_items,
                 'delivery_notes': data.get('notes', '')
@@ -1227,7 +1235,7 @@ def get_pending_orders_for_trip_planning():
         ).filter(
             # Include all orders except truly completed ones
             # Allow 'Accepted', 'Planned' (on a trip), and other statuses except completed/delivered
-            SecondaryOrder.order_status.notin_(['Completed', 'Delivered', 'Closed', 'Cancelled'])
+            SecondaryOrder.status_id.in_(statuses.PLANNABLE + statuses.ON_TRIP_OPEN)
         )
         
         # Apply city filter if provided
@@ -1454,7 +1462,8 @@ def assign_orders_to_trip():
                 trip_city=city or vehicle.city,
                 trip_type='Secondary Order Delivery',
                 trip_vehicle_id=vehicle_id,
-                assigned_driver=None  # Driver will be assigned later
+                assigned_driver=None,  # Driver will be assigned later
+                status_id=statuses.PLANNED
             )
             db.session.add(trip)
             db.session.flush()  # Flush to ensure trip is persisted
@@ -1476,14 +1485,15 @@ def assign_orders_to_trip():
                     brand_orders = db.session.query(SecondaryOrder).filter(
                         SecondaryOrder.order_brand == brand_id,
                         SecondaryOrder.order_city == group_city,
-                        SecondaryOrder.trip_assigned.is_(None)  # Only check if not already assigned
+                        SecondaryOrder.trip_assigned.is_(None),  # Only check if not already assigned
+                        SecondaryOrder.status_id.in_(statuses.PLANNABLE)  # Accepted only (Uploaded needs Accept first)
                     ).all()
                     
                     print(f"🔎 Found {len(brand_orders)} orders for brand {brand_id} in {group_city}")
                     for order in brand_orders:
                         print(f"📦 Assigning order {order.order_no} to trip {trip.trip_id}")
                         order.trip_assigned = trip.trip_id
-                        order.order_status = 'Planned'  # live status for an order on a trip
+                        statuses.set_secondary(order, statuses.PLANNED)
                         order_updates.append(order.order_no)
                         
                 except ValueError as e:
@@ -1495,13 +1505,13 @@ def assign_orders_to_trip():
             for order_no in orders:
                 order = db.session.query(SecondaryOrder).filter(
                     SecondaryOrder.order_no == order_no,
-                    # Allow reassignment of orders - only exclude completed orders
-                    SecondaryOrder.order_status.notin_(['Completed', 'Delivered', 'Closed', 'Cancelled'])
+                    # Accepted, or reassigned from another trip before delivery
+                    SecondaryOrder.status_id.in_(statuses.PLANNABLE + statuses.ON_TRIP_OPEN)
                 ).first()
                 
                 if order:
                     order.trip_assigned = trip.trip_id
-                    order.order_status = 'Planned'  # live status for an order on a trip
+                    statuses.set_secondary(order, statuses.PLANNED)
                     order_updates.append(order.order_no)
         
         # Order journal: "has been assigned a trip. Trip no X scheduled for dd/mm/yyyy."
@@ -1880,7 +1890,7 @@ def unassign_orders_from_trip():
                 WHERE trip_id = :t AND invoice_id = ANY(:inv)'''),
                 {'t': trip_id, 'inv': [x for x in (order.invoice_id, f'INV-{order.order_no}') if x]})
             order.trip_assigned = None
-            order.order_status = 'Accepted'  # Back to Accepted (booked, no trip), as on live
+            statuses.set_secondary(order, statuses.ACCEPTED)  # back to Accepted (booked, no trip), as on live
             order_journal.trip_removed(order.order_no, trip_id)
         
         # If no more orders assigned to this trip, optionally delete the trip
@@ -2542,7 +2552,8 @@ def get_trip_routes(trip_id):
                 'order_no': order.order_no,
                 'order_number': order.order_number or f'ORD-{order.order_no}',
                 'brand_name': brand_name or 'Unknown Brand',
-                'status': order.order_status or 'Pending',
+                'status': statuses.label('secondary', statuses.current_secondary(order)),
+                'status_id': statuses.current_secondary(order),
                 'order_qty': order.order_qty or 0,
                 'invoice_amount': float(order.invoice_amount) if order.invoice_amount else 0.0,
                 'delivery_reqd_date': order.delivery_reqd_date.strftime('%Y-%m-%d') if order.delivery_reqd_date else None,
@@ -2562,10 +2573,10 @@ def get_trip_routes(trip_id):
             total_amount = sum(order['invoice_amount'] for order in outlet_data['orders'])
             
             # Determine outlet status based on orders
-            statuses = [order['status'] for order in outlet_data['orders']]
-            if all(status in ['Completed', 'Delivered'] for status in statuses):
+            status_ids = [order['status_id'] for order in outlet_data['orders']]
+            if all(sid >= statuses.DELIVERED and sid != statuses.CANCELLED for sid in status_ids):
                 outlet_status = 'Completed'
-            elif any(status in ['In Progress', 'Loading'] for status in statuses):
+            elif any(sid == statuses.LOADED_OUT for sid in status_ids):
                 outlet_status = 'In Progress'
             else:
                 outlet_status = 'Pending'
@@ -2932,7 +2943,7 @@ def get_trip_assignments(trip_id):
             SecondaryOrder.order_no,
             SecondaryOrder.order_qty,
             SecondaryOrder.invoice_amount,
-            SecondaryOrder.order_status,
+            SecondaryOrder.status_id,
             Brand.brand_name
         ).join(
             Store, TripAssignment.store_id == Store.store_id
@@ -2960,7 +2971,7 @@ def get_trip_assignments(trip_id):
         
         # Group assignments by store and delivery sequence
         outlets_dict = {}
-        for assignment, store_name, lat, lng, address, order_no, order_qty, invoice_amount, order_status, brand_name in assignments_data:
+        for assignment, store_name, lat, lng, address, order_no, order_qty, invoice_amount, order_status_id, brand_name in assignments_data:
             store_id = assignment.store_id
             sequence = assignment.delivery_sequence
             
@@ -2985,7 +2996,7 @@ def get_trip_assignments(trip_id):
                 'order_no': order_no,
                 'invoice_id': assignment.invoice_id,
                 'brand_name': brand_name or 'Unknown Brand',
-                'status': order_status or 'Pending',
+                'status': statuses.label('secondary', order_status_id, 'Accepted'),
                 'order_qty': order_qty or 0,
                 'invoice_amount': float(invoice_amount) if invoice_amount else 0.0
             }
@@ -3213,3 +3224,25 @@ def _user_numeric_id(identity):
     except (TypeError, ValueError):
         user = CologicUser.query.filter_by(LoginEmailID=str(identity)).first()
         return int(user.LoginIID) if user else None
+
+
+@orders_bp.route('/secondary-orders/<int:order_id>/accept', methods=['POST'])
+@jwt_required()
+def accept_secondary_order(order_id):
+    """Uploaded → Accepted: an order saved from an uploaded invoice has been reviewed and can be planned."""
+    try:
+        order = SecondaryOrder.query.get_or_404(order_id)
+        current = statuses.current_secondary(order)
+        if current != statuses.UPLOADED:
+            return jsonify({'isSuccess': False,
+                            'message': f'Only Uploaded orders can be accepted (this one is '
+                                       f'{statuses.label("secondary", current)}).'}), 400
+        statuses.set_secondary(order, statuses.ACCEPTED)
+        db.session.commit()
+        logger.info(f"Order {order.order_number} accepted by {user_label(get_jwt_identity())}")
+        return jsonify({'isSuccess': True, 'message': f'{order.order_number} accepted',
+                        'data': {'order_no': order.order_no, 'status_id': order.status_id,
+                                 'status': statuses.label('secondary', order.status_id)}})
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'isSuccess': False, 'message': f'Error accepting order: {str(e)}'}), 500

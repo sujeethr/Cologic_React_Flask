@@ -42,7 +42,7 @@ def connect():
 ACTIVE = ("EXISTS (SELECT 1 FROM inventory.secondaryorders o WHERE o.store_id = s.store_id "
           "AND o.booking_date > now() - interval '180 days')")
 DELIVERED = ("EXISTS (SELECT 1 FROM inventory.secondaryorders o WHERE o.store_id = s.store_id "
-             "AND o.order_status IN ('Delivered', 'Completed') "
+             "AND o.status_id IN (50, 60) "
              "AND COALESCE(o.delivered_time, o.delivery_reqd_date::timestamp) > now() - make_interval(days => %(days)s))")
 ORDERED = "EXISTS (SELECT 1 FROM inventory.secondaryorders o WHERE o.store_id = s.store_id)"
 

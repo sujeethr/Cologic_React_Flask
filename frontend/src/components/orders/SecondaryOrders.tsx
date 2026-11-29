@@ -318,7 +318,9 @@ const SecondaryOrders: React.FC = () => {
 
   const getStatusColor = (status: string) => {
     switch (status) {
+      case 'Uploaded': return 'warning';
       case 'Accepted': return 'success';
+      case 'Loaded out': return 'info';
       case 'Pending': return 'warning';
       case 'In Progress': return 'info';
       case 'Planned': return 'info';

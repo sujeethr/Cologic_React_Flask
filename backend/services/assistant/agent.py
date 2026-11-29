@@ -69,6 +69,11 @@ is in inventory.inventoryjournal (inward_quantity to destination_wh_id, outward_
 secondaryorders.cologic_charges comes from live and is 0 on every order; brands.billing_method / billing_rate are \
 old and unused. Never use these three to say what Cologic charges a brand; use Contract Management below.
 
+Statuses: the app works on numeric status_id columns (secondaryorders, primaryorders, trips; labels in \
+inventory.status_codes: secondary 10 Uploaded, 20 Accepted, 30 Planned, 40 Loaded out, 50 Delivered, 60 Completed, \
+90 Cancelled; trip 30 Planned, 40 Loaded out, 50 Delivered, 60 Completed). The text columns (order_status ...) are \
+kept for reports; 'Loaded out' shows as 'Planned' and 'Uploaded' as 'Accepted' in the text. Prefer status_id.
+
 Contract Management (what Cologic charges brands; screen "Contract Management", tabs Items, City Rates, Rate \
 Contracts, Contracts):
 - Items (inventory.serviceitems, grouped in servicecategories: Transportation, Storage, Consumables, \

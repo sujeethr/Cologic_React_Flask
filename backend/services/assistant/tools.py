@@ -22,7 +22,7 @@ REPORT_TABLES = [
     'cities', 'inventories', 'inventoryjournal', 'trips', 'vehicles',
     # Contract Management (price book)
     'servicecategories', 'serviceitems', 'citypricelist', 'brandpricelist',
-    'brand_contracts', 'brand_contract_lines', 'order_charges',
+    'brand_contracts', 'brand_contract_lines', 'order_charges', 'status_codes',
 ]
 
 

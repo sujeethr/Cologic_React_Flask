@@ -4,6 +4,14 @@ import bcrypt
 
 db = SQLAlchemy()
 
+
+
+def _status_label(entity, status_id, fallback_text):
+    from services import statuses  # local import: services import models
+    if status_id is None:
+        return fallback_text or ('Accepted' if entity != 'trip' else None)
+    return statuses.label(entity, status_id, fallback_text)
+
 class CologicUser(db.Model):
     """Maps to existing admin.Logins table in PostgreSQL"""
     __tablename__ = 'Logins'
@@ -321,7 +329,8 @@ class SecondaryOrder(db.Model):
     invoice_id = db.Column('invoice_id', db.String(45))
     invoice_amount = db.Column('invoice_amount', db.Numeric(10, 0))
     cologic_charges = db.Column('cologic_charges', db.Numeric(10, 0))
-    order_status = db.Column('order_status', db.String(45))
+    order_status = db.Column('order_status', db.String(45))   # live text, for reports; the app uses status_id
+    status_id = db.Column('status_id', db.SmallInteger)        # services/statuses.py (local-only)
     order_city_id = db.Column('order_city_id', db.Integer)
     order_number = db.Column('order_number', db.Text)
     vehicle_id = db.Column('vehicle_id', db.Text)
@@ -347,7 +356,9 @@ class SecondaryOrder(db.Model):
             'driver': str(self.trip_assigned) if self.trip_assigned else '',
             'order_date': self.booking_date.strftime('%Y-%m-%d') if self.booking_date else '',
             'booking_date': self.booking_date.isoformat() if self.booking_date else None,
-            'status': self.order_status or 'Accepted',
+            'status': _status_label('secondary', self.status_id, self.order_status),
+            'status_id': self.status_id,
+            'order_status': self.order_status,
             'delivery_reqd_date': self.delivery_reqd_date.strftime('%Y-%m-%d') if self.delivery_reqd_date else '',
             'invoice_date': self.invoice_date.strftime('%Y-%m-%d') if self.invoice_date else '',
             'vehicle_id': self.vehicle_id or '',
@@ -414,7 +425,8 @@ class Trip(db.Model):
     trip_type = db.Column('trip_type', db.Text)
     trip_vehicle_id = db.Column('trip_vehicle_id', db.String(255))
     assigned_driver = db.Column('assigned_driver', db.Integer, db.ForeignKey('inventory.appusers.user_id'))
-    trip_status = db.Column('trip_status', db.Text, default='planned')
+    trip_status = db.Column('trip_status', db.Text, default='planned')   # live text, never updated
+    status_id = db.Column('status_id', db.SmallInteger)                    # services/statuses.py (local-only)
     
     # Relationships
     driver = db.relationship('AppUser', foreign_keys=[assigned_driver], backref='assigned_trips')
@@ -432,6 +444,8 @@ class Trip(db.Model):
             'trip_vehicle_id': self.trip_vehicle_id,
             'assigned_driver': self.assigned_driver,
             'trip_status': self.trip_status,
+            'status_id': self.status_id,
+            'status': _status_label('trip', self.status_id, None),
             'driver_name': self.driver.name if self.driver else None,
             'driver_phone': self.driver.phone if self.driver else None,
             'orders_count': len(self.orders) if self.orders else 0
@@ -489,7 +503,8 @@ class PrimaryOrder(db.Model):
     primary_order_brand_id = db.Column('primary_order_brand_id', db.Integer)  # Foreign key to inventory.brands table
     primary_order_planned_date = db.Column('primary_order_planned_date', db.DateTime)  # timestamp without time zone
     primary_order_total_qty = db.Column('primary_order_total_qty', db.BigInteger)
-    primary_order_status = db.Column('primary_order_status', db.Text)
+    primary_order_status = db.Column('primary_order_status', db.Text)   # live text, for reports
+    status_id = db.Column('status_id', db.SmallInteger)                  # services/statuses.py (local-only)
     primary_order_booking_date = db.Column('primary_order_booking_date', db.DateTime)  # timestamp without time zone
     primary_order_actual_date = db.Column('primary_order_actual_date', db.DateTime)  # timestamp without time zone
     trip_assigned = db.Column('trip_assigned', db.Integer)
@@ -512,6 +527,8 @@ class PrimaryOrder(db.Model):
             'primary_order_planned_date': self.primary_order_planned_date.strftime('%Y-%m-%d') if self.primary_order_planned_date else None,
             'primary_order_total_qty': self.primary_order_total_qty or 0,
             'primary_order_status': self.primary_order_status,
+            'status_id': self.status_id,
+            'status': _status_label('primary', self.status_id, self.primary_order_status),
             'primary_order_booking_date': self.primary_order_booking_date.strftime('%Y-%m-%d') if self.primary_order_booking_date else None,
             'primary_order_actual_date': self.primary_order_actual_date.strftime('%Y-%m-%d') if self.primary_order_actual_date else None,
             'trip_assigned': self.trip_assigned,

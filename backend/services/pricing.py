@@ -28,6 +28,7 @@ from datetime import date, datetime
 from sqlalchemy import text
 
 from models import db
+from services import statuses
 
 DEFAULT_VEHICLE_TYPE = '4W'   # estimate before a vehicle is assigned
 
@@ -241,7 +242,7 @@ def quote_secondary_orders(order_nos):
     if not order_nos:
         return []
     rows = _q("""
-        SELECT so.order_no, so.order_number, so.order_status, so.order_brand, b.brand_name,
+        SELECT so.order_no, so.order_number, so.status_id, so.order_brand, b.brand_name,
                so.store_id, st.store_name, so.order_city_id, c.city_name, so.trip_assigned,
                COALESCE(t.trip_vehicle_id, so.vehicle_id) AS vehicle_id,
                COALESCE(t.trip_date::date, so.delivery_reqd_date, so.booking_date::date) AS on_date
@@ -257,7 +258,8 @@ def quote_secondary_orders(order_nos):
     out, drops = [], {}
     for r in rows:
         head = {
-            'order_no': r.order_no, 'order_number': r.order_number, 'order_status': r.order_status,
+            'order_no': r.order_no, 'order_number': r.order_number, 'status_id': r.status_id,
+            'order_status': statuses.label('secondary', r.status_id),
             'brand_id': r.order_brand, 'brand_name': r.brand_name, 'store_id': r.store_id,
             'store_name': r.store_name, 'city_id': r.order_city_id, 'city_name': r.city_name,
             'trip_id': r.trip_assigned, 'on_date': r.on_date.isoformat() if r.on_date else None,

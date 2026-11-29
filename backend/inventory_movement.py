@@ -531,7 +531,8 @@ def process_inventory_movement():
                         ).first()
                         
                         if primary_order:
-                            primary_order.primary_order_status = 'Completed'
+                            from services import statuses
+                            statuses.set_primary(primary_order, statuses.COMPLETED)
                             primary_order.primary_order_actual_date = datetime.utcnow()
                             logger.info(f"Updated primary order {order_no} (ID: {primary_order_id}) status to Completed")
                             # Order journal: "has reached destination <warehouse>" (as in the live system)

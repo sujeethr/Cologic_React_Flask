@@ -14,9 +14,9 @@ Syncs never touch the table; a reset or replaced order is detected and recompute
 from sqlalchemy import text
 
 from models import db
-from services import pricing
+from services import pricing, statuses
 
-FINAL_STATUSES = ('Delivered', 'Completed')
+FINAL_STATUSES = (statuses.DELIVERED, statuses.COMPLETED)   # status_id
 PRICED_BASES = ('included', 'contract', 'rate_contract', 'city_rate')
 
 _COLS = ['order_no', 'order_number', 'order_status', 'brand_id', 'city_id', 'trip_id', 'vehicle_id', 'on_date',
@@ -45,7 +45,7 @@ def charges_for(order_nos, commit=True):
         return {}
 
     current = {r.order_no: r for r in db.session.execute(text("""
-        SELECT order_no, order_number, order_status, trip_assigned FROM inventory.secondaryorders
+        SELECT order_no, order_number, status_id, trip_assigned FROM inventory.secondaryorders
         WHERE order_no = ANY(:nos)
     """), {'nos': order_nos}).fetchall()}
     stored = {r['order_no']: r for r in db.session.execute(text("""
@@ -55,7 +55,8 @@ def charges_for(order_nos, commit=True):
     def frozen(no):
         s, c = stored.get(no), current.get(no)
         return bool(s and c and s['stage'] == 'final' and s['basis'] in PRICED_BASES
-                    and c.order_status in FINAL_STATUSES and s['order_status'] == c.order_status
+                    and c.status_id in FINAL_STATUSES
+                    and s['order_status'] == statuses.label('secondary', c.status_id)
                     and s['order_number'] == c.order_number and s['trip_id'] == c.trip_assigned)
 
     stale = [no for no in order_nos if no in current and not frozen(no)]
@@ -74,7 +75,7 @@ def charges_for(order_nos, commit=True):
             no = q['order_no']
             if no not in stale:   # trip-mates are priced only so a shared drop is charged once
                 continue
-            final = q['order_status'] in FINAL_STATUSES
+            final = q['status_id'] in FINAL_STATUSES
             row = {
                 'order_no': no, 'order_number': q['order_number'], 'order_status': q['order_status'],
                 'brand_id': q['brand_id'], 'city_id': q['city_id'], 'trip_id': q['trip_id'],

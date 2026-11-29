@@ -4,22 +4,21 @@ Trips (read-only review).
 GET /api/v1/trips?start_date=&end_date=&city=&state=&search=&attention=1
 GET /api/v1/trips/<trip_id>
 
-The stored trips.trip_status is never updated by the order flow (it stays 'planned'), so each
-trip's state is worked out from its orders and warehouse orders:
-  Empty      - nothing on it
-  Planned    - orders on it, nothing loaded yet
-  Loaded     - a warehouse order for it has been loaded out
-  On route   - some orders delivered, others not yet
-  Delivered  - every order delivered (or completed)
-  Completed  - every order completed (vehicle back)
+POST /api/v1/trips/<trip_id>/complete
+
+A trip's status is trips.status_id (services/statuses.py): Planned 30 -> Loaded out 40 ->
+Delivered 50 (all its orders delivered) -> Completed 60, which only a user sets ("Complete trip").
+Live's trips.trip_status text is never updated (always 'planned') and is not used. The screen
+state adds "On route" (Loaded out with some orders delivered) and "Empty" (nothing on it).
 """
 from datetime import date, datetime, timedelta
 
 from flask import Blueprint, jsonify, request
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy import text
 
-from models import db
+from models import db, user_label
+from services import statuses
 
 trips_bp = Blueprint('trips', __name__)
 
@@ -71,7 +70,7 @@ DATE_GAP_DAYS = 30        # trip date this far from its orders' booking dates
 
 _LIST_SQL = '''
 WITH t AS (
-    SELECT t.trip_id, t.trip_date, t.trip_city, t.trip_type, t.trip_vehicle_id, t.trip_status, t.assigned_driver,
+    SELECT t.trip_id, t.trip_date, t.trip_city, t.trip_type, t.trip_vehicle_id, t.status_id AS trip_status, t.assigned_driver,
            COALESCE(NULLIF(t.trip_city, ''), v.city) AS city, u.name AS driver_name
     FROM inventory.trips t
     LEFT JOIN inventory.vehicles v ON v.vehicleid = t.trip_vehicle_id
@@ -80,8 +79,8 @@ WITH t AS (
 ),
 so AS (
     SELECT o.trip_assigned AS trip_id, COUNT(*) AS n, COALESCE(SUM(o.order_qty), 0) AS qty,
-           COUNT(*) FILTER (WHERE o.order_status = 'Completed') AS completed,
-           COUNT(*) FILTER (WHERE o.order_status = 'Delivered') AS delivered,
+           COUNT(*) FILTER (WHERE o.status_id = 60) AS completed,
+           COUNT(*) FILTER (WHERE o.status_id = 50) AS delivered,
            MIN(o.booking_date) AS first_booked, MAX(o.booking_date) AS last_booked,
            COUNT(DISTINCT o.order_brand) AS brands, COUNT(DISTINCT o.store_id) AS stores
     FROM inventory.secondaryorders o JOIN t ON t.trip_id = o.trip_assigned
@@ -111,9 +110,13 @@ LIMIT 1000
 '''
 
 
-def _state(so_n, completed, delivered, po_n, wo_loaded):
+def _state(so_n, completed, delivered, po_n, wo_loaded, trip_status_id=None):
     if so_n == 0 and po_n == 0:
         return 'Empty'
+    if trip_status_id is not None:
+        if trip_status_id == statuses.LOADED_OUT and completed + delivered > 0:
+            return 'On route'
+        return statuses.label('trip', trip_status_id)
     if so_n and completed == so_n:
         return 'Completed'
     if so_n and completed + delivered == so_n:
@@ -177,11 +180,11 @@ def list_trips():
     for r in rows:
         (trip_id, tdate, city, ttype, vehicle, tstatus, driver, so_n, so_qty, completed, delivered,
          first_b, last_b, brands, stores, po_n, po_qty, wo_n, wo_loaded) = r
-        state = _state(so_n, completed, delivered, po_n, wo_loaded)
+        state = _state(so_n, completed, delivered, po_n, wo_loaded, tstatus)
         flags = _attention(tdate, city, so_n, po_n, wo_n, first_b, last_b)
         trips.append({
             'trip_id': trip_id, 'trip_date': tdate.isoformat() if tdate else None, 'city': city,
-            'trip_type': ttype, 'vehicle_id': vehicle, 'stored_status': tstatus, 'driver': driver,
+            'trip_type': ttype, 'vehicle_id': vehicle, 'status_id': tstatus, 'driver': driver,
             'state': state, 'secondary_orders': so_n, 'secondary_qty': int(so_qty), 'completed': completed,
             'delivered': delivered, 'brands': brands, 'stores': stores, 'primary_orders': po_n,
             'primary_qty': int(po_qty), 'warehouse_orders': wo_n, 'warehouse_loaded': wo_loaded,
@@ -208,7 +211,7 @@ def list_trips():
 def trip_detail(trip_id):
     q = lambda sql, **p: db.session.execute(text(sql), {'t': trip_id, **p}).fetchall()  # noqa: E731
     head = q('''SELECT t.trip_id, t.trip_date, COALESCE(NULLIF(t.trip_city, ''), v.city), t.trip_type, t.trip_vehicle_id,
-                       v.vehiclename, v.vehicletype, v.vehiclecapacity, t.trip_status, u.name, u.phone
+                       v.vehiclename, v.vehicletype, v.vehiclecapacity, t.status_id, u.name, u.phone
                 FROM inventory.trips t
                 LEFT JOIN inventory.vehicles v ON v.vehicleid = t.trip_vehicle_id
                 LEFT JOIN inventory.appusers u ON u.user_id = t.assigned_driver
@@ -218,7 +221,7 @@ def trip_detail(trip_id):
     h = head[0]
     secondary = [dict(zip(['order_no', 'order_number', 'status', 'booking_date', 'brand', 'store', 'locality',
                            'quantity', 'invoice_id', 'invoice_amount', 'delivered_time'], r)) for r in q('''
-        SELECT o.order_no, o.order_number, o.order_status, o.booking_date, b.brand_name, s.store_name,
+        SELECT o.order_no, o.order_number, o.status_id, o.booking_date, b.brand_name, s.store_name,
                COALESCE(NULLIF(s.store_locality, ''), o.order_locality), o.order_qty, o.invoice_id,
                o.invoice_amount, o.delivered_time
         FROM inventory.secondaryorders o
@@ -250,11 +253,14 @@ def trip_detail(trip_id):
         WHERE a.trip_id = :t ORDER BY a.delivery_sequence, a.assignment_id''')]
 
     so_n = len(secondary)
-    completed = sum(1 for o in secondary if o['status'] == 'Completed')
-    delivered = sum(1 for o in secondary if o['status'] == 'Delivered')
+    for o in secondary:
+        o['status_id'] = o['status']
+        o['status'] = statuses.label('secondary', o['status_id'], 'Accepted')
+    completed = sum(1 for o in secondary if o['status_id'] == statuses.COMPLETED)
+    delivered = sum(1 for o in secondary if o['status_id'] == statuses.DELIVERED)
     loaded = sum(1 for w in warehouse if (w['status'] or '').lower() in ('completed', 'partially_loaded'))
     booked = [o['booking_date'] for o in secondary if o['booking_date']]
-    state = _state(so_n, completed, delivered, len(primary), loaded)
+    state = _state(so_n, completed, delivered, len(primary), loaded, h[8])
     flags = _attention(h[1], h[2], so_n, len(primary), len(warehouse), min(booked) if booked else None,
                        max(booked) if booked else None)
 
@@ -280,10 +286,53 @@ def trip_detail(trip_id):
                     row[k] = float(v) if v is not None and type(v).__name__ == 'Decimal' else iso(v)
     return jsonify({'isSuccess': True, 'data': {
         'trip_id': h[0], 'trip_date': iso(h[1]), 'city': h[2], 'trip_type': h[3], 'vehicle_id': h[4],
-        'vehicle_name': h[5], 'vehicle_type': h[6], 'vehicle_capacity': h[7], 'stored_status': h[8],
+        'vehicle_name': h[5], 'vehicle_type': h[6], 'vehicle_capacity': h[7], 'status_id': h[8],
+        'can_complete': h[8] not in (statuses.COMPLETED, statuses.CANCELLED) and so_n > 0
+                        and all((o['status_id'] or 0) >= statuses.DELIVERED for o in secondary
+                                if o['status_id'] != statuses.CANCELLED),
         'driver': h[9], 'driver_phone': h[10], 'state': state, 'attention': flags,
         'secondary_orders': secondary, 'primary_orders': primary, 'warehouse_orders': warehouse, 'route': route,
         'totals': {'secondary_qty': sum(int(o['quantity'] or 0) for o in secondary),
                    'primary_qty': sum(int(o['quantity'] or 0) for o in primary),
                    'charges': charge_total},
     }})
+
+
+@trips_bp.route('/<int:trip_id>/complete', methods=['POST'])
+@jwt_required()
+def complete_trip(trip_id):
+    """A user closes the trip (vehicle back): every order must be delivered; its Delivered
+    orders become Completed and the trip Completed."""
+    try:
+        trip = db.session.execute(text('SELECT trip_id, status_id FROM inventory.trips WHERE trip_id = :t'),
+                                  {'t': trip_id}).fetchone()
+        if not trip:
+            return jsonify({'isSuccess': False, 'message': f'Trip {trip_id} not found'}), 404
+        if trip.status_id in (statuses.COMPLETED, statuses.CANCELLED):
+            return jsonify({'isSuccess': False,
+                            'message': f'Trip {trip_id} is already {statuses.label("trip", trip.status_id)}.'}), 400
+        orders = db.session.execute(text("""
+            SELECT order_number, status_id FROM inventory.secondaryorders
+            WHERE trip_assigned = :t AND COALESCE(status_id, 0) <> :c ORDER BY order_no"""),
+            {'t': trip_id, 'c': statuses.CANCELLED}).fetchall()
+        if not orders:
+            return jsonify({'isSuccess': False, 'message': f'Trip {trip_id} has no orders to complete.'}), 400
+        pending = [o.order_number for o in orders if (o.status_id or 0) < statuses.DELIVERED]
+        if pending:
+            return jsonify({'isSuccess': False,
+                            'message': f'{len(pending)} order(s) on trip {trip_id} are not delivered yet: '
+                                       + ', '.join(pending[:10]) + (' ...' if len(pending) > 10 else '')}), 400
+        db.session.execute(text("""
+            UPDATE inventory.secondaryorders SET status_id = :done, order_status = :txt
+            WHERE trip_assigned = :t AND status_id = :delivered"""),
+            {'done': statuses.COMPLETED, 'txt': statuses.live_text('secondary', statuses.COMPLETED),
+             't': trip_id, 'delivered': statuses.DELIVERED})
+        db.session.execute(text('UPDATE inventory.trips SET status_id = :s WHERE trip_id = :t'),
+                           {'s': statuses.COMPLETED, 't': trip_id})
+        db.session.commit()
+        print(f"Trip {trip_id} completed by {user_label(get_jwt_identity())}")
+        return jsonify({'isSuccess': True, 'message': f'Trip {trip_id} completed',
+                        'data': {'trip_id': trip_id, 'status_id': statuses.COMPLETED}})
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'isSuccess': False, 'message': f'Could not complete trip: {e}'}), 500

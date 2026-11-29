@@ -38,9 +38,16 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
 
 ## How the business data works (match live)
 
-- Secondary order status flow: **Accepted** (booked, no trip) → **Planned** (on a trip) →
-  **Delivered** → **Completed** (vehicle back, returns received). Primary: **Accepted** → **Completed**
-  (inwarded). Planned orders stay editable until the last moment (by design).
+- **Statuses are numeric** (`inventory.status_codes`, `backend/services/statuses.py`, `migrations/005_status_codes.sql`):
+  the app reads and writes `status_id` on `secondaryorders`, `primaryorders` and `trips` (local-only columns),
+  never the text. Secondary: 10 Uploaded (saved from an uploaded invoice; needs Accept) → 20 Accepted → 30 Planned
+  → 40 Loaded out → 50 Delivered → 60 Completed (90 Cancelled). Primary: 10/20/60/90. Trip: 30 Planned → 40 Loaded
+  out → 50 Delivered (all orders delivered) → 60 Completed (only via "Complete trip", `POST /trips/<id>/complete`).
+  Use the constants/helpers (`statuses.set_secondary`, `>= statuses.DELIVERED`, `sync_trip`); the app also writes
+  the live text (`order_status` etc., e.g. Loaded out → 'Planned') for reports. Every Total Sync / Replay / Catch-up
+  calls `statuses.refresh_from_text()` (keeps a finer local status while live's text still matches it).
+  Reports may use the text until the one-time migration. Planned orders stay editable until the last moment.
+  (`beat_management.py` still uses its own `trips.trip_status` text values.)
 - `trips.trip_status` is **never updated** by the order flow (always `planned`); work out a trip's
   real state from its orders and warehouse orders (see `backend/trips_api.py`).
 - **Order journal** (`inventory.orderjournal`) is the order's history; the app writes entries the way

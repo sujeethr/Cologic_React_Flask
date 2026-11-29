@@ -35,7 +35,7 @@ import { tripPlanningService } from '../../services/tripPlanningService';
 import TripDetailDialog, { STATE_COLORS, fmtTripDate } from './TripDetailDialog';
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api/v1';
-const STATES = ['Planned', 'Loaded', 'On route', 'Delivered', 'Completed', 'Empty'];
+const STATES = ['Planned', 'Loaded out', 'On route', 'Delivered', 'Completed', 'Empty', 'Cancelled'];
 
 const localDate = (offsetDays: number) => {
   const d = new Date();

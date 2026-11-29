@@ -20,6 +20,8 @@ import re
 import time
 
 import psycopg2
+
+from services import statuses
 import psycopg2.extras
 from psycopg2 import sql
 from psycopg2.extensions import register_adapter
@@ -282,6 +284,8 @@ def execute(local_conn, live_conn, log=print):
                             'preserved_local_columns': plan['local_only_cols']})
         _bump_sequences(lc, log)
         orphans = _orphan_report(lc)
+        status_refresh = statuses.refresh_from_text(lc)   # numeric statuses from live's text
+        log(f'Statuses refreshed: {status_refresh}')
         local_conn.commit()
     except Exception:
         local_conn.rollback()
