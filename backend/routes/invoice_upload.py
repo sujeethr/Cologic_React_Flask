@@ -167,7 +167,7 @@ def process_invoice(upload_id: str):
         
         # Process with AI using GCS URI (matches C# approach)
         logger.info(f"🤖 Sending to Vertex AI with URI: {gcs_uri}")
-        json_response = client.process_document(gcs_uri, prompt)
+        json_response = client.process_document(gcs_uri, prompt, VERTEX_AI_CONFIG['model'])
         
         # Log complete Vertex AI response
         logger.info("=" * 80)

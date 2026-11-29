@@ -9,7 +9,7 @@ VERTEX_AI_CONFIG = {
     'project_id': 'tactile-vial-431915-k3',
     'location': 'us-central1',
     'publisher': 'google',
-    'model': 'gemini-2.0-flash',
+    'model': 'gemini-2.5-flash-lite',  # gemini-2.0-flash was retired by Google
     'credentials_path': os.path.join(
         os.path.dirname(__file__), 
         'credentials',
@@ -58,7 +58,14 @@ def get_extraction_prompt():
     """
     try:
         import psycopg2
-        conn = psycopg2.connect('postgresql://postgres:postgres123@127.0.0.1:5432/cologictest')
+        # Same database settings as the app (backend/.env)
+        conn = psycopg2.connect(
+            host=os.getenv('DB_HOST', '127.0.0.1'),
+            port=os.getenv('DB_PORT', '5432'),
+            dbname=os.getenv('DB_NAME', 'cologictest'),
+            user=os.getenv('DB_USER', 'postgres'),
+            password=os.getenv('DB_PASSWORD', ''),
+        )
         cur = conn.cursor()
         cur.execute("SELECT setting_value FROM inventory.settings WHERE setting_code = 'VERTEX_SECONDARY_PROMPT'")
         row = cur.fetchone()

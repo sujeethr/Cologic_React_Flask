@@ -42,7 +42,7 @@ class VertexAIClient:
         self, 
         file_uri: str, 
         prompt: str,
-        model: str = 'gemini-2.0-flash'
+        model: str = None
     ) -> str:
         """
         Process a document using Vertex AI Gemini model (async wrapper)
@@ -50,7 +50,7 @@ class VertexAIClient:
         Args:
             file_uri: Public URL or GCS URI of the PDF/image
             prompt: Extraction prompt
-            model: Model name (default: gemini-2.0-flash)
+            model: Model name (default: VERTEX_AI_CONFIG['model'])
             
         Returns:
             JSON string with extracted data
@@ -66,7 +66,7 @@ class VertexAIClient:
         self, 
         file_path: str, 
         prompt: str,
-        model: str = 'gemini-2.0-flash'
+        model: str = None
     ) -> str:
         """
         Process a document using Vertex AI Gemini model (synchronous)
@@ -74,7 +74,7 @@ class VertexAIClient:
         Args:
             file_path: Local file path or GCS URI (gs://)
             prompt: Extraction prompt
-            model: Model name (default: gemini-2.0-flash)
+            model: Model name (default: VERTEX_AI_CONFIG['model'])
             
         Returns:
             JSON string with extracted data
@@ -83,6 +83,10 @@ class VertexAIClient:
             import logging
             logger = logging.getLogger(__name__)
             
+            if not model:
+                from config.vertex_ai_config import VERTEX_AI_CONFIG
+                model = VERTEX_AI_CONFIG['model']
+
             # Build the model path
             model_path = (
                 f"projects/{self.project_id}/locations/{self.location}"
