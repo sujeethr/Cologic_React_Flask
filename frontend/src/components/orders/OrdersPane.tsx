@@ -25,15 +25,66 @@ import {
   CalendarToday
 } from '@mui/icons-material';
 import { PendingOrder, BrandGroup } from '../../services/tripPlanningService';
+import { Suggestion } from '../../services/planningService';
 
 interface DraggableOrderCardProps {
   order: PendingOrder;
   isStaged: boolean;
   stagedVehicleId?: string;
   onRemoveStaging: (orderKey: string) => void;
+  suggestion?: Suggestion;
 }
 
-const DraggableOrderCard: React.FC<DraggableOrderCardProps> = ({ order, isStaged, stagedVehicleId, onRemoveStaging }) => {
+/** Why the planning assistant suggested this vehicle (or why it couldn't). */
+const SuggestionNote: React.FC<{ suggestion: Suggestion; stagedVehicleId?: string }> = ({ suggestion, stagedVehicleId }) => {
+  const changed = stagedVehicleId && suggestion.vehicle_id && stagedVehicleId !== suggestion.vehicle_id;
+  if (suggestion.source === 'none') {
+    return (
+      <Box sx={{ mt: 1, p: 1, borderRadius: 1, bgcolor: '#fff8e1', border: '1px solid #ffe082' }}>
+        <Typography variant="caption" sx={{ color: '#8d6e00', display: 'block' }}>
+          {suggestion.reason}
+        </Typography>
+        {suggestion.warnings.map((w, i) => (
+          <Typography key={i} variant="caption" sx={{ color: '#8d6e00', display: 'block' }}>
+            • {w}
+          </Typography>
+        ))}
+      </Box>
+    );
+  }
+  return (
+    <Box sx={{ mt: 0.75 }}>
+      <Box display="flex" alignItems="center" gap={0.75} flexWrap="wrap">
+        <Chip
+          size="small"
+          label={
+            suggestion.source === 'rule'
+              ? 'Rule'
+              : `History ${suggestion.confidence !== null ? Math.round(suggestion.confidence * 100) + '%' : ''}`
+          }
+          color={suggestion.source === 'rule' ? 'secondary' : (suggestion.confidence ?? 1) < 0.6 ? 'warning' : 'default'}
+          variant="outlined"
+          sx={{ height: 20, fontSize: '0.68rem' }}
+        />
+        <Typography variant="caption" color="text.secondary">
+          {suggestion.reason}
+        </Typography>
+      </Box>
+      {changed && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontStyle: 'italic' }}>
+          You changed this from the suggested {suggestion.vehicle_id}.
+        </Typography>
+      )}
+      {suggestion.warnings.map((w, i) => (
+        <Typography key={i} variant="caption" sx={{ color: 'warning.dark', display: 'block' }}>
+          • {w}
+        </Typography>
+      ))}
+    </Box>
+  );
+};
+
+const DraggableOrderCard: React.FC<DraggableOrderCardProps> = ({ order, isStaged, stagedVehicleId, onRemoveStaging, suggestion }) => {
   const {
     attributes,
     listeners,
@@ -141,6 +192,7 @@ const DraggableOrderCard: React.FC<DraggableOrderCardProps> = ({ order, isStaged
               </IconButton>
             </Box>
           )}
+          {suggestion && <SuggestionNote suggestion={suggestion} stagedVehicleId={stagedVehicleId} />}
         </Stack>
       </CardContent>
     </Card>
@@ -281,9 +333,10 @@ interface OrdersPaneProps {
   selectedCity: string;
   stagedAssignments: Map<string, string>;
   onRemoveStaging: (orderKey: string) => void;
+  suggestions?: Map<string, Suggestion>;
 }
 
-const OrdersPane: React.FC<OrdersPaneProps> = ({ orders, planningMode, loading, selectedCity, stagedAssignments, onRemoveStaging }) => {
+const OrdersPane: React.FC<OrdersPaneProps> = ({ orders, planningMode, loading, selectedCity, stagedAssignments, onRemoveStaging, suggestions }) => {
   if (loading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" flex={1}>
@@ -336,11 +389,12 @@ const OrdersPane: React.FC<OrdersPaneProps> = ({ orders, planningMode, loading, 
                   onRemoveStaging={onRemoveStaging}
                 />
               ) : (
-                <DraggableOrderCard 
-                  order={item as PendingOrder} 
+                <DraggableOrderCard
+                  order={item as PendingOrder}
                   isStaged={isStaged}
                   stagedVehicleId={stagedVehicleId}
                   onRemoveStaging={onRemoveStaging}
+                  suggestion={suggestions?.get(orderKey)}
                 />
               )}
             </ListItem>

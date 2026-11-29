@@ -26,7 +26,9 @@ import {
 import {
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
-import { RefreshOutlined, CalendarToday } from '@mui/icons-material';
+import { RefreshOutlined, CalendarToday, AutoAwesome, Rule as RuleIcon } from '@mui/icons-material';
+import { planningService, Suggestion, SuggestResult } from '../../services/planningService';
+import PlanningRulesDialog from './PlanningRulesDialog';
 import { 
   tripPlanningService, 
   PendingOrder, 
@@ -54,6 +56,14 @@ const TripPlanningPage: React.FC = () => {
   const [stagedAssignments, setStagedAssignments] = useState<Map<string, string>>(new Map()); // orderKey -> vehicleId
   const [hasChanges, setHasChanges] = useState(false);
   const [commitLoading, setCommitLoading] = useState(false);
+
+  // Planning assistant: suggested vehicle per order (rules first, then past trips), staged for review
+  const [suggestions, setSuggestions] = useState<Map<string, Suggestion>>(new Map()); // orderKey -> suggestion
+  const [suggestLoading, setSuggestLoading] = useState(false);
+  const [suggestSummary, setSuggestSummary] = useState<string | null>(null);
+  const [pendingSuggest, setPendingSuggest] = useState<SuggestResult | null>(null);
+  const [loadedMode, setLoadedMode] = useState<'brand' | 'invoice' | null>(null); // mode the loaded orders are in
+  const [rulesOpen, setRulesOpen] = useState(false);
 
   // Initialize planning date to tomorrow
   useEffect(() => {
@@ -97,6 +107,7 @@ const TripPlanningPage: React.FC = () => {
 
       setPendingOrders(sanitizedOrders);
       setAvailableVehicles(vehiclesResult.vehicles);
+      setLoadedMode(planningMode);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -242,7 +253,72 @@ const TripPlanningPage: React.FC = () => {
   const handleClearStaging = () => {
     setStagedAssignments(new Map());
     setHasChanges(false);
+    setSuggestions(new Map());
+    setSuggestSummary(null);
   };
+
+  // Stage suggested vehicles for orders on screen; orders you staged yourself are left alone
+  const applySuggestions = useCallback((result: SuggestResult) => {
+    const onScreen = new Set(
+      (pendingOrders as PendingOrder[]).filter((o) => o.order_no !== undefined).map((o) => `order_${o.order_no}`)
+    );
+    const vehicleIds = new Set(availableVehicles.map((v) => v.vehicleid));
+    const map = new Map<string, Suggestion>();
+    const next = new Map(stagedAssignments);
+    result.orders.forEach((s) => {
+      const key = `order_${s.order_no}`;
+      if (!onScreen.has(key)) return;
+      map.set(key, s);
+      if (s.vehicle_id && vehicleIds.has(s.vehicle_id) && !next.has(key)) {
+        next.set(key, s.vehicle_id);
+      }
+    });
+    setStagedAssignments(next);
+    setSuggestions(map);
+    if (next.size > 0) setHasChanges(true);
+    const { total, by_rule, by_history, needs_you } = result.summary;
+    setSuggestSummary(
+      total === 0
+        ? 'No unassigned orders to suggest for in this city.'
+        : `Suggested vehicles for ${by_rule + by_history} of ${total} unassigned orders ` +
+          `(${by_rule} by rules, ${by_history} from past trips)` +
+          (needs_you ? `; ${needs_you} need${needs_you === 1 ? 's' : ''} you` : '') +
+          '. Review the staged orders, change any you disagree with, then Commit.'
+    );
+  }, [pendingOrders, availableVehicles, stagedAssignments]);
+
+  const handleSuggest = async () => {
+    if (!selectedCity) return;
+    setSuggestLoading(true);
+    setError(null);
+    try {
+      const result = await planningService.suggest(selectedCity, planningDate);
+      if (planningMode !== 'invoice') {
+        // Suggestions are per order: switch to Invoice Level, then stage once those orders are loaded
+        setPendingSuggest(result);
+        setPlanningMode('invoice');
+      } else {
+        applySuggestions(result);
+      }
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setSuggestLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (pendingSuggest && planningMode === 'invoice' && loadedMode === 'invoice' && !loading) {
+      applySuggestions(pendingSuggest);
+      setPendingSuggest(null);
+    }
+  }, [pendingSuggest, planningMode, loadedMode, loading, applySuggestions]);
+
+  // A different city or mode starts from a clean slate
+  useEffect(() => {
+    setSuggestions(new Map());
+    setSuggestSummary(null);
+  }, [selectedCity]);
 
   // Handle committing all staged assignments to backend
   const handleCommitChanges = async () => {
@@ -266,8 +342,9 @@ const TripPlanningPage: React.FC = () => {
         vehicleAssignments.get(vehicleId)!.push(orderIdentifier);
       });
 
-      // Process each vehicle's assignments
-      const assignmentPromises = Array.from(vehicleAssignments.entries()).map(async ([vehicleId, orderIds]) => {
+      // Process each vehicle's assignments one after another (not in parallel), so each
+      // vehicle's trip and warehouse order get their own ids
+      const assignVehicle = async ([vehicleId, orderIds]: [string, string[]]) => {
         try {
           const request: TripAssignmentRequest = {
             vehicle_id: vehicleId,
@@ -293,9 +370,12 @@ const TripPlanningPage: React.FC = () => {
         } catch (err: any) {
           return { error: `Vehicle ${vehicleId}: ${err.message}`, warnings: [] };
         }
-      });
+      };
 
-      const results = await Promise.all(assignmentPromises);
+      const results: Array<{ error: string | null; warnings: string[] }> = [];
+      for (const entry of Array.from(vehicleAssignments.entries())) {
+        results.push(await assignVehicle(entry));
+      }
       const failedAssignments = results
         .filter(result => result.error !== null)
         .map(result => result.error!);
@@ -310,6 +390,8 @@ const TripPlanningPage: React.FC = () => {
         // Clear staging and refresh data
         setStagedAssignments(new Map());
         setHasChanges(false);
+        setSuggestions(new Map());
+        setSuggestSummary(null);
         await loadData();
       }
 
@@ -476,6 +558,25 @@ const TripPlanningPage: React.FC = () => {
                 </>
               )}
 
+              {/* Planning assistant */}
+              {!showCitySelectionPrompt && (
+                <>
+                  <Button
+                    variant="contained"
+                    color="secondary"
+                    startIcon={suggestLoading ? <CircularProgress size={16} color="inherit" /> : <AutoAwesome />}
+                    onClick={handleSuggest}
+                    disabled={suggestLoading || commitLoading}
+                    size="small"
+                  >
+                    {suggestLoading ? 'Suggesting…' : 'Suggest'}
+                  </Button>
+                  <Button variant="outlined" startIcon={<RuleIcon />} onClick={() => setRulesOpen(true)} size="small">
+                    Rules
+                  </Button>
+                </>
+              )}
+
               {/* Refresh Button */}
               <Button
                 variant="outlined"
@@ -503,6 +604,20 @@ const TripPlanningPage: React.FC = () => {
             {warning}
           </Alert>
         )}
+
+        {/* Planning assistant summary */}
+        {suggestSummary && (
+          <Alert severity="info" icon={<AutoAwesome />} sx={{ mb: 2 }} onClose={() => setSuggestSummary(null)}>
+            {suggestSummary}
+          </Alert>
+        )}
+
+        <PlanningRulesDialog
+          open={rulesOpen}
+          onClose={() => setRulesOpen(false)}
+          city={selectedCity}
+          vehicles={availableVehicles.map((v) => v.vehicleid)}
+        />
 
         {/* Main Content */}
         {showCitySelectionPrompt ? (
@@ -537,6 +652,7 @@ const TripPlanningPage: React.FC = () => {
                 selectedCity={selectedCity}
                 stagedAssignments={stagedAssignments}
                 onRemoveStaging={handleRemoveStaging}
+                suggestions={suggestions}
               />
             </Paper>
 
