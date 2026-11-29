@@ -26,7 +26,8 @@ import {
 import {
   sortableKeyboardCoordinates,
 } from '@dnd-kit/sortable';
-import { RefreshOutlined, CalendarToday, AutoAwesome, Rule as RuleIcon } from '@mui/icons-material';
+import { RefreshOutlined, CalendarToday, AutoAwesome, Rule as RuleIcon, ArrowForward, Close as CloseIcon } from '@mui/icons-material';
+import { IconButton } from '@mui/material';
 import { planningService, Suggestion, SuggestResult } from '../../services/planningService';
 import PlanningRulesDialog from './PlanningRulesDialog';
 import { 
@@ -41,7 +42,52 @@ import apiService from '../../services/api';
 import OrdersPane from './OrdersPane';
 import VehiclesPane from './VehiclesPane';
 
-const TripPlanningPage: React.FC = () => {
+const NEW_UI_DISMISSED_KEY = 'vehicleAssignment.newUiCalloutDismissed';
+
+/** "New UI available" banner pointing to the redesigned Vehicle Assignment screen. */
+const NewUiCallout: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {
+  const [hidden, setHidden] = useState(() => {
+    try { return sessionStorage.getItem(NEW_UI_DISMISSED_KEY) === '1'; } catch { return false; }
+  });
+  if (hidden) return null;
+  return (
+    <Paper
+      elevation={0}
+      sx={{
+        mb: 2, px: 2, py: 1.5, borderRadius: 2, display: 'flex', alignItems: 'center', gap: 2, flexWrap: 'wrap',
+        color: 'common.white', background: 'linear-gradient(90deg, #2563eb 0%, #7c3aed 100%)',
+      }}
+    >
+      <AutoAwesome />
+      <Box sx={{ flex: 1, minWidth: 220 }}>
+        <Typography variant="subtitle2" fontWeight={700}>New UI available</Typography>
+        <Typography variant="body2" sx={{ opacity: 0.9 }}>
+          Try the redesigned Vehicle Assignment: search and filters, select many orders and put them on a vehicle in one click,
+          and a plan bar with live charge estimates.
+        </Typography>
+      </Box>
+      <Button
+        variant="contained"
+        disableElevation
+        endIcon={<ArrowForward />}
+        onClick={onOpen}
+        sx={{ bgcolor: 'common.white', color: 'primary.main', textTransform: 'none', fontWeight: 600, '&:hover': { bgcolor: 'grey.100' } }}
+      >
+        Try the new UI
+      </Button>
+      <IconButton
+        size="small"
+        aria-label="Hide for now"
+        onClick={() => { try { sessionStorage.setItem(NEW_UI_DISMISSED_KEY, '1'); } catch {} setHidden(true); }}
+        sx={{ color: 'common.white' }}
+      >
+        <CloseIcon fontSize="small" />
+      </IconButton>
+    </Paper>
+  );
+};
+
+const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi }) => {
   // State management
   const [planningMode, setPlanningMode] = useState<'brand' | 'invoice'>('brand');
   const [selectedCity, setSelectedCity] = useState<string>('');
@@ -483,6 +529,8 @@ const TripPlanningPage: React.FC = () => {
       onDragEnd={handleDragEnd}
     >
       <Box sx={{ padding: 3 }}>
+        {onOpenNewUi && <NewUiCallout onOpen={onOpenNewUi} />}
+
         {/* Header Section */}
         <Paper sx={{ padding: 2, marginBottom: 3 }}>
           {/* Top Row: Title + Controls */}

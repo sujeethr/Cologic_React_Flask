@@ -48,6 +48,7 @@ import PrimaryOrders from '../orders/PrimaryOrders';
 import WarehouseOrders from '../orders/WarehouseOrders';
 import TripPlanningPage from '../orders/TripPlanningPage';
 import DriverAssignmentPage from '../orders/DriverAssignmentPage';
+import VehicleAssignmentPage from '../orders/vehicle-assignment/VehicleAssignmentPage';
 import ContractsDashboard from '../contracts/ContractsDashboard';
 import WarehouseLoadoutPage from '../warehouse/WarehouseLoadoutPage';
 import SyncFromLive from '../admin/SyncFromLive';
@@ -123,7 +124,9 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
       case 'warehouse-orders':
         return <WarehouseOrders />;
       case 'trip-planning':
-        return <TripPlanningPage />;
+        return <TripPlanningPage onOpenNewUi={() => setActiveView('vehicle-assignment-new')} />;
+      case 'vehicle-assignment-new':
+        return <VehicleAssignmentPage onOpenClassic={() => setActiveView('trip-planning')} />;
       case 'trips':
         return <TripsPage />;
       case 'driver-assignment':
@@ -335,7 +338,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                   },
                 },
               }}
-              selected={activeView === 'trip-planning'}
+              selected={activeView === 'trip-planning' || activeView === 'vehicle-assignment-new'}
               onClick={() => handleMenuItemClick('trip-planning')}
             >
               <ListItemIcon sx={{ minWidth: 40 }}>
@@ -348,7 +351,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                 primary="Vehicle Assignment" 
                 primaryTypographyProps={{ 
                   fontSize: '14px',
-                  color: activeView === 'trip-planning' ? 'white' : 'rgba(255,255,255,0.9)' 
+                  color: activeView === 'trip-planning' || activeView === 'vehicle-assignment-new' ? 'white' : 'rgba(255,255,255,0.9)' 
                 }} 
               />
             </ListItemButton>
