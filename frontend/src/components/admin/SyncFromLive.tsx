@@ -1,13 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Box,
   Card,
   CardContent,
   Typography,
-  FormControl,
-  InputLabel,
-  Select,
-  MenuItem,
   Button,
   Alert,
   CircularProgress,
@@ -33,51 +29,26 @@ import {
   Warning as WarningIcon,
   CheckCircle as SuccessIcon,
   SyncAlt as TotalSyncIcon,
+  Replay as ReplayIcon,
+  FastForward as CatchUpIcon,
 } from '@mui/icons-material';
 import { apiService } from '../../services/api';
 
-
-
-interface SyncResult {
-  synced_orders: number;
-  synced_order_details: number;
-  sync_date: string;
-  order_state: string;
-  errors?: string[];
-}
-
-interface SyncPreview {
-  last_local_order_no: number;
-  sync_criteria: {
-    date: string;
-    state: string;
-    from_order_no: number;
-  };
-  total_orders: number;
-  total_order_details: number;
-  sample_orders: Array<{
-    order_no: number;
-    order_number: string;
-    booking_date: string;
-    city: string;
-    qty: number;
-  }>;
-}
-
 interface TotalSyncPreview {
-  append_tables: Array<{
+  tables: Array<{
     table: string;
-    local_max_id: number;
-    new_records: number;
-    action: string;
+    live_rows?: number;
+    local_rows?: number;
+    to_insert?: number;
+    to_update?: number;
+    to_delete?: number;
+    mode?: string;
+    preserved_local_columns?: string[];
+    ignored_live_columns?: string[];
     error?: string;
   }>;
-  rebuild_tables: Array<{
-    table: string;
-    total_records: number;
-    action: string;
-    error?: string;
-  }>;
+  protected_tables: string[];
+  errors: string[];
   estimated_duration: string;
   warnings: string[];
 }
@@ -87,8 +58,15 @@ interface TotalSyncResult {
     table: string;
     action: string;
     records_synced: number;
-    local_max_id_before?: number;
+    records_removed?: number;
   }>;
+  orphan_references?: Array<{
+    table: string;
+    column: string;
+    references: string;
+    missing_rows: number;
+  }>;
+  total_records_removed?: number;
   failed_tables: Array<{
     table: string;
     action: string;
@@ -99,38 +77,225 @@ interface TotalSyncResult {
   total_records_synced: number;
 }
 
-interface ResetPreview {
-  reset_date: string;
-  tables_affected: Array<{
-    table: string;
-    records_to_delete: number;
-    date_field: string;
-  }>;
-  total_records_to_delete: number;
-  warnings: string[];
+interface ReplayCopyResult {
+  from_live: number;
+  inserted: number;
+  skipped_existing: number;
 }
 
-interface ResetResult {
-  reset_date: string;
-  deletion_summary: {
-    [key: string]: number;
+interface ReplayResult {
+  from_date: string;
+  to_date: string;
+  dry_run: boolean;
+  masters: Array<{ table: string; from_live: number; added: number }>;
+  stock_rewind: {
+    inventory_records_adjusted: number;
+    unmatched_stock_keys: number;
+    unmatched_journal_rows: number;
+    inventory_records_negative_after_rewind: number;
+    inventoryjournal_rows_reversed: number;
+    orderjournal_rows_removed: number;
   };
-  total_records_deleted: number;
-  auto_sync?: boolean;
+  removed: { [table: string]: number };
+  replayed: { [table: string]: ReplayCopyResult };
+  earlier_orders_on_kept_trips: number;
+  orphan_references?: Array<{ table: string; column: string; references: string; missing_rows: number }>;
 }
+
+interface CatchUpResult {
+  from_date: string;
+  dry_run: boolean;
+  masters: Array<{ table: string; from_live: number; added: number }>;
+  scope: {
+    secondary_orders: number;
+    primary_orders: number;
+    warehouse_orders: number;
+    trips: number;
+    secondary_booked_before_date: number;
+  };
+  secondary_status_before: { [status: string]: number };
+  secondary_status_after: { [status: string]: number };
+  primary_status_after: { [status: string]: number };
+  removed: { [table: string]: number };
+  copied: { [table: string]: number };
+  state_tables: { [table: string]: { from_live: number; removed: number } };
+  orphan_references?: Array<{ table: string; column: string; references: string; missing_rows: number }>;
+}
+
+const statusText = (s: { [k: string]: number }) =>
+  Object.keys(s).length === 0 ? 'none' : Object.entries(s).map(([k, n]) => `${n.toLocaleString()} ${k}`).join(', ');
+
+const CatchUpSummary: React.FC<{ r: CatchUpResult }> = ({ r }) => {
+  const tables = Array.from(new Set([...Object.keys(r.removed), ...Object.keys(r.copied)]));
+  const addedMasters = r.masters.filter((m) => m.added > 0);
+  return (
+    <Box>
+      <Typography variant="body2" sx={{ mb: 2 }}>
+        In scope from {r.from_date}: <strong>{r.scope.secondary_orders.toLocaleString()}</strong> secondary orders
+        {r.scope.secondary_booked_before_date > 0 &&
+          ` (${r.scope.secondary_booked_before_date} booked earlier but worked on from this date)`}
+        , <strong>{r.scope.primary_orders.toLocaleString()}</strong> primary orders,{' '}
+        {r.scope.warehouse_orders.toLocaleString()} warehouse orders and {r.scope.trips.toLocaleString()} trips.
+        {addedMasters.length > 0 && ` New from live: ${addedMasters.map((m) => `${m.added} ${m.table}`).join(', ')}.`}
+      </Typography>
+      <TableContainer component={Paper} variant="outlined" sx={{ mb: 2 }}>
+        <Table size="small">
+          <TableBody>
+            <TableRow>
+              <TableCell>Secondary orders now (local)</TableCell>
+              <TableCell>{statusText(r.secondary_status_before)}</TableCell>
+            </TableRow>
+            <TableRow>
+              <TableCell>Secondary orders after (as on live)</TableCell>
+              <TableCell>{statusText(r.secondary_status_after)}</TableCell>
+            </TableRow>
+            <TableRow>
+              <TableCell>Primary orders after (as on live)</TableCell>
+              <TableCell>{statusText(r.primary_status_after)}</TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </TableContainer>
+      <TableContainer component={Paper} variant="outlined" sx={{ mb: 2 }}>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>Table</TableCell>
+              <TableCell align="right">Local rows removed</TableCell>
+              <TableCell align="right">Rows from live</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {tables.map((t) => (
+              <TableRow key={t}>
+                <TableCell>{t}</TableCell>
+                <TableCell align="right">{t in r.removed ? r.removed[t].toLocaleString() : '-'}</TableCell>
+                <TableCell align="right">{t in r.copied ? r.copied[t].toLocaleString() : '-'}</TableCell>
+              </TableRow>
+            ))}
+            {Object.entries(r.state_tables).map(([t, s]) => (
+              <TableRow key={t}>
+                <TableCell>{t} (mirrored)</TableCell>
+                <TableCell align="right">{s.removed.toLocaleString()}</TableCell>
+                <TableCell align="right">{s.from_live.toLocaleString()}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      {r.orphan_references && r.orphan_references.length > 0 && (
+        <Alert severity="warning" sx={{ mt: 2 }}>
+          Local-only data now points at missing rows:{' '}
+          {r.orphan_references.map((o) => `${o.table}.${o.column} (${o.missing_rows})`).join(', ')}
+        </Alert>
+      )}
+    </Box>
+  );
+};
+
+interface SyncRun {  id: number;  run_at: string;  from_date: string | null;  to_date: string | null;  run_by: string | null;}interface SyncStatus {  active_replay: SyncRun | null;  last_replay: SyncRun | null;  last_catch_up: SyncRun | null;  last_total_sync: SyncRun | null;}const fmtDate = (d: string | null) =>  d ? new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';const fmtDateTime = (d: string) =>  new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+// Local calendar date (YYYY-MM-DD), not UTC
+const today = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const ReplaySummary: React.FC<{ r: ReplayResult }> = ({ r }) => {
+  const addedMasters = r.masters.filter((m) => m.added > 0);
+  const removedRows = Object.entries(r.removed);
+  return (
+    <Box>
+      <Typography variant="subtitle1" sx={{ mb: 1 }}>1. Master data from live</Typography>
+      <Typography variant="body2" sx={{ mb: 2 }}>
+        {addedMasters.length === 0
+          ? 'All stores, products, brands, cities, warehouses and vehicles already exist locally (they are refreshed, nothing deleted).'
+          : `New from live: ${addedMasters.map((m) => `${m.added} ${m.table}`).join(', ')}. Existing records are refreshed; nothing is deleted.`}
+      </Typography>
+
+      <Typography variant="subtitle1" sx={{ mb: 1 }}>2. Stock rewound to {r.from_date}</Typography>
+      <Typography variant="body2" sx={{ mb: 1 }}>
+        {r.stock_rewind.inventoryjournal_rows_reversed.toLocaleString()} stock movements reversed across{' '}
+        {r.stock_rewind.inventory_records_adjusted.toLocaleString()} inventory records;{' '}
+        {r.stock_rewind.orderjournal_rows_removed.toLocaleString()} order-journal entries removed.
+      </Typography>
+      {(r.stock_rewind.unmatched_journal_rows > 0 || r.stock_rewind.inventory_records_negative_after_rewind > 0) && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {r.stock_rewind.unmatched_journal_rows > 0 &&
+            `${r.stock_rewind.unmatched_journal_rows} movements had no matching inventory record. `}
+          {r.stock_rewind.inventory_records_negative_after_rewind > 0 &&
+            `${r.stock_rewind.inventory_records_negative_after_rewind} inventory records end up below zero.`}
+        </Alert>
+      )}
+
+      <Typography variant="subtitle1" sx={{ mt: 2, mb: 1 }}>3. Local data from {r.from_date} removed</Typography>
+      <TableContainer component={Paper} variant="outlined" sx={{ mb: 2 }}>
+        <Table size="small">
+          <TableBody>
+            {removedRows.map(([table, n]) => (
+              <TableRow key={table}>
+                <TableCell>{table}</TableCell>
+                <TableCell align="right" sx={{ color: n > 0 && !table.startsWith('trips kept') ? 'error.main' : undefined }}>
+                  {n.toLocaleString()}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+
+      <Typography variant="subtitle1" sx={{ mb: 1 }}>
+        4. Replayed from live ({r.from_date} to {r.to_date})
+      </Typography>
+      <TableContainer component={Paper} variant="outlined" sx={{ mb: 2 }}>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>Table</TableCell>
+              <TableCell align="right">Added</TableCell>
+              <TableCell align="right">Already existed</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {Object.entries(r.replayed).map(([table, c]) => (
+              <TableRow key={table}>
+                <TableCell>{table}</TableCell>
+                <TableCell align="right">{c.inserted.toLocaleString()}</TableCell>
+                <TableCell align="right">{c.skipped_existing.toLocaleString()}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
+      <Typography variant="body2" color="text.secondary">
+        Secondary and primary orders arrive as <strong>Accepted</strong>, as if just entered: no trip, no vehicle,
+        nothing delivered or received.
+      </Typography>
+      {r.earlier_orders_on_kept_trips > 0 && (
+        <Alert severity="info" sx={{ mt: 2 }}>
+          {r.earlier_orders_on_kept_trips} order(s) booked before {r.from_date} stay on trips dated on/after it; those trips are kept.
+        </Alert>
+      )}
+      {r.orphan_references && r.orphan_references.length > 0 && (
+        <Alert severity="warning" sx={{ mt: 2 }}>
+          Local-only data now points at missing rows:{' '}
+          {r.orphan_references.map((o) => `${o.table}.${o.column} (${o.missing_rows})`).join(', ')}
+        </Alert>
+      )}
+    </Box>
+  );
+};
 
 const SyncFromLive: React.FC = () => {
-  const [selectedDate, setSelectedDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [selectedState, setSelectedState] = useState<string>('');
-  const [availableStates, setAvailableStates] = useState<string[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-
-  const [syncResult, setSyncResult] = useState<SyncResult | null>(null);
   const [error, setError] = useState<string>('');
   const [showSuccess, setShowSuccess] = useState(false);
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
-  const [syncPreview, setSyncPreview] = useState<SyncPreview | null>(null);
-  const [isLoadingPreview, setIsLoadingPreview] = useState(false);
+
+  // Replay State
+  const [replayFrom, setReplayFrom] = useState<string>(today());
+  const replayTo = today(); // Replay always runs up to today
+  const [replayPreview, setReplayPreview] = useState<ReplayResult | null>(null);
+  const [replayResult, setReplayResult] = useState<ReplayResult | null>(null);
+  const [isLoadingReplay, setIsLoadingReplay] = useState(false);
+  const [isReplaying, setIsReplaying] = useState(false);
 
   // Total Sync State
   const [showTotalSyncModal, setShowTotalSyncModal] = useState(false);
@@ -139,98 +304,128 @@ const SyncFromLive: React.FC = () => {
   const [isLoadingTotalSync, setIsLoadingTotalSync] = useState(false);
   const [isTotalSyncing, setIsTotalSyncing] = useState(false);
 
-  // Reset by Date State
-  const [resetDate, setResetDate] = useState<string>(new Date().toISOString().split('T')[0]);
-  const [showResetModal, setShowResetModal] = useState(false);
-  const [resetPreview, setResetPreview] = useState<ResetPreview | null>(null);
-  const [resetResult, setResetResult] = useState<ResetResult | null>(null);
-  const [isLoadingReset, setIsLoadingReset] = useState(false);
-  const [isResetting, setIsResetting] = useState(false);
+  // Catch-up State
+  const [catchUpFrom, setCatchUpFrom] = useState<string>(today());
+  const [catchUpPreview, setCatchUpPreview] = useState<CatchUpResult | null>(null);
+  const [catchUpResult, setCatchUpResult] = useState<CatchUpResult | null>(null);
+  const [isLoadingCatchUp, setIsLoadingCatchUp] = useState(false);
+  const [isCatchingUp, setIsCatchingUp] = useState(false);
 
-  // Load available states on component mount
-  useEffect(() => {
-    loadAvailableStates();
-  }, []);
-
-  const loadAvailableStates = async () => {
+  // Sync history: the practice replay in progress (if any), from the server
+  const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
+  const loadSyncStatus = useCallback(async () => {
     try {
-      const response: any = await apiService.get('/sync/states');
+      const response: any = await apiService.get('/sync/status');
       if (response.isSuccess) {
-        setAvailableStates(response.data.states);
-        // Set default state to first option
-        if (response.data.states.length > 0) {
-          setSelectedState(response.data.states[0]);
-        }
+        setSyncStatus(response.data);
+        // Pre-fill Catch-up with the active replay's From date
+        if (response.data.active_replay?.from_date) setCatchUpFrom(response.data.active_replay.from_date);
       }
-    } catch (error: any) {
-      console.error('Failed to load available states:', error);
-      setError('Failed to load available order states');
+    } catch {
+      /* status is informational only */
     }
-  };
+  }, []);
+  useEffect(() => {
+    loadSyncStatus();
+  }, [loadSyncStatus]);
+  const activeReplay = syncStatus?.active_replay || null;
 
+  const busy =
+    isLoadingReplay || isReplaying || isLoadingTotalSync || isTotalSyncing || isLoadingCatchUp || isCatchingUp;
 
+  // Catch-up Handlers
+  const callCatchUp = (dryRun: boolean) =>
+    apiService.post('/sync/catch-up', { from_date: catchUpFrom, dry_run: dryRun }, { timeout: 1200000 });
 
-  const handlePreviewSync = async () => {
-    if (!selectedDate || !selectedState) {
-      setError('Please select both date and order state');
+  const handleCatchUpPreview = async () => {
+    if (!catchUpFrom) {
+      setError('Choose a From date');
       return;
     }
-
-
-
-    setIsLoadingPreview(true);
+    setIsLoadingCatchUp(true);
     setError('');
-    setSyncPreview(null);
-
+    setCatchUpPreview(null);
     try {
-      const response: any = await apiService.post('/sync/preview-sync', {
-        date: selectedDate,
-        state: selectedState,
-      });
-
+      const response: any = await callCatchUp(true);
       if (response.isSuccess) {
-        setSyncPreview(response.data);
-        setShowConfirmModal(true);
+        setCatchUpPreview(response.data);
       } else {
-        setError(response.message || 'Preview failed');
+        setError(response.message || 'Catch-up preview failed');
       }
     } catch (error: any) {
-      const errorMsg = error.response?.data?.message || 'Preview failed';
-      setError(errorMsg);
+      setError(error.response?.data?.message || error.message || 'Catch-up preview failed');
     } finally {
-      setIsLoadingPreview(false);
+      setIsLoadingCatchUp(false);
     }
   };
 
-  const handleConfirmedSync = async () => {
-    setShowConfirmModal(false);
-    setIsLoading(true);
+  const handleConfirmedCatchUp = async () => {
+    setCatchUpPreview(null);
+    setIsCatchingUp(true);
     setError('');
-    setSyncResult(null);
-
+    setCatchUpResult(null);
     try {
-      const response: any = await apiService.post('/sync/from-live', {
-        date: selectedDate,
-        state: selectedState,
-      });
-
+      const response: any = await callCatchUp(false);
       if (response.isSuccess) {
-        setSyncResult(response.data);
+        setCatchUpResult(response.data);
+        loadSyncStatus();
         setShowSuccess(true);
       } else {
-        setError(response.message || 'Sync operation failed');
+        setError(response.message || 'Catch-up failed');
       }
     } catch (error: any) {
-      const errorMsg = error.response?.data?.message || 'Sync operation failed';
-      setError(errorMsg);
+      setError(error.response?.data?.message || error.message || 'Catch-up failed');
     } finally {
-      setIsLoading(false);
+      setIsCatchingUp(false);
     }
   };
 
-  const handleCancelSync = () => {
-    setShowConfirmModal(false);
-    setSyncPreview(null);
+  // Replay Handlers
+  // The To date is always today (the server enforces it too)
+  const callReplay = (dryRun: boolean) =>
+    apiService.post('/sync/replay', { from_date: replayFrom, dry_run: dryRun }, { timeout: 1200000 });
+
+  const handleReplayPreview = async () => {
+    if (!replayFrom || replayFrom > replayTo) {
+      setError('Choose a From date on or before today');
+      return;
+    }
+    setIsLoadingReplay(true);
+    setError('');
+    setReplayPreview(null);
+    try {
+      const response: any = await callReplay(true);
+      if (response.isSuccess) {
+        setReplayPreview(response.data);
+      } else {
+        setError(response.message || 'Replay preview failed');
+      }
+    } catch (error: any) {
+      setError(error.response?.data?.message || error.message || 'Replay preview failed');
+    } finally {
+      setIsLoadingReplay(false);
+    }
+  };
+
+  const handleConfirmedReplay = async () => {
+    setReplayPreview(null);
+    setIsReplaying(true);
+    setError('');
+    setReplayResult(null);
+    try {
+      const response: any = await callReplay(false);
+      if (response.isSuccess) {
+        setReplayResult(response.data);
+        loadSyncStatus();
+        setShowSuccess(true);
+      } else {
+        setError(response.message || 'Replay failed');
+      }
+    } catch (error: any) {
+      setError(error.response?.data?.message || error.message || 'Replay failed');
+    } finally {
+      setIsReplaying(false);
+    }
   };
 
   // Total Sync Handlers
@@ -274,6 +469,7 @@ const SyncFromLive: React.FC = () => {
 
       if (response.isSuccess) {
         setTotalSyncResult(response.data);
+        loadSyncStatus();
         setShowSuccess(true);
       } else {
         setError(response.message || 'Total sync operation failed');
@@ -292,431 +488,254 @@ const SyncFromLive: React.FC = () => {
     setTotalSyncPreview(null);
   };
 
-  // Reset by Date Handlers
-  const handleResetPreview = async () => {
-    if (!resetDate) {
-      setError('Please select a reset date');
-      return;
-    }
-
-    setIsLoadingReset(true);
-    setError('');
-    setResetPreview(null);
-
-    try {
-      const response: any = await apiService.post('/sync/total-sync/preview-reset', {
-        reset_date: resetDate,
-      });
-
-      if (response.isSuccess) {
-        setResetPreview(response.data);
-        setShowResetModal(true);
-      } else {
-        setError(response.message || 'Reset preview failed');
-      }
-    } catch (error: any) {
-      const errorMsg = error.response?.data?.message || 'Reset preview failed';
-      setError(errorMsg);
-    } finally {
-      setIsLoadingReset(false);
-    }
-  };
-
-  const handleConfirmedReset = async () => {
-    setShowResetModal(false);
-    setIsResetting(true);
-    setError('');
-    setResetResult(null);
-
-    try {
-      // Send auto_sync flag to backend
-      const response: any = await apiService.post('/sync/total-sync/reset-by-date', {
-        reset_date: resetDate,
-        auto_sync: true,  // Always enable auto-sync after reset
-      });
-
-      if (response.isSuccess) {
-        setResetResult(response.data);
-        setShowSuccess(true);
-
-        // If auto_sync flag is true, automatically trigger total sync
-        if (response.data.auto_sync) {
-          console.log('🔄 Auto-sync enabled, triggering total sync...');
-          setIsResetting(false); // End reset loading
-          
-          // Small delay to show reset results, then start sync
-          setTimeout(async () => {
-            setIsTotalSyncing(true);
-            try {
-              const syncResponse: any = await apiService.post('/sync/total-sync/execute', {}, { timeout: 1200000 });
-              
-              if (syncResponse.isSuccess) {
-                setTotalSyncResult(syncResponse.data);
-                setShowSuccess(true);
-              } else {
-                setError(syncResponse.message || 'Auto-sync failed');
-                setTotalSyncResult(syncResponse.data);
-              }
-            } catch (syncError: any) {
-              const errorMsg = syncError.response?.data?.message || 'Auto-sync failed';
-              setError(errorMsg);
-            } finally {
-              setIsTotalSyncing(false);
-            }
-          }, 2000);
-        }
-      } else {
-        setError(response.message || 'Reset operation failed');
-      }
-    } catch (error: any) {
-      const errorMsg = error.response?.data?.message || 'Reset operation failed';
-      setError(errorMsg);
-    } finally {
-      if (!resetResult?.auto_sync) {
-        setIsResetting(false);
-      }
-    }
-  };
-
-  const handleCancelReset = () => {
-    setShowResetModal(false);
-    setResetPreview(null);
-  };
-
   return (
-    <Box sx={{ p: 3, maxWidth: '800px', mx: 'auto' }}>
+    <Box sx={{ p: 3, maxWidth: '900px', mx: 'auto' }}>
       <Typography variant="h4" sx={{ mb: 3, display: 'flex', alignItems: 'center', gap: 2 }}>
         <SyncIcon color="primary" />
         Sync from Live Database
       </Typography>
 
       <Typography variant="body1" sx={{ mb: 3, color: 'text.secondary' }}>
-        Sync data from the live database to your development environment. Select a date and order state to synchronize specific records.
+        Bring data from the live database into your local copy. Live is only ever read. Local-only tables
+        (contracts, price lists, service items, app users) are never overwritten.
       </Typography>
-
-
-
-      {/* Sync Configuration Section */}
-      <Card sx={{ mb: 3 }}>
-        <CardContent>
-          <Typography variant="h6" sx={{ mb: 3 }}>
-            Sync Configuration
-          </Typography>
-
-          <Box sx={{ display: 'flex', gap: 3, flexDirection: { xs: 'column', md: 'row' } }}>
-            <TextField
-              label="Select Date"
-              type="date"
-              value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              fullWidth
-              variant="outlined"
-              InputLabelProps={{
-                shrink: true,
-              }}
-            />
-
-            <FormControl fullWidth variant="outlined">
-              <InputLabel>Order State</InputLabel>
-              <Select
-                value={selectedState}
-                onChange={(e) => setSelectedState(e.target.value)}
-                label="Order State"
-              >
-                {availableStates.map((state) => (
-                  <MenuItem key={state} value={state}>
-                    {state}
-                  </MenuItem>
-                ))}
-              </Select>
-            </FormControl>
-          </Box>
-
-          <Divider sx={{ my: 3 }} />
-
-          <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
-            <Button
-              variant="contained"
-              onClick={handlePreviewSync}
-              disabled={isLoadingPreview || isLoading || !selectedDate || !selectedState}
-              startIcon={isLoadingPreview ? <CircularProgress size={20} /> : <PreviewIcon />}
-              size="large"
-            >
-              {isLoadingPreview ? 'Loading Preview...' : 'Preview Sync'}
-            </Button>
-
-            {(isLoadingPreview || isLoading) && (
-              <Typography variant="caption" color="text.secondary">
-                {isLoadingPreview ? 'Loading preview...' : 'Sync in progress...'}
-              </Typography>
-            )}
-          </Box>
-        </CardContent>
-      </Card>
 
       {/* Total Sync Section */}
       <Card sx={{ mb: 3 }}>
         <CardContent>
           <Typography variant="h6" sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
             <TotalSyncIcon color="secondary" />
-            Total Database Sync
+            1. Total Sync: rebuild from live
           </Typography>
-          
           <Typography variant="body2" sx={{ mb: 3, color: 'text.secondary' }}>
-            Sync ALL data from live database. This includes 13 append tables and 3 rebuild tables. 
-            <strong> Use with caution - this operation cannot be undone.</strong>
+            Makes the synced tables (masters, trips, stock, journals and all orders) identical to live: rows are
+            added or updated, and local rows that live doesn't have are removed. Columns that exist only locally
+            are kept. Runs as one transaction; if anything fails, nothing changes.
           </Typography>
-
-          <Alert severity="warning" sx={{ mb: 3 }}>
-            <strong>Warning:</strong> Total sync will sync all tables and may take 5-15 minutes. 
-            The operation is resilient and can resume if interrupted, but will lock your <strong>local development database</strong> during sync.
-            The live database will only be read from and remains unaffected.
-          </Alert>
-
-          <Divider sx={{ my: 3 }} />
-
-          {/* Reset by Date Section */}
-          <Typography variant="subtitle1" sx={{ mb: 2, fontWeight: 'bold' }}>
-            Reset Transactional Data (Optional)
-          </Typography>
-          
-          <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
-            Before syncing, you can reset transactional data from a specific date onwards. 
-            This removes orders, trips, and warehouse data while preserving master data (stores, products, brands).
-          </Typography>
-
-          <Box sx={{ display: 'flex', gap: 2, alignItems: 'flex-end', mb: 3, flexDirection: { xs: 'column', sm: 'row' } }}>
-            <TextField
-              label="Reset from Date"
-              type="date"
-              value={resetDate}
-              onChange={(e) => setResetDate(e.target.value)}
-              sx={{ minWidth: 200 }}
-              variant="outlined"
-              size="small"
-              InputLabelProps={{
-                shrink: true,
-              }}
-              helperText="All data >= this date will be deleted"
-            />
-
-            <Button
-              variant="outlined"
-              color="error"
-              onClick={handleResetPreview}
-              disabled={isLoadingReset || isResetting || !resetDate}
-              startIcon={isLoadingReset ? <CircularProgress size={20} /> : <WarningIcon />}
-            >
-              {isLoadingReset ? 'Loading...' : 'Preview Reset'}
-            </Button>
-
-            {(isLoadingReset || isResetting) && (
-              <Typography variant="caption" color="text.secondary">
-                {isLoadingReset ? 'Loading preview...' : 'Resetting data...'}
-              </Typography>
-            )}
-          </Box>
-
-          <Divider sx={{ my: 3 }} />
-
           <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
             <Button
               variant="outlined"
               color="secondary"
               onClick={handleTotalSyncPreview}
-              disabled={isLoadingTotalSync || isTotalSyncing || isLoading}
+              disabled={busy}
               startIcon={isLoadingTotalSync ? <CircularProgress size={20} /> : <TotalSyncIcon />}
               size="large"
             >
-              {isLoadingTotalSync ? 'Loading...' : 'Total Sync'}
+              {isLoadingTotalSync ? 'Loading...' : 'Preview Total Sync'}
             </Button>
-
             {(isLoadingTotalSync || isTotalSyncing) && (
               <Typography variant="caption" color="text.secondary">
-                {isLoadingTotalSync ? 'Loading total sync preview...' : 'Total sync in progress...'}
+                {isLoadingTotalSync ? 'Comparing with live...' : 'Total sync in progress...'}
               </Typography>
             )}
           </Box>
         </CardContent>
       </Card>
 
-      {/* Reset Results Section */}
-      {resetResult && (
+      {/* Replay Section */}
+      <Card sx={{ mb: 3 }}>
+        <CardContent>
+          <Typography variant="h6" sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
+            <ReplayIcon color="primary" />
+            2. Replay from date: practice orders
+          </Typography>
+          {activeReplay && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              <strong>Practice in progress since {fmtDate(activeReplay.from_date)}.</strong> Orders from{' '}
+              {fmtDate(activeReplay.from_date)} to {fmtDate(activeReplay.to_date)} were replayed on{' '}
+              {fmtDateTime(activeReplay.run_at)}
+              {activeReplay.run_by ? ` by ${activeReplay.run_by}` : ''}. When you're done, run Catch-up from{' '}
+              {fmtDate(activeReplay.from_date)} (pre-filled below) to bring local back in line with live.
+            </Alert>
+          )}
+          <Typography variant="body2" sx={{ mb: 2 }}>
+            Gets the real orders from the live system, with their status reset to <strong>Accepted</strong>, as if
+            they had just been entered, so you can plan, load and deliver them yourself.
+          </Typography>
+          <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
+            Your local data is first rewound to the <strong>From</strong> date (stock movements reversed; orders,
+            warehouse orders and trips from that date removed), then live's secondary and primary orders from{' '}
+            <strong>From</strong> up to <strong>today</strong> are brought in.
+          </Typography>
+          <Typography variant="body2" sx={{ mb: 3, color: 'text.secondary' }}>
+            Use a From date just after your latest local order for a simple top-up of new orders. To undo
+            half-finished practice, run it again from the same From date.
+          </Typography>
+          <Box sx={{ display: 'flex', gap: 2, mb: 3, flexDirection: { xs: 'column', sm: 'row' } }}>
+            <TextField
+              label="From date"
+              type="date"
+              value={replayFrom}
+              onChange={(e) => setReplayFrom(e.target.value)}
+              InputLabelProps={{ shrink: true }}
+              size="small"
+            />
+            <TextField
+              label="To date (always today)"
+              type="date"
+              value={replayTo}
+              InputLabelProps={{ shrink: true }}
+              InputProps={{ readOnly: true }}
+              disabled
+              size="small"
+            />
+          </Box>
+          <Divider sx={{ mb: 3 }} />
+          <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
+            <Button
+              variant="contained"
+              onClick={handleReplayPreview}
+              disabled={busy || !replayFrom}
+              startIcon={isLoadingReplay ? <CircularProgress size={20} /> : <PreviewIcon />}
+              size="large"
+            >
+              {isLoadingReplay ? 'Loading Preview...' : 'Preview Replay'}
+            </Button>
+            {(isLoadingReplay || isReplaying) && (
+              <Typography variant="caption" color="text.secondary">
+                {isLoadingReplay ? 'Working out what would change...' : 'Replay in progress...'}
+              </Typography>
+            )}
+          </Box>
+        </CardContent>
+      </Card>
+
+      {/* Replay Results */}
+      {replayResult && (
         <Card sx={{ mb: 3 }}>
           <CardContent>
             <Typography variant="h6" sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
-              <WarningIcon color="warning" />
-              Reset Results
+              <SuccessIcon color="success" />
+              Replay Results
             </Typography>
-
-            <Alert severity="success" sx={{ mb: 2 }}>
-              Successfully reset {resetResult.total_records_deleted} records from {resetResult.reset_date} onwards
-            </Alert>
-
-            <Typography variant="subtitle2" sx={{ mb: 1 }}>Deletion Summary by Table:</Typography>
-            <TableContainer component={Paper} variant="outlined">
-              <Table size="small">
-                <TableHead>
-                  <TableRow>
-                    <TableCell>Table Name</TableCell>
-                    <TableCell align="right">Records Deleted</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {Object.entries(resetResult.deletion_summary).map(([table, count]) => (
-                    <TableRow key={table}>
-                      <TableCell>{table}</TableCell>
-                      <TableCell align="right">{count.toLocaleString()}</TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
+            <ReplaySummary r={replayResult} />
           </CardContent>
         </Card>
       )}
 
-      {/* Sync Results Section */}
-      {syncResult && (
-        <Card>
+      {/* Catch-up Section */}
+      <Card sx={{ mb: 3 }}>
+        <CardContent>
+          <Typography variant="h6" sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
+            <CatchUpIcon color="success" />
+            3. Catch up to live from date
+          </Typography>
+          <Typography variant="body2" sx={{ mb: 3, color: 'text.secondary' }}>
+            Makes everything from the <strong>From</strong> date onward exactly what live has now: orders keep their
+            real live status, trips, vehicles and quantities; stock is set to live's. Includes older orders that were
+            worked on from that date. Your practice from that date is discarded; data before it is left alone.
+          </Typography>
+          {activeReplay && catchUpFrom === activeReplay.from_date && (
+            <Alert severity="info" sx={{ mb: 2 }}>
+              From date pre-filled from the practice replay of {fmtDate(activeReplay.from_date)}.
+            </Alert>
+          )}
+          {activeReplay?.from_date && catchUpFrom > activeReplay.from_date && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              The practice replay started on {fmtDate(activeReplay.from_date)}. Catching up from a later date leaves
+              practice data from {fmtDate(activeReplay.from_date)} until then in place.
+            </Alert>
+          )}
+          <Box sx={{ display: 'flex', gap: 2, alignItems: 'center', flexWrap: 'wrap' }}>
+            <TextField
+              label="From date"
+              type="date"
+              value={catchUpFrom}
+              onChange={(e) => setCatchUpFrom(e.target.value)}
+              InputLabelProps={{ shrink: true }}
+              size="small"
+            />
+            <Button
+              variant="contained"
+              color="success"
+              onClick={handleCatchUpPreview}
+              disabled={busy || !catchUpFrom}
+              startIcon={isLoadingCatchUp ? <CircularProgress size={20} /> : <PreviewIcon />}
+              size="large"
+            >
+              {isLoadingCatchUp ? 'Loading Preview...' : 'Preview Catch-up'}
+            </Button>
+            {(isLoadingCatchUp || isCatchingUp) && (
+              <Typography variant="caption" color="text.secondary">
+                {isLoadingCatchUp ? 'Working out what would change...' : 'Catch-up in progress...'}
+              </Typography>
+            )}
+          </Box>
+        </CardContent>
+      </Card>
+
+      {catchUpResult && (
+        <Card sx={{ mb: 3 }}>
           <CardContent>
             <Typography variant="h6" sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
               <SuccessIcon color="success" />
-              Sync Results
+              Catch-up Results
             </Typography>
-
-            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' }, gap: 2 }}>
-              <Paper sx={{ p: 2, textAlign: 'center', backgroundColor: 'primary.light', color: 'primary.contrastText' }}>
-                <Typography variant="h4">{syncResult.synced_orders}</Typography>
-                <Typography variant="body2">Orders Synced</Typography>
-              </Paper>
-              <Paper sx={{ p: 2, textAlign: 'center', backgroundColor: 'secondary.light', color: 'secondary.contrastText' }}>
-                <Typography variant="h4">{syncResult.synced_order_details}</Typography>
-                <Typography variant="body2">Order Details</Typography>
-              </Paper>
-              <Paper sx={{ p: 2, textAlign: 'center', backgroundColor: 'info.light', color: 'info.contrastText' }}>
-                <Typography variant="body1">{syncResult.sync_date}</Typography>
-                <Typography variant="body2">Sync Date</Typography>
-              </Paper>
-              <Paper sx={{ p: 2, textAlign: 'center', backgroundColor: 'success.light', color: 'success.contrastText' }}>
-                <Typography variant="body1">{syncResult.order_state}</Typography>
-                <Typography variant="body2">Order State</Typography>
-              </Paper>
-            </Box>
-
-            {syncResult.errors && syncResult.errors.length > 0 && (
-              <Alert severity="warning" sx={{ mt: 2 }}>
-                <Typography variant="subtitle2">Sync completed with warnings:</Typography>
-                <ul style={{ margin: '8px 0 0 0' }}>
-                  {syncResult.errors.map((error, index) => (
-                    <li key={index}>{error}</li>
-                  ))}
-                </ul>
-              </Alert>
-            )}
+            <CatchUpSummary r={catchUpResult} />
           </CardContent>
         </Card>
       )}
 
-      {/* Confirmation Modal */}
-      <Dialog 
-        open={showConfirmModal} 
-        onClose={handleCancelSync}
-        maxWidth="md"
-        fullWidth
-      >
+      <Dialog open={!!catchUpPreview} onClose={() => setCatchUpPreview(null)} maxWidth="md" fullWidth>
         <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <WarningIcon color="warning" />
-          Confirm Data Sync
+          Confirm Catch-up from {catchUpPreview?.from_date}
         </DialogTitle>
         <DialogContent>
-          {syncPreview && (
+          {catchUpPreview && (
             <Box sx={{ mt: 1 }}>
               <Alert severity="info" sx={{ mb: 3 }}>
-                You are about to sync <strong>{syncPreview.total_orders} orders</strong> and{' '}
-                <strong>{syncPreview.total_order_details} order details</strong> from the live database.
+                This is a preview: nothing has changed yet. Confirming discards your practice from this date and applies
+                live's current state in one transaction.
               </Alert>
-
-              <Typography variant="h6" gutterBottom>
-                Sync Summary
-              </Typography>
-              <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 2, mb: 3 }}>
-                <Paper sx={{ p: 2 }}>
-                  <Typography variant="body2" color="text.secondary">Last Local Order</Typography>
-                  <Typography variant="h6">#{syncPreview.last_local_order_no}</Typography>
-                </Paper>
-                <Paper sx={{ p: 2 }}>
-                  <Typography variant="body2" color="text.secondary">Starting From</Typography>
-                  <Typography variant="h6">#{syncPreview.sync_criteria.from_order_no}</Typography>
-                </Paper>
-                <Paper sx={{ p: 2 }}>
-                  <Typography variant="body2" color="text.secondary">Total Orders</Typography>
-                  <Typography variant="h6" color="primary.main">{syncPreview.total_orders}</Typography>
-                </Paper>
-                <Paper sx={{ p: 2 }}>
-                  <Typography variant="body2" color="text.secondary">Total Details</Typography>
-                  <Typography variant="h6" color="secondary.main">{syncPreview.total_order_details}</Typography>
-                </Paper>
-              </Box>
-
-              {syncPreview.sample_orders.length > 0 && (
-                <>
-                  <Typography variant="h6" gutterBottom>
-                    Sample Orders (First 5)
-                  </Typography>
-                  <TableContainer component={Paper} sx={{ mb: 2 }}>
-                    <Table size="small">
-                      <TableHead>
-                        <TableRow>
-                          <TableCell>Order No</TableCell>
-                          <TableCell>Order Number</TableCell>
-                          <TableCell>Date</TableCell>
-                          <TableCell>City</TableCell>
-                          <TableCell align="right">Qty</TableCell>
-                        </TableRow>
-                      </TableHead>
-                      <TableBody>
-                        {syncPreview.sample_orders.map((order) => (
-                          <TableRow key={order.order_no}>
-                            <TableCell>#{order.order_no}</TableCell>
-                            <TableCell>{order.order_number}</TableCell>
-                            <TableCell>{order.booking_date}</TableCell>
-                            <TableCell>{order.city}</TableCell>
-                            <TableCell align="right">{order.qty}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </TableContainer>
-                </>
-              )}
-
-              <Alert severity="warning" sx={{ mt: 2 }}>
-                <Typography variant="subtitle2" gutterBottom>
-                  Important: This action will:
-                </Typography>
-                <ul style={{ margin: '8px 0 0 20px', paddingLeft: 0 }}>
-                  <li>Import {syncPreview.total_orders} new orders as "{selectedState}" state</li>
-                  <li>Set order_status to "planned" for all imported orders</li>
-                  <li>Set actual_qty to 0 for all order details (delivery pending)</li>
-                  <li>This action cannot be easily undone</li>
-                </ul>
-              </Alert>
+              <CatchUpSummary r={catchUpPreview} />
             </Box>
           )}
         </DialogContent>
         <DialogActions sx={{ p: 2 }}>
-          <Button onClick={handleCancelSync} variant="outlined">
+          <Button onClick={() => setCatchUpPreview(null)} variant="outlined">
             Cancel
           </Button>
-          <Button 
-            onClick={handleConfirmedSync} 
-            variant="contained" 
-            color="primary"
-            disabled={isLoading}
-            startIcon={isLoading ? <CircularProgress size={20} /> : <SyncIcon />}
+          <Button
+            onClick={handleConfirmedCatchUp}
+            variant="contained"
+            color="warning"
+            disabled={isCatchingUp}
+            startIcon={isCatchingUp ? <CircularProgress size={20} /> : <CatchUpIcon />}
           >
-            {isLoading ? 'Syncing...' : 'Confirm & Sync'}
+            {isCatchingUp ? 'Catching up...' : 'Confirm Catch-up'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* Replay Confirmation Modal */}
+      <Dialog open={!!replayPreview} onClose={() => setReplayPreview(null)} maxWidth="md" fullWidth>
+        <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+          <WarningIcon color="warning" />
+          Confirm Replay from {replayPreview?.from_date}
+        </DialogTitle>
+        <DialogContent>
+          {replayPreview && (
+            <Box sx={{ mt: 1 }}>
+              <Alert severity="info" sx={{ mb: 3 }}>
+                This is a preview: nothing has changed yet. Confirming applies all four steps in one transaction.
+              </Alert>
+              <ReplaySummary r={replayPreview} />
+            </Box>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ p: 2 }}>
+          <Button onClick={() => setReplayPreview(null)} variant="outlined">
+            Cancel
+          </Button>
+          <Button
+            onClick={handleConfirmedReplay}
+            variant="contained"
+            color="warning"
+            disabled={isReplaying}
+            startIcon={isReplaying ? <CircularProgress size={20} /> : <ReplayIcon />}
+          >
+            {isReplaying ? 'Replaying...' : 'Confirm Replay'}
           </Button>
         </DialogActions>
       </Dialog>
@@ -757,7 +776,8 @@ const SyncFromLive: React.FC = () => {
                       <TableRow>
                         <TableCell>Table Name</TableCell>
                         <TableCell>Action</TableCell>
-                        <TableCell align="right">Records Synced</TableCell>
+                        <TableCell align="right">Rows from Live</TableCell>
+                        <TableCell align="right">Local Rows Removed</TableCell>
                       </TableRow>
                     </TableHead>
                     <TableBody>
@@ -765,19 +785,32 @@ const SyncFromLive: React.FC = () => {
                         <TableRow key={index}>
                           <TableCell>{table.table}</TableCell>
                           <TableCell>
-                            <Chip 
-                              label={table.action} 
-                              color={table.action === 'append' ? 'primary' : 'secondary'} 
+                            <Chip
+                              label={table.action}
+                              color={table.action === 'append' ? 'primary' : 'secondary'}
                               size="small"
                             />
                           </TableCell>
                           <TableCell align="right">{table.records_synced.toLocaleString()}</TableCell>
+                          <TableCell align="right">{(table.records_removed ?? 0).toLocaleString()}</TableCell>
                         </TableRow>
                       ))}
                     </TableBody>
                   </Table>
                 </TableContainer>
               </Box>
+            )}
+
+            {/* Local-only references to rows that are gone */}
+            {totalSyncResult.orphan_references && totalSyncResult.orphan_references.length > 0 && (
+              <Alert severity="warning" sx={{ mb: 3 }}>
+                <Typography variant="subtitle2">Local-only data now points at rows not present on live:</Typography>
+                <ul style={{ margin: '8px 0 0 20px', paddingLeft: 0 }}>
+                  {totalSyncResult.orphan_references.map((o, index) => (
+                    <li key={index}>{o.table}.{o.column} → {o.references}: {o.missing_rows} rows</li>
+                  ))}
+                </ul>
+              </Alert>
             )}
 
             {/* Failed Tables */}
@@ -822,99 +855,6 @@ const SyncFromLive: React.FC = () => {
         </Card>
       )}
 
-      {/* Reset Confirmation Modal */}
-      <Dialog 
-        open={showResetModal} 
-        onClose={handleCancelReset}
-        maxWidth="md"
-        fullWidth
-      >
-        <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-          <WarningIcon color="error" />
-          Confirm Data Reset
-        </DialogTitle>
-        <DialogContent>
-          {resetPreview && (
-            <Box sx={{ mt: 1 }}>
-              <Alert severity="error" sx={{ mb: 3 }}>
-                <strong>⚠️ CRITICAL WARNING:</strong> You are about to delete{' '}
-                <strong>{resetPreview.total_records_to_delete.toLocaleString()} records</strong> from{' '}
-                {resetPreview.reset_date} onwards. This action is <strong>IRREVERSIBLE</strong>!
-              </Alert>
-
-              <Alert severity="info" sx={{ mb: 3 }}>
-                <Typography variant="subtitle2" gutterBottom>Before proceeding:</Typography>
-                <ul style={{ margin: '8px 0 0 20px', paddingLeft: 0 }}>
-                  {resetPreview.warnings.map((warning, index) => (
-                    <li key={index}>{warning}</li>
-                  ))}
-                </ul>
-              </Alert>
-
-              <Typography variant="h6" sx={{ mb: 2 }}>Affected Tables</Typography>
-              <TableContainer component={Paper} variant="outlined">
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Table Name</TableCell>
-                      <TableCell>Date Field</TableCell>
-                      <TableCell align="right">Records to Delete</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {resetPreview.tables_affected.map((table, index) => (
-                      <TableRow key={index}>
-                        <TableCell>
-                          <strong>{table.table}</strong>
-                        </TableCell>
-                        <TableCell>
-                          <Typography variant="caption" color="text.secondary">
-                            {table.date_field}
-                          </Typography>
-                        </TableCell>
-                        <TableCell align="right">
-                          <Chip 
-                            label={table.records_to_delete.toLocaleString()} 
-                            color={table.records_to_delete > 0 ? 'error' : 'default'}
-                            size="small"
-                          />
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                    <TableRow>
-                      <TableCell colSpan={2}>
-                        <strong>TOTAL</strong>
-                      </TableCell>
-                      <TableCell align="right">
-                        <Chip 
-                          label={resetPreview.total_records_to_delete.toLocaleString()} 
-                          color="error"
-                          size="small"
-                        />
-                      </TableCell>
-                    </TableRow>
-                  </TableBody>
-                </Table>
-              </TableContainer>
-            </Box>
-          )}
-        </DialogContent>
-        <DialogActions sx={{ p: 2 }}>
-          <Button onClick={handleCancelReset} variant="outlined">
-            Cancel
-          </Button>
-          <Button 
-            onClick={handleConfirmedReset} 
-            variant="contained" 
-            color="error"
-            disabled={isResetting}
-            startIcon={isResetting ? <CircularProgress size={20} /> : <WarningIcon />}
-          >
-            {isResetting ? 'Resetting...' : 'Confirm Reset'}
-          </Button>
-        </DialogActions>
-      </Dialog>
-
       {/* Total Sync Confirmation Modal */}
       <Dialog 
         open={showTotalSyncModal} 
@@ -949,71 +889,55 @@ const SyncFromLive: React.FC = () => {
                 </ul>
               </Alert>
 
-              {/* Append Tables */}
+              {/* Mirrored Tables */}
               <Typography variant="subtitle1" sx={{ mb: 2, color: 'primary.main' }}>
-                📋 Append Tables ({totalSyncPreview.append_tables.length})
+                🔁 Mirrored from Live ({totalSyncPreview.tables.length} tables)
               </Typography>
               <TableContainer component={Paper} variant="outlined" sx={{ mb: 3 }}>
                 <Table size="small">
                   <TableHead>
                     <TableRow>
                       <TableCell>Table Name</TableCell>
-                      <TableCell align="right">Local Max ID</TableCell>
-                      <TableCell align="right">New Records</TableCell>
-                      <TableCell>Status</TableCell>
+                      <TableCell align="right">Live</TableCell>
+                      <TableCell align="right">Local</TableCell>
+                      <TableCell align="right">Insert</TableCell>
+                      <TableCell align="right">Update</TableCell>
+                      <TableCell align="right">Remove</TableCell>
+                      <TableCell>Kept Local Columns</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
-                    {totalSyncPreview.append_tables.map((table, index) => (
+                    {totalSyncPreview.tables.map((table, index) => (
                       <TableRow key={index}>
                         <TableCell>{table.table}</TableCell>
-                        <TableCell align="right">{table.error ? 'Error' : table.local_max_id.toLocaleString()}</TableCell>
-                        <TableCell align="right">{table.error ? 'Error' : table.new_records.toLocaleString()}</TableCell>
-                        <TableCell>
-                          {table.error ? (
-                            <Chip label="Error" color="error" size="small" />
-                          ) : table.new_records > 0 ? (
-                            <Chip label="Has Updates" color="success" size="small" />
-                          ) : (
-                            <Chip label="Up to Date" color="default" size="small" />
-                          )}
-                        </TableCell>
+                        {table.error ? (
+                          <TableCell colSpan={6}>
+                            <Chip label="Error" color="error" size="small" sx={{ mr: 1 }} />
+                            {table.error}
+                          </TableCell>
+                        ) : (
+                          <>
+                            <TableCell align="right">{(table.live_rows ?? 0).toLocaleString()}</TableCell>
+                            <TableCell align="right">{(table.local_rows ?? 0).toLocaleString()}</TableCell>
+                            <TableCell align="right">{(table.to_insert ?? 0).toLocaleString()}</TableCell>
+                            <TableCell align="right">{(table.to_update ?? 0).toLocaleString()}</TableCell>
+                            <TableCell align="right" sx={{ color: (table.to_delete ?? 0) > 0 ? 'error.main' : undefined }}>
+                              {(table.to_delete ?? 0).toLocaleString()}
+                            </TableCell>
+                            <TableCell>{(table.preserved_local_columns ?? []).join(', ')}</TableCell>
+                          </>
+                        )}
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
               </TableContainer>
 
-              {/* Rebuild Tables */}
-              <Typography variant="subtitle1" sx={{ mb: 2, color: 'secondary.main' }}>
-                🗑️ Rebuild Tables ({totalSyncPreview.rebuild_tables.length})
-              </Typography>
-              <TableContainer component={Paper} variant="outlined" sx={{ mb: 3 }}>
-                <Table size="small">
-                  <TableHead>
-                    <TableRow>
-                      <TableCell>Table Name</TableCell>
-                      <TableCell align="right">Total Records</TableCell>
-                      <TableCell>Action</TableCell>
-                    </TableRow>
-                  </TableHead>
-                  <TableBody>
-                    {totalSyncPreview.rebuild_tables.map((table, index) => (
-                      <TableRow key={index}>
-                        <TableCell>{table.table}</TableCell>
-                        <TableCell align="right">{table.error ? 'Error' : table.total_records.toLocaleString()}</TableCell>
-                        <TableCell>
-                          {table.error ? (
-                            <Chip label="Error" color="error" size="small" />
-                          ) : (
-                            <Chip label="Truncate & Rebuild" color="warning" size="small" />
-                          )}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </TableContainer>
+              {/* Protected Tables */}
+              <Alert severity="success" sx={{ mb: 1 }}>
+                <strong>Not touched (local-only / not synced):</strong>{' '}
+                {totalSyncPreview.protected_tables.join(', ')}
+              </Alert>
             </Box>
           )}
         </DialogContent>
