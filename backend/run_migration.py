@@ -9,10 +9,10 @@ from pathlib import Path
 def run_migration():
     # Database connection parameters from Flask app config
     conn_params = {
-        'host': os.getenv('DB_HOST', '136.116.93.165'),
+        'host': os.getenv('DB_HOST', '127.0.0.1'),
         'database': os.getenv('DB_NAME', 'cologictest'),
-        'user': os.getenv('DB_USER', 'testuser'),
-        'password': os.getenv('DB_PASSWORD', 'gE5RtMsbrvkqBYw'),
+        'user': os.getenv('DB_USER'),
+        'password': os.getenv('DB_PASSWORD'),
         'port': int(os.getenv('DB_PORT', '5432'))
     }
     

@@ -52,6 +52,7 @@ import RouteOptimizationModal from './RouteOptimizationModal';
 import InvoiceUploader from '../InvoiceUploader';
 import InvoiceProcessor from './InvoiceProcessor';
 import OrderViewDialog from './OrderViewDialog';
+import ChargeCell from './ChargeInfo';
 import OrderJournalDialog, { JournalTarget } from './OrderJournalDialog';
 
 // Resizable Table Cell Component
@@ -660,9 +661,6 @@ const SecondaryOrders: React.FC = () => {
                   <ResizableTableCell
                     width={columnWidths.cologic_charges}
                     onResize={(width) => handleColumnResize('cologic_charges', width)}
-                    sortable
-                    sortDirection={sortBy === 'cologic_charges' ? sortOrder : undefined}
-                    onSort={() => handleSort('cologic_charges')}
                   >
                     Charges
                   </ResizableTableCell>
@@ -793,7 +791,7 @@ const SecondaryOrders: React.FC = () => {
                         {order.invoice_amount || '-'}
                       </TableCell>
                       <TableCell align="right" sx={{ fontSize: '0.8rem', fontWeight: 500 }}>
-                        {order.cologic_charges || '-'}
+                        <ChargeCell charge={order.charge} />
                       </TableCell>
                       <TableCell sx={{ fontSize: '0.8rem' }}>
                         {order.driver && order.driver !== '-' ? (

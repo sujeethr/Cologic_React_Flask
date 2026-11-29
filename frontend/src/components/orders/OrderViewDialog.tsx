@@ -21,6 +21,7 @@ import {
   InsertDriveFile as FileIcon,
 } from '@mui/icons-material';
 import SecondaryOrderForm from './SecondaryOrderForm';
+import { ChargePanel } from './ChargeInfo';
 import { ordersApiService } from '../../services/ordersApi';
 
 interface Attachment {
@@ -200,6 +201,9 @@ const OrderViewDialog: React.FC<OrderViewDialogProps> = ({ open, order, onClose,
         <DialogContent sx={{ p: 0, display: 'flex', flexDirection: { xs: 'column', md: 'row' }, overflow: 'hidden' }}>
           {/* Order (read-only) */}
           <Box sx={{ flex: { md: '0 0 50%' }, overflow: 'auto', borderRight: { md: 1 }, borderColor: 'divider' }}>
+            {order?.charge && (
+              <Box sx={{ px: 2, pt: 2 }}><ChargePanel charge={order.charge} /></Box>
+            )}
             {order && (
               <SecondaryOrderForm
                 key={`view-${orderId}`}

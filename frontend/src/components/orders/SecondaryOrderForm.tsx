@@ -34,6 +34,9 @@ import {
 import { ordersApiService } from '../../services/ordersApi';
 import { SecondaryOrderDetail } from '../../types/orders';
 import MatchBadge from '../MatchBadge';
+import apiService from '../../services/api';
+import { ChargePanel } from './ChargeInfo';
+import { OrderCharge } from '../../types/contracts';
 
 // Interface definitions for dropdown data
 interface DropdownOption {
@@ -197,6 +200,8 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
   const [selectedBatchOption, setSelectedBatchOption] = useState<BatchOption | null>(null);
 
   const [error, setError] = useState<string | null>(null);
+  // Estimated delivery charge to the brand (Contract Management pricing), shown while booking
+  const [chargeEstimate, setChargeEstimate] = useState<OrderCharge | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   
   // Lock form while processing Google AI response
@@ -1020,6 +1025,22 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
     }
   };
 
+  useEffect(() => {
+    const brandId = Number(formData.brand?.Key);
+    const cityId = Number(formData.city?.Key);
+    if (viewOnly || !Number.isFinite(brandId) || !Number.isFinite(cityId) || !brandId || !cityId) {
+      setChargeEstimate(null);
+      return;
+    }
+    const d = formData.deliveryDate instanceof Date && !isNaN(formData.deliveryDate.getTime())
+      ? formData.deliveryDate.toISOString().split('T')[0] : '';
+    let cancelled = false;
+    apiService.get(`/contracts/quote/drop?brand_id=${brandId}&city_id=${cityId}${d ? `&date=${d}` : ''}`)
+      .then((r: any) => { if (!cancelled) setChargeEstimate({ ...r.data, stage: 'estimate', same_drop_as: null }); })
+      .catch(() => { if (!cancelled) setChargeEstimate(null); });
+    return () => { cancelled = true; };
+  }, [viewOnly, formData.brand, formData.city, formData.deliveryDate]);
+
   return (
     <Box sx={{ p: 3 }}>
       <Paper elevation={3} sx={{ p: 3 }}>
@@ -1492,6 +1513,12 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                   </Stack>
                 </Box>
               </Paper>
+            )}
+
+            {!viewOnly && chargeEstimate && (
+              <Box sx={{ mt: 2 }}>
+                <ChargePanel charge={chargeEstimate} title="Estimated delivery charge to the brand" />
+              </Box>
             )}
 
             {/* Action Buttons */}

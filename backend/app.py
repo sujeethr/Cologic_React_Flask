@@ -44,8 +44,10 @@ app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {
 }
 
 # Initialize extensions
-cors = CORS(app, 
-    origins=['http://localhost:3000', 'http://127.0.0.1:3000'],
+ALLOWED_ORIGINS = ['http://localhost:3000', 'http://127.0.0.1:3000',
+                   'http://localhost:3001']  # 3001: a second dev server (preview tab)
+cors = CORS(app,
+    origins=ALLOWED_ORIGINS,
     methods=['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
     allow_headers=['Content-Type', 'Authorization', 'Accept'],
     supports_credentials=True,
@@ -58,7 +60,9 @@ jwt = JWTManager(app)
 def handle_preflight():
     if request.method == "OPTIONS":
         response = make_response()
-        response.headers.add("Access-Control-Allow-Origin", "http://localhost:3000")
+        origin = request.headers.get('Origin')
+        response.headers.add("Access-Control-Allow-Origin",
+                             origin if origin in ALLOWED_ORIGINS else "http://localhost:3000")
         response.headers.add('Access-Control-Allow-Headers', "Content-Type,Authorization")
         response.headers.add('Access-Control-Allow-Methods', "GET,PUT,POST,DELETE,OPTIONS")
         return response

@@ -98,8 +98,8 @@ class Brand(db.Model):
     address = db.Column('address', db.Text)
     gstno = db.Column('gstno', db.Text)
     contactno = db.Column('contactno', db.Integer)
-    billing_method = db.Column('billing_method', db.Text)
-    billing_rate = db.Column('billing_rate', db.Numeric(10, 0))
+    # billing_method / billing_rate exist in the table (mirrored from live) but are not used:
+    # what a brand is billed comes from Contract Management (contracts, rate contracts, city rates).
     legal_entity = db.Column('legal_entity', db.Text)
     fssai_no = db.Column('fssai_no', db.Text)
     active = db.Column('active', db.Boolean, default=True)

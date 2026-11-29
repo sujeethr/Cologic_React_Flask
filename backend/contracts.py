@@ -1,1642 +1,1056 @@
-from flask import Blueprint, request, jsonify
-from flask_jwt_extended import jwt_required
-from models import db
-from sqlalchemy import text
-from datetime import datetime, date, timedelta
+"""Contract Management API — the price book.
 
-def _create_brand_discount(brand_id, service_item_id, city_id, discount_perc, from_date, to_date=None, contract_reference='', session=None, edit_existing=True):
-    """
-    Internal function to create city-specific brand discount record with temporal data management
-    
-    Logic:
-    1. Close existing active record (set to_date = new from_date)  
-    2. Create new active record (from_date = input, to_date = 2030-03-31)
-    
-    Args:
-        brand_id: Brand ID
-        service_item_id: Service item ID
-        city_id: City ID (for city-specific discounts)
-        discount_perc: Discount percentage (0-100)
-        from_date: Start date for new discount
-        to_date: End date (defaults to 2030-03-31 if None)
-        contract_reference: Optional contract reference
-        session: Database session (for transaction control)
-    
-    Returns:
-        int: new brand_price_list_id
-        
-    Raises:
-        ValueError: Invalid input parameters
-        Exception: Database operation errors
-    """
-    
-    # Use provided session or default
-    db_session = session or db.session
-    
-    # Validation
-    if not all([brand_id, service_item_id, city_id]) or discount_perc < 0 or discount_perc > 100:
-        raise ValueError("Invalid parameters")
-    
-    # Parse dates
-    if isinstance(from_date, str):
-        from_date = datetime.strptime(from_date, '%Y-%m-%d').date()
-    
-    # Default to_date if not provided
-    if to_date is None:
-        to_date = '2030-03-31'
-    elif isinstance(to_date, str):
-        to_date = datetime.strptime(to_date, '%Y-%m-%d').date()
-    
-    try:
-        # STEP 0: Check for existing scheduled discount (future record with to_date = 2030-03-31)
-        if edit_existing:
-            print(f"🔍 _create_brand_discount: Looking for existing scheduled discount")
-            print(f"🔍 Parameters: brand_id={brand_id}, service_item_id={service_item_id}, city_id={city_id}, from_date={from_date}")
-            
-            # Debug: Show ALL brandpricelist records for this combination
-            debug_query = text("""
-                SELECT brand_price_list_id, from_date, to_date, discount_perc
-                FROM inventory.brandpricelist 
-                WHERE brand_id = :brand_id AND service_item_id = :service_item_id AND city_id = :city_id
-                ORDER BY from_date ASC
-            """)
-            debug_result = db_session.execute(debug_query, {
-                'brand_id': brand_id,
-                'service_item_id': service_item_id,
-                'city_id': city_id
-            })
-            print(f"🔍 ALL brandpricelist records for brand={brand_id}, service={service_item_id}, city={city_id}:")
-            for record in debug_result:
-                print(f"    ID: {record.brand_price_list_id}, from: {record.from_date}, to: {record.to_date}, discount: {record.discount_perc}%")
-            
-            # Find the most relevant scheduled discount to update
-            # Priority: Current active discount > Nearest future discount
-            scheduled_query = text("""
-                SELECT brand_price_list_id, from_date, to_date 
-                FROM inventory.brandpricelist 
-                WHERE brand_id = :brand_id 
-                  AND service_item_id = :service_item_id 
-                  AND city_id = :city_id
-                  AND to_date = '2030-03-31'
-                ORDER BY 
-                    CASE 
-                        WHEN from_date <= CURRENT_DATE THEN 0  -- Current active discount (highest priority)
-                        WHEN from_date > CURRENT_DATE THEN 1   -- Future discount (lower priority)
-                    END,
-                    from_date ASC  -- Earliest date within each priority group
-                LIMIT 1
-            """)
-            
-            scheduled_record = db_session.execute(scheduled_query, {
-                'brand_id': brand_id,
-                'service_item_id': service_item_id,
-                'city_id': city_id
-            }).fetchone()
-            
-            print(f"🔍 Found scheduled record: {scheduled_record}")
-            if scheduled_record:
-                print(f"🔍 Existing record ID: {scheduled_record.brand_price_list_id}, from_date: {scheduled_record.from_date}")
-            
-            if scheduled_record:
-                # Update existing scheduled record instead of creating new
-                update_scheduled_query = text("""
-                    UPDATE inventory.brandpricelist 
-                    SET discount_perc = :discount_perc,
-                        from_date = :from_date,
-                        contract_reference = :contract_reference,
-                        updated_at = CURRENT_TIMESTAMP
-                    WHERE brand_price_list_id = :brand_price_list_id
-                """)
-                
-                db_session.execute(update_scheduled_query, {
-                    'brand_price_list_id': scheduled_record.brand_price_list_id,
-                    'discount_perc': discount_perc,
-                    'from_date': from_date,
-                    'contract_reference': contract_reference
-                })
-                
-                # Update to_date of previous record to new from_date - 1
-                from_date_obj = datetime.strptime(str(from_date), '%Y-%m-%d').date() if isinstance(from_date, str) else from_date
-                previous_to_date = from_date_obj - timedelta(days=1)
-                
-                close_previous_query = text("""
-                    UPDATE inventory.brandpricelist 
-                    SET to_date = :new_to_date
-                    WHERE brand_id = :brand_id 
-                      AND service_item_id = :service_item_id 
-                      AND city_id = :city_id
-                      AND from_date < :from_date
-                      AND (to_date IS NULL OR to_date >= :from_date)
-                      AND brand_price_list_id != :excluded_id
-                """)
-                
-                db_session.execute(close_previous_query, {
-                    'brand_id': brand_id,
-                    'service_item_id': service_item_id,
-                    'city_id': city_id,
-                    'from_date': from_date,
-                    'new_to_date': previous_to_date,
-                    'excluded_id': scheduled_record.brand_price_list_id
-                })
-                
-                return scheduled_record.brand_price_list_id
-        
-        # STEP 1: Close existing active record (update to_date) - only if not updated above
-        from_date_obj = datetime.strptime(str(from_date), '%Y-%m-%d').date() if isinstance(from_date, str) else from_date
-        previous_to_date = from_date_obj - timedelta(days=1)
-        
-        close_existing_query = text("""
-            UPDATE inventory.brandpricelist 
-            SET to_date = :new_to_date
-            WHERE brand_id = :brand_id 
-              AND service_item_id = :service_item_id 
-              AND city_id = :city_id
-              AND (to_date IS NULL OR to_date >= CURRENT_DATE)
-              AND from_date < :from_date
-        """)
-        
-        db_session.execute(close_existing_query, {
-            'brand_id': brand_id,
-            'service_item_id': service_item_id,
-            'city_id': city_id,
-            'from_date': from_date,
-            'new_to_date': previous_to_date
-        })
-        
-        # STEP 2: Get next ID
-        max_id_query = text("SELECT COALESCE(MAX(brand_price_list_id), 0) + 1 FROM inventory.brandpricelist")
-        next_id = db_session.execute(max_id_query).fetchone()[0]
-        
-        # STEP 3: Create new active record
-        insert_query = text("""
-            INSERT INTO inventory.brandpricelist 
-            (brand_price_list_id, brand_id, service_item_id, city_id, discount_perc, 
-             from_date, to_date, contract_reference)
-            VALUES (:brand_price_list_id, :brand_id, :service_item_id, :city_id, :discount_perc,
-                    :from_date, :to_date, :contract_reference)
-        """)
-        
-        db_session.execute(insert_query, {
-            'brand_price_list_id': next_id,
-            'brand_id': brand_id,
-            'service_item_id': service_item_id,
-            'city_id': city_id,
-            'discount_perc': float(discount_perc),
-            'from_date': from_date,
-            'to_date': to_date,
-            'contract_reference': contract_reference
-        })
-        
-        return next_id
-        
-    except Exception as e:
-        raise Exception(f"Failed to create brand discount: {str(e)}")
+Tables (all local-only; the syncs never touch them):
+  servicecategories   – Transportation, Storage, ...
+  serviceitems        – what we sell; pricing_type = contract | rate | market,
+                        unit, overflow_item_id (billed when over a contract's
+                        allowance), vehicle_types (per-drop items)
+  citypricelist       – standard rate per city + item, dated; a city "offers"
+                        an item when it has a current rate
+  brandpricelist      – rate contracts: brand + item discount %, dated, same in
+                        every city
+  brand_contracts     – contract header (brand, city, dates, status)
+  brand_contract_lines– item, quantity per month, agreed rate, dedicated vehicle
+
+Dated rows: an empty to_date means open-ended. Setting a new value "from a
+date" closes the row that was current then (to_date = day before) and opens a
+new row, so history is kept. Overlaps are refused by the database.
+"""
+from datetime import date, datetime, timedelta
+
+from flask import Blueprint, request, jsonify
+from flask_jwt_extended import jwt_required, get_jwt_identity
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from models import db
+from services import pricing, order_charges
 
 contracts_bp = Blueprint('contracts', __name__)
 
-@contracts_bp.route('/city-prices', methods=['GET'])
-@jwt_required()
-def get_city_prices():
-    """Get all active city price lists"""
-    query = text("""
-        SELECT 
-            cp.city_price_list_id as id,
-            cp.city_id,
-            c.city_name,
-            cp.service_item_id,
-            si.service_item_name as service_name,
-            sc.service_cat_name as category,
-            cp.rate,
-            cp.from_date,
-            cp.to_date
-        FROM inventory.citypricelist cp
-        JOIN inventory.cities c ON cp.city_id = c.city_id
-        JOIN inventory.serviceitems si ON cp.service_item_id = si.service_item_id
-        LEFT JOIN inventory.servicecategories sc ON si.service_cat_id = sc.service_cat_id
-        WHERE cp.is_active = true
-        ORDER BY c.city_name, si.service_item_name
-    """)
-    
-    try:
-        result = db.session.execute(query)
-        city_prices = []
-        for row in result:
-            city_prices.append({
-                'id': row.id,
-                'city_id': row.city_id,
-                'city_name': row.city_name,
-                'service_item_id': row.service_item_id,
-                'service_name': row.service_name,
-                'category': row.category,
-                'rate': float(row.rate) if row.rate else 0.0,
-                'from_date': row.from_date.isoformat() if row.from_date else None,
-                'to_date': row.to_date.isoformat() if row.to_date else None
-            })
-        
-        return jsonify({
-            'isSuccess': True,
-            'data': city_prices,
-            'count': len(city_prices)
-        })
-    except Exception as e:
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+PRICING_TYPES = ('contract', 'rate', 'market')
+CONTRACT_STATUSES = ('draft', 'active', 'cancelled')
+UNITS = [
+    'per drop', 'per vehicle per day', 'per vehicle per month', 'per pallet per month',
+    'per CFT per month', 'per SQFT per month', 'per person per month', 'per km', 'per hour',
+    'per kg', 'per box', 'per unit', 'at actuals',
+]
 
-@contracts_bp.route('/brand-prices', methods=['GET'])
-@jwt_required()
-def get_brand_prices():
-    """Get comprehensive brand price catalog with city-specific effective rates
-    
-    APPROACH: Shows ALL service items available in city pricelists for selected brands.
-    - Starts with city pricelist (complete service catalog)
-    - Cross joins with selected brands  
-    - Left joins with brand-specific discounts where they exist
-    - Returns complete catalog: standard rates + negotiated discounts
+
+# ---------------------------------------------------------------------------
+# helpers
+# ---------------------------------------------------------------------------
+class ApiError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.message = message
+        self.status = status
+
+
+def _ok(data=None, message=None, status=200, **extra):
+    body = {'isSuccess': True}
+    if data is not None:
+        body['data'] = data
+    if message:
+        body['message'] = message
+    body.update(extra)
+    return jsonify(body), status
+
+
+def _fail(e):
+    db.session.rollback()
+    if isinstance(e, ApiError):
+        return jsonify({'isSuccess': False, 'message': e.message}), e.status
+    if isinstance(e, IntegrityError):
+        msg = str(e.orig)
+        if 'overlap' in msg:
+            msg = 'These dates overlap an existing entry for the same item. Close or change that entry first.'
+        return jsonify({'isSuccess': False, 'message': msg}), 400
+    return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+
+def _iso(d):
+    return d.isoformat() if d else None
+
+
+def _num(v):
+    return float(v) if v is not None else None
+
+
+def _parse_date(value, field, required=True):
+    if value in (None, ''):
+        if required:
+            raise ApiError(f'{field} is required')
+        return None
+    if isinstance(value, date):
+        return value
+    try:
+        return datetime.strptime(str(value)[:10], '%Y-%m-%d').date()
+    except ValueError:
+        raise ApiError(f'{field} must be a date (YYYY-MM-DD)')
+
+
+def _require(data, *fields):
+    for f in fields:
+        if data.get(f) in (None, ''):
+            raise ApiError(f'{f} is required')
+
+
+def _user_id():
+    identity = get_jwt_identity()
+    try:
+        return int(identity)
+    except (TypeError, ValueError):
+        return None
+
+
+def _status_of(from_date, to_date, today=None):
+    today = today or date.today()
+    if from_date and from_date > today:
+        return 'scheduled'
+    if to_date and to_date < today:
+        return 'ended'
+    return 'current'
+
+
+def _item(item_id):
+    row = db.session.execute(text("""
+        SELECT service_item_id, service_item_name, pricing_type, unit, is_active
+        FROM inventory.serviceitems WHERE service_item_id = :id
+    """), {'id': item_id}).fetchone()
+    if not row:
+        raise ApiError('Service item not found', 404)
+    return row
+
+
+def _set_dated_value(table, id_col, keys, values, from_date, to_date):
+    """Start a new value for `keys` from `from_date`.
+
+    * a row starting on the same day is corrected in place;
+    * the row current on from_date is closed the day before;
+    * a row starting later blocks the change (change that one instead).
+    Returns the id of the row that now holds the value.
     """
-    # Get query parameters for filtering
-    brand_filters = request.args.getlist('brand_id')  # Support multiple brand IDs
-    city_filter = request.args.get('city_id') 
-    category_filter = request.args.get('category')
-    
-    # Build dynamic WHERE conditions
-    where_conditions = []
-    query_params = {}
-    
-    if brand_filters:
-        # Handle multiple brand IDs
-        brand_placeholders = ','.join([f':brand_filter_{i}' for i in range(len(brand_filters))])
-        where_conditions.append(f'b.brand_id IN ({brand_placeholders})')
-        for i, brand_id in enumerate(brand_filters):
-            query_params[f'brand_filter_{i}'] = brand_id
-        
-    if category_filter:
-        where_conditions.append('sc.service_cat_name = :category_filter')
-        query_params['category_filter'] = category_filter
-    
-    # Build final WHERE clauses
-    brand_where_clause = ' AND '.join(where_conditions) if where_conditions else '1=1'
-    
-    city_where_clause = ''
-    if city_filter:
-        city_where_clause = ' AND cp.city_id = :city_filter'
-        query_params['city_filter'] = city_filter
-    
-    query = text(f"""
-        SELECT 
-            COALESCE(bp.brand_price_list_id, 0) as discount_id,
-            COALESCE(bc.contract_id, 0) as contract_id,
-            b.brand_id,
-            b.brand_name,
-            cp.service_item_id,
-            si.service_item_name as service_name,
-            si.qty_agmt_reqd,
-            sc.service_cat_name as category,
-            
-            -- Pricing Information
-            COALESCE(bp.discount_perc, 0) as discount_perc,
-            bp.from_date as discount_from,
-            bp.to_date as discount_to,
-            'Standard Rate' as discount_status,
-            bp.contract_reference as discount_reference,
-            cp.rate as city_rate,
-            
-            -- Future Discount Information
-            COALESCE(bp_future.discount_perc, 0) as future_discount_perc,
-            bp_future.from_date as future_discount_from,
-            bp_future.to_date as future_discount_to,
-            bp_future.contract_reference as future_discount_reference,
-            
-            -- Contract Information (for qty_agmt_reqd items)
-            bc.committed_qty,
-            bc.committed_rate,
-            bc.from_date as contract_from,
-            bc.to_date as contract_to,
-            bc.contract_reference,
-            bc.approval_status as contract_approval_status,
-            bc.city_id as contract_city_id,
-            
-            -- Access Status (contract exists and hasn't expired)
-            CASE 
-                WHEN si.qty_agmt_reqd = false THEN true
-                WHEN si.qty_agmt_reqd = true AND bc.contract_id IS NOT NULL 
-                     AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE) THEN true
-                ELSE false 
-            END as has_access,
-            
-            -- Contract active status (same logic as has_access for consistency)
-            CASE 
-                WHEN bc.contract_id IS NOT NULL 
-                     AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE) THEN true
-                ELSE false 
-            END as contract_active,
-            
-            c.city_name,
-            cp.city_id
-        FROM inventory.citypricelist cp
-        JOIN inventory.cities c ON cp.city_id = c.city_id  
-        JOIN inventory.serviceitems si ON cp.service_item_id = si.service_item_id
-        LEFT JOIN inventory.servicecategories sc ON si.service_cat_id = sc.service_cat_id
-        CROSS JOIN inventory.brands b
-        LEFT JOIN inventory.brandpricelist bp ON (
-            bp.service_item_id = cp.service_item_id 
-            AND bp.brand_id = b.brand_id
-            AND bp.city_id = cp.city_id
-            AND bp.from_date <= CURRENT_DATE
-            AND (bp.to_date IS NULL OR bp.to_date >= CURRENT_DATE)
-        )
-        LEFT JOIN LATERAL (
-            SELECT bp_fut.*
-            FROM inventory.brandpricelist bp_fut
-            WHERE bp_fut.service_item_id = cp.service_item_id
-              AND bp_fut.brand_id = b.brand_id
-              AND bp_fut.city_id = cp.city_id
-              AND bp_fut.from_date > CURRENT_DATE
-            ORDER BY bp_fut.from_date ASC
-            LIMIT 1
-        ) bp_future ON true
-        LEFT JOIN LATERAL (
-            SELECT bc.*
-            FROM inventory.brand_contracts bc
-            WHERE bc.service_item_id = cp.service_item_id
-              AND bc.brand_id = b.brand_id
-              AND bc.city_id = cp.city_id
-              AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE)
-            ORDER BY 
-              -- Order by most recent contract first (all valid contracts treated equally)
-              bc.from_date DESC
-            LIMIT 1
-        ) bc ON true
-        WHERE cp.is_active = true
-        AND (cp.to_date IS NULL OR cp.to_date >= CURRENT_DATE)
-        {city_where_clause}
-        AND {brand_where_clause}
-        ORDER BY b.brand_name, c.city_name, si.qty_agmt_reqd DESC, si.service_item_name
-    """)
-    
-    try:
-        result = db.session.execute(query, query_params)
-        brand_prices = []
-        for row in result:
-            # Calculate effective price based on access and contract rates
-            city_rate = float(row.city_rate) if row.city_rate else 0.0
-            discount_perc = float(row.discount_perc) if row.discount_perc else 0.0
-            
-            # Use contract rate if available, otherwise city rate with discount
-            if row.qty_agmt_reqd and row.committed_rate and row.has_access:
-                base_rate = float(row.committed_rate)
-                effective_price = base_rate * (1 - discount_perc / 100) if base_rate > 0 else 0.0
-            else:
-                effective_price = city_rate * (1 - discount_perc / 100) if city_rate > 0 else 0.0
-            
-            brand_prices.append({
-                'id': row.discount_id if row.discount_id > 0 else row.contract_id,
-                'discount_id': row.discount_id,
-                'contract_id': row.contract_id,
-                'brand_id': row.brand_id,
-                'brand_name': row.brand_name,
-                'service_item_id': row.service_item_id,
-                'service_name': row.service_name,
-                'category': row.category,
-                'qty_agmt_reqd': bool(row.qty_agmt_reqd),
-                'has_access': bool(row.has_access),
-                
-                # Pricing fields
-                'discount_perc': discount_perc,
-                'city_rate': city_rate,
-                'effective_price': round(effective_price, 2) if row.has_access else None,
-                
-                # Contract fields (for agreement-required items)
-                'committed_qty': row.committed_qty,
-                'committed_rate': float(row.committed_rate) if row.committed_rate else None,
-                'contract_from': row.contract_from.isoformat() if row.contract_from else None,
-                'contract_to': row.contract_to.isoformat() if row.contract_to else None,
-                'contract_reference': row.contract_reference,
-                'contract_city_id': row.contract_city_id,
-                
-                # Discount fields
-                'from_date': row.discount_from.isoformat() if row.discount_from else None,
-                'to_date': row.discount_to.isoformat() if row.discount_to else None,
-                'approval_status': row.discount_status,
-                'discount_reference': row.discount_reference,
-                
-                # Future Discount fields
-                'future_discount_perc': float(row.future_discount_perc) if row.future_discount_perc else 0.0,
-                'future_from_date': row.future_discount_from.isoformat() if row.future_discount_from else None,
-                'future_to_date': row.future_discount_to.isoformat() if row.future_discount_to else None,
-                'future_discount_reference': row.future_discount_reference,
-                
-                # Location fields
-                'city_name': row.city_name,
-                'city_id': row.city_id
-            })
-        
-        return jsonify({
-            'isSuccess': True,
-            'data': brand_prices,
-            'count': len(brand_prices)
-        })
-    except Exception as e:
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+    if to_date and to_date < from_date:
+        raise ApiError('To date must be on or after the from date')
+    where = ' AND '.join(f'{k} = :{k}' for k in keys)
+    params = dict(keys)
+    rows = db.session.execute(text(f"""
+        SELECT {id_col} AS id, from_date, to_date FROM inventory.{table}
+        WHERE {where} AND is_active
+          AND (to_date IS NULL OR to_date >= :from_date)
+        ORDER BY from_date
+    """), {**params, 'from_date': from_date}).fetchall()
 
-@contracts_bp.route('/contracts', methods=['GET'])
+    same_day = None
+    for r in rows:
+        if r.from_date == from_date:
+            same_day = r
+        elif r.from_date > from_date:
+            raise ApiError(f'There is already an entry starting {r.from_date:%d %b %Y}. '
+                           f'Change or remove that one first.')
+
+    for r in rows:
+        if r.from_date < from_date:
+            db.session.execute(text(f"""
+                UPDATE inventory.{table} SET to_date = :to, updated_at = CURRENT_TIMESTAMP,
+                       updated_by = :uid
+                WHERE {id_col} = :id
+            """), {'to': from_date - timedelta(days=1), 'id': r.id, 'uid': _user_id()})
+
+    set_cols = ', '.join(f'{k} = :{k}' for k in values)
+    if same_day:
+        db.session.execute(text(f"""
+            UPDATE inventory.{table} SET {set_cols}, to_date = :to_date,
+                   updated_at = CURRENT_TIMESTAMP, updated_by = :uid
+            WHERE {id_col} = :id
+        """), {**values, 'to_date': to_date, 'id': same_day.id, 'uid': _user_id()})
+        return same_day.id
+
+    cols = list(keys) + list(values) + ['from_date', 'to_date', 'created_by', 'updated_by']
+    new_id = db.session.execute(text(f"""
+        INSERT INTO inventory.{table} ({', '.join(cols)})
+        VALUES ({', '.join(':' + c for c in cols)})
+        RETURNING {id_col}
+    """), {**params, **values, 'from_date': from_date, 'to_date': to_date,
+           'created_by': _user_id(), 'updated_by': _user_id()}).scalar()
+    return new_id
+
+
+def _remove_dated_row(table, id_col, key_cols, row_id):
+    """Soft-remove a dated row; if it had closed the previous row, reopen that one."""
+    row = db.session.execute(text(f"""
+        SELECT {', '.join(key_cols)}, from_date, to_date FROM inventory.{table}
+        WHERE {id_col} = :id AND is_active
+    """), {'id': row_id}).fetchone()
+    if not row:
+        raise ApiError('Entry not found', 404)
+    db.session.execute(text(f"""
+        UPDATE inventory.{table} SET is_active = false, updated_at = CURRENT_TIMESTAMP,
+               updated_by = :uid
+        WHERE {id_col} = :id
+    """), {'id': row_id, 'uid': _user_id()})
+    where = ' AND '.join(f'{k} = :{k}' for k in key_cols)
+    db.session.execute(text(f"""
+        UPDATE inventory.{table} SET to_date = :to_date, updated_at = CURRENT_TIMESTAMP
+        WHERE {where} AND is_active AND to_date = :day_before
+    """), {**{k: getattr(row, k) for k in key_cols},
+           'to_date': row.to_date, 'day_before': row.from_date - timedelta(days=1)})
+
+
+# ---------------------------------------------------------------------------
+# lookups
+# ---------------------------------------------------------------------------
+@contracts_bp.route('/lookups', methods=['GET'])
 @jwt_required()
-def get_contracts():
-    """Get active contracts (brand price lists with current validity)"""
-    query = text("""
-        SELECT 
-            bp.brand_price_list_id as id,
-            b.brand_name,
-            si.service_item_name as service_name,
-            sc.service_cat_name as category,
-            bp.discount_perc,
-            bp.from_date,
-            bp.to_date,
-            bp.contract_reference
-        FROM inventory.brandpricelist bp
-        JOIN inventory.brands b ON bp.brand_id = b.brand_id
-        JOIN inventory.serviceitems si ON bp.service_item_id = si.service_item_id
-        LEFT JOIN inventory.servicecategories sc ON si.service_cat_id = sc.service_cat_id
-        WHERE bp.from_date <= CURRENT_DATE 
-        AND (bp.to_date IS NULL OR bp.to_date >= CURRENT_DATE)
-        ORDER BY b.brand_name, bp.to_date, si.service_item_name
-    """)
-    
+def get_lookups():
+    """Pricing types and suggested units for the forms."""
+    return _ok({'pricing_types': list(PRICING_TYPES), 'units': UNITS})
+
+
+@contracts_bp.route('/vehicles', methods=['GET'])
+@jwt_required()
+def get_vehicles():
+    """Vehicles of a city, with the contract each is dedicated to (if any)."""
     try:
-        result = db.session.execute(query)
-        contracts = []
-        for row in result:
-            contracts.append({
-                'id': row.id,
-                'brand_name': row.brand_name,
-                'service_name': row.service_name,
-                'category': row.category,
-                'discount_perc': float(row.discount_perc) if row.discount_perc else 0.0,
-                'from_date': row.from_date.isoformat() if row.from_date else None,
-                'to_date': row.to_date.isoformat() if row.to_date else None,
-                'contract_reference': row.contract_reference
-            })
-        
-        return jsonify({
-            'isSuccess': True,
-            'data': contracts,
-            'count': len(contracts)
-        })
+        params = {}
+        where = ''
+        if request.args.get('city_id'):
+            where = 'WHERE v.city_id = :city_id'
+            params['city_id'] = request.args.get('city_id')
+        rows = db.session.execute(text(f"""
+            SELECT v.vehicleid, v.vehiclename, v.vehicletype, v.city_id, c.city_name,
+                   dc.contract_id, dc.brand_name
+            FROM inventory.vehicles v
+            LEFT JOIN inventory.cities c ON c.city_id = v.city_id
+            LEFT JOIN LATERAL (
+                SELECT bc.contract_id, b.brand_name
+                FROM inventory.brand_contract_lines l
+                JOIN inventory.brand_contracts bc ON bc.contract_id = l.contract_id
+                JOIN inventory.brands b ON b.brand_id = bc.brand_id
+                WHERE l.vehicle_id = v.vehicleid AND bc.status <> 'cancelled'
+                  AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE)
+                ORDER BY bc.from_date LIMIT 1
+            ) dc ON true
+            {where}
+            ORDER BY c.city_name, v.vehiclename
+        """), params).fetchall()
+        return _ok([{
+            'vehicle_id': r.vehicleid, 'vehicle_name': r.vehiclename,
+            'vehicle_type': r.vehicletype, 'city_id': r.city_id, 'city_name': r.city_name,
+            'contract_id': r.contract_id, 'contract_brand': r.brand_name,
+        } for r in rows])
     except Exception as e:
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+        return _fail(e)
+
+
+# ---------------------------------------------------------------------------
+# service categories
+# ---------------------------------------------------------------------------
+def _categories(dropdown):
+    rows = db.session.execute(text("""
+        SELECT sc.service_cat_id, sc.service_cat_name, sc.description, sc.is_active, sc.created_at,
+               (SELECT COUNT(*) FROM inventory.serviceitems si
+                 WHERE si.service_cat_id = sc.service_cat_id AND si.is_active) AS item_count
+        FROM inventory.servicecategories sc
+        WHERE sc.is_active
+        ORDER BY sc.service_cat_name
+    """)).fetchall()
+    if dropdown:
+        return [{'Key': str(r.service_cat_id), 'Value': r.service_cat_name} for r in rows]
+    return [{
+        'id': r.service_cat_id, 'name': r.service_cat_name, 'description': r.description,
+        'is_active': r.is_active, 'item_count': r.item_count, 'created_at': _iso(r.created_at),
+    } for r in rows]
+
 
 @contracts_bp.route('/service-categories', methods=['GET'])
 @jwt_required()
 def get_service_categories():
-    """Get service categories - supports both dropdown and full data formats"""
     try:
-        # Check if this is a dropdown request
-        format_type = request.args.get('format', 'full')
-        
-        if format_type == 'dropdown':
-            # Dropdown format for filters
-            query = text("""
-                SELECT 
-                    service_cat_id as "Key",
-                    service_cat_name as "Value"
-                FROM inventory.servicecategories
-                WHERE is_active = true
-                ORDER BY service_cat_name
-            """)
-            
-            result = db.session.execute(query)
-            categories = []
-            for row in result:
-                categories.append({
-                    'Key': str(row.Key),
-                    'Value': row.Value
-                })
-        else:
-            # Full format for management UI
-            query = text("""
-                SELECT 
-                    service_cat_id as id,
-                    service_cat_name as name,
-                    description,
-                    is_active,
-                    created_at
-                FROM inventory.servicecategories 
-                WHERE is_active = true
-                ORDER BY service_cat_name
-            """)
-            
-            result = db.session.execute(query)
-            categories = []
-            for row in result:
-                categories.append({
-                    'id': row.id,
-                    'name': row.name,
-                    'description': row.description,
-                    'is_active': row.is_active,
-                    'created_at': row.created_at.isoformat() if row.created_at else None
-                })
-        
-        return jsonify({
-            'isSuccess': True,
-            'data': categories,
-            'count': len(categories)
-        })
+        data = _categories(request.args.get('format') == 'dropdown')
+        return _ok(data, count=len(data))
     except Exception as e:
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+        return _fail(e)
 
-# Maintain backward compatibility for dropdown endpoint
+
 @contracts_bp.route('/dropdown/service-categories', methods=['GET'])
 @jwt_required()
-def get_service_categories_dropdown_compat():
-    """Backward compatibility endpoint for dropdown selection"""
+def get_service_categories_dropdown():
     try:
-        query = text("""
-            SELECT 
-                service_cat_id as "Key",
-                service_cat_name as "Value"
-            FROM inventory.servicecategories
-            WHERE is_active = true
-            ORDER BY service_cat_name
-        """)
-        
-        result = db.session.execute(query)
-        categories = []
-        for row in result:
-            categories.append({
-                'Key': str(row.Key),
-                'Value': row.Value
-            })
-        
-        return jsonify({
-            'isSuccess': True,
-            'data': categories,
-            'count': len(categories)
-        })
+        return _ok(_categories(True))
     except Exception as e:
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+        return _fail(e)
 
-@contracts_bp.route('/check-brand-service-cities/<int:brand_id>/<int:service_id>', methods=['GET'])
-@jwt_required()
-def check_brand_service_cities(brand_id, service_id):
-    """Check if this is the first city activation for a brand+service combination"""
-    try:
-        query = text("""
-            SELECT 
-                c.city_name,
-                bc.contract_id,
-                bc.is_active
-            FROM inventory.brand_contracts bc
-            JOIN inventory.cities c ON bc.city_id = c.city_id
-            WHERE bc.brand_id = :brand_id 
-            AND bc.service_item_id = :service_id
-            ORDER BY bc.created_at
-        """)
-        
-        result = db.session.execute(query, {
-            'brand_id': brand_id,
-            'service_id': service_id
-        })
-        
-        existing_cities = []
-        active_contracts = 0
-        
-        for row in result:
-            existing_cities.append({
-                'city_name': row.city_name,
-                'contract_id': row.contract_id,
-                'is_active': row.is_active
-            })
-            if row.is_active:
-                active_contracts += 1
-        
-        is_first_city = len(existing_cities) == 0
-        has_active_contracts = active_contracts > 0
-        
-        return jsonify({
-            'isSuccess': True,
-            'data': {
-                'isFirstCity': is_first_city,
-                'hasActiveContracts': has_active_contracts,
-                'existingCities': existing_cities,
-                'totalCities': len(existing_cities),
-                'activeCities': active_contracts
-            }
-        })
-        
-    except Exception as e:
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
-
-@contracts_bp.route('/brand-discount-context/<int:brand_id>/<int:service_id>', methods=['GET'])
-@jwt_required()
-def get_brand_discount_context(brand_id, service_id):
-    """Get scheduled discount context for temporal-aware editing"""
-    try:
-        query = text("""
-            SELECT 
-                brand_price_list_id,
-                discount_perc,
-                from_date,
-                to_date,
-                contract_reference,
-                created_at
-            FROM inventory.brandpricelist 
-            WHERE brand_id = :brand_id 
-            AND service_item_id = :service_id 
-            AND to_date = '2030-03-31'
-            AND from_date >= CURRENT_DATE
-            ORDER BY from_date ASC
-            LIMIT 1
-        """)
-        
-        result = db.session.execute(query, {
-            'brand_id': brand_id,
-            'service_id': service_id
-        })
-        
-        scheduled_discount = result.fetchone()
-        
-        if scheduled_discount:
-            return jsonify({
-                'isSuccess': True,
-                'data': {
-                    'hasScheduledDiscount': True,
-                    'brand_price_list_id': scheduled_discount.brand_price_list_id,
-                    'discount_perc': float(scheduled_discount.discount_perc),
-                    'from_date': scheduled_discount.from_date.strftime('%Y-%m-%d'),
-                    'to_date': scheduled_discount.to_date.strftime('%Y-%m-%d'),
-                    'contract_reference': scheduled_discount.contract_reference,
-                    'created_at': scheduled_discount.created_at.isoformat()
-                }
-            })
-        else:
-            return jsonify({
-                'isSuccess': True,
-                'data': {
-                    'hasScheduledDiscount': False
-                }
-            })
-        
-    except Exception as e:
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
-
-@contracts_bp.route('/city-prices', methods=['POST'])
-@jwt_required()
-def create_city_price():
-    """Create new city price (for duplicate functionality)"""
-    try:
-        data = request.get_json()
-        
-        # Validate required fields
-        required_fields = ['city_id', 'service_item_id', 'rate', 'from_date']
-        for field in required_fields:
-            if field not in data or not data[field]:
-                return jsonify({
-                    'isSuccess': False, 
-                    'message': f'Missing required field: {field}'
-                }), 400
-        
-        # Insert new city price record (ID will be auto-generated)
-        insert_query = text("""
-            INSERT INTO inventory.citypricelist 
-            (city_id, city_name, service_item_id, service_item_name, rate, from_date, to_date, is_active)
-            VALUES (:city_id, :city_name, :service_item_id, :service_item_name, :rate, :from_date, :to_date, true)
-            RETURNING city_price_list_id
-        """)
-        
-        params = {
-            'city_id': data['city_id'],
-            'city_name': data.get('city_name', ''),
-            'service_item_id': data['service_item_id'],
-            'service_item_name': data.get('service_item_name', ''),
-            'rate': data['rate'],
-            'from_date': data['from_date'],
-            'to_date': data.get('to_date') if data.get('to_date') else None
-        }
-        
-        result = db.session.execute(insert_query, params)
-        
-        new_id = result.fetchone()[0]
-        db.session.commit()
-        
-        return jsonify({
-            'isSuccess': True,
-            'message': 'City price created successfully',
-            'data': {'id': new_id}
-        })
-        
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
-
-@contracts_bp.route('/city-prices/<int:price_id>', methods=['PUT'])
-@jwt_required()
-def update_city_price(price_id):
-    """Update existing city price"""
-    try:
-        data = request.get_json()
-        
-        # Update city price record
-        update_query = text("""
-            UPDATE inventory.citypricelist 
-            SET rate = :rate,
-                from_date = :from_date,
-                to_date = :to_date,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE city_price_list_id = :price_id
-        """)
-        
-        result = db.session.execute(update_query, {
-            'price_id': price_id,
-            'rate': data['rate'],
-            'from_date': data.get('from_date'),
-            'to_date': data.get('to_date')
-        })
-        
-        if result.rowcount == 0:
-            return jsonify({'isSuccess': False, 'message': 'City price not found'}), 404
-            
-        db.session.commit()
-        
-        return jsonify({
-            'isSuccess': True,
-            'message': 'City price updated successfully'
-        })
-        
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
-
-@contracts_bp.route('/brand-prices', methods=['POST'])
-@jwt_required()
-def create_brand_price():
-    """Create new brand-specific discount"""
-    try:
-        data = request.get_json()
-        
-        # Validate required fields
-        required_fields = ['brand_id', 'service_item_id', 'city_id', 'discount_perc', 'from_date']
-        for field in required_fields:
-            if field not in data or data[field] is None:
-                return jsonify({
-                    'isSuccess': False, 
-                    'message': f'Missing required field: {field}'
-                }), 400
-        
-        # Use shared function to create discount with temporal management
-        discount_id = _create_brand_discount(
-            brand_id=data['brand_id'],
-            service_item_id=data['service_item_id'],
-            city_id=data['city_id'],
-            discount_perc=data['discount_perc'], 
-            from_date=data['from_date'],
-            to_date=data.get('to_date'),  # Defaults to 2030-03-31 if None
-            contract_reference=data.get('contract_reference', '')
-        )
-        
-        db.session.commit()
-        
-        return jsonify({
-            'isSuccess': True,
-            'message': 'Brand discount created successfully',
-            'data': {'id': discount_id}
-        }), 201
-        
-    except ValueError as e:
-        return jsonify({'isSuccess': False, 'message': str(e)}), 400
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
-
-@contracts_bp.route('/brand-prices/<int:price_id>', methods=['PUT'])
-@jwt_required()
-def update_brand_price(price_id):
-    """Update existing brand discount using temporal data management"""
-    try:
-        data = request.get_json()
-        
-        # Get existing record with city information for editing
-        existing_query = text("""
-            SELECT bpl.brand_id, bpl.service_item_id, bpl.city_id, bpl.discount_perc, 
-                   bpl.from_date, bpl.to_date, bpl.contract_reference,
-                   c.city_name, b.brand_name, si.service_item_name
-            FROM inventory.brandpricelist bpl
-            JOIN inventory.cities c ON bpl.city_id = c.city_id
-            JOIN inventory.brands b ON bpl.brand_id = b.brand_id  
-            JOIN inventory.serviceitems si ON bpl.service_item_id = si.service_item_id
-            WHERE bpl.brand_price_list_id = :price_id
-        """)
-        
-        existing_record = db.session.execute(existing_query, {'price_id': price_id}).fetchone()
-        
-        if not existing_record:
-            return jsonify({'isSuccess': False, 'message': 'Brand discount not found'}), 404
-        
-        # Validate required fields for new record
-        required_fields = ['discount_perc', 'from_date']
-        for field in required_fields:
-            if field not in data or data[field] is None:
-                return jsonify({
-                    'isSuccess': False, 
-                    'message': f'Missing required field: {field}'
-                }), 400
-        
-        # Check if this is editing an existing scheduled discount
-        if data.get('isEditingScheduled') and data.get('scheduledDiscountId'):
-            # Direct update of existing scheduled record
-            update_scheduled_query = text("""
-                UPDATE inventory.brandpricelist 
-                SET 
-                    discount_perc = :discount_perc,
-                    from_date = :from_date,
-                    to_date = :to_date,
-                    contract_reference = :contract_reference,
-                    updated_at = CURRENT_TIMESTAMP
-                WHERE brand_price_list_id = :scheduled_id
-            """)
-            
-            db.session.execute(update_scheduled_query, {
-                'scheduled_id': data['scheduledDiscountId'],
-                'discount_perc': data['discount_perc'],
-                'from_date': data['from_date'],
-                'to_date': data.get('to_date', '2030-03-31'),
-                'contract_reference': data.get('contract_reference', existing_record.contract_reference or '')
-            })
-            
-            # Update to_date of previous records
-            from_date_obj = datetime.strptime(data['from_date'], '%Y-%m-%d').date()
-            previous_to_date = from_date_obj - timedelta(days=1)
-            
-            close_previous_query = text("""
-                UPDATE inventory.brandpricelist 
-                SET to_date = :new_to_date
-                WHERE brand_id = :brand_id 
-                  AND service_item_id = :service_item_id 
-                  AND city_id = :city_id
-                  AND from_date < :from_date
-                  AND (to_date IS NULL OR to_date >= :from_date)
-                  AND brand_price_list_id != :excluded_id
-            """)
-            
-            db.session.execute(close_previous_query, {
-                'brand_id': existing_record.brand_id,
-                'service_item_id': existing_record.service_item_id,
-                'city_id': existing_record.city_id,
-                'from_date': data['from_date'],
-                'new_to_date': previous_to_date,
-                'excluded_id': data['scheduledDiscountId']
-            })
-            
-            new_discount_id = data['scheduledDiscountId']
-        else:
-            # Use shared function to create new discount record with temporal management
-            new_discount_id = _create_brand_discount(
-                brand_id=existing_record.brand_id,
-                service_item_id=existing_record.service_item_id,
-                city_id=existing_record.city_id,
-                discount_perc=data['discount_perc'], 
-                from_date=data['from_date'],
-                to_date=data.get('to_date'),  # Defaults to 2030-03-31 if None
-                contract_reference=data.get('contract_reference', existing_record.contract_reference or ''),
-                edit_existing=True  # Enable scheduled discount detection
-            )
-        
-        db.session.commit()
-        
-        return jsonify({
-            'isSuccess': True, 
-            'message': 'Brand discount updated successfully',
-            'data': {'id': new_discount_id}
-        })
-        
-    except ValueError as e:
-        return jsonify({'isSuccess': False, 'message': str(e)}), 400
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
-
-@contracts_bp.route('/brand-contracts', methods=['POST'])
-@jwt_required()
-def create_brand_contract():
-    """Create/Activate a new brand contract for agreement-required services"""
-    data = request.get_json()
-    
-    required_fields = ['brand_id', 'service_item_id', 'committed_qty']
-    for field in required_fields:
-        if not data.get(field):
-            return jsonify({'isSuccess': False, 'message': f'Missing required field: {field}'}), 400
-    
-    try:
-        # Validate that service item requires agreement
-        service_check = text("""
-            SELECT qty_agmt_reqd FROM inventory.serviceitems 
-            WHERE service_item_id = :service_item_id
-        """)
-        service_result = db.session.execute(service_check, {'service_item_id': data['service_item_id']})
-        service_row = service_result.fetchone()
-        
-        if not service_row or not service_row.qty_agmt_reqd:
-            return jsonify({
-                'isSuccess': False, 
-                'message': 'This service does not require a contract agreement'
-            }), 400
-        
-        # Check for existing contract
-        existing_check = text("""
-            SELECT contract_id FROM inventory.brand_contracts 
-            WHERE brand_id = :brand_id 
-            AND service_item_id = :service_item_id
-        """)
-        existing_result = db.session.execute(existing_check, {
-            'brand_id': data['brand_id'],
-            'service_item_id': data['service_item_id']
-        })
-        
-        if existing_result.fetchone():
-            return jsonify({
-                'isSuccess': False,
-                'message': 'A contract already exists for this brand and service'
-            }), 400
-        
-        # Validate required date fields for contract activation
-        if not data.get('from_date') or not data.get('to_date'):
-            return jsonify({
-                'isSuccess': False,
-                'message': 'Contract activation requires both from_date and to_date'
-            }), 400
-        
-        # Begin transaction for dual insert
-        try:
-            # 1. Create new contract record
-            contract_query = text("""
-                INSERT INTO inventory.brand_contracts 
-                (brand_id, service_item_id, committed_qty, committed_rate, 
-                 from_date, to_date, contract_reference, created_by)
-                VALUES 
-                (:brand_id, :service_item_id, :committed_qty, :committed_rate,
-                 :from_date, :to_date, :contract_reference, :created_by)
-                RETURNING contract_id
-            """)
-            
-            contract_params = {
-                'brand_id': data['brand_id'],
-                'service_item_id': data['service_item_id'],
-                'committed_qty': data['committed_qty'],
-                'committed_rate': data.get('committed_rate'),
-                'from_date': data['from_date'],
-                'to_date': data['to_date'],
-                'contract_reference': data.get('contract_reference'),
-                'created_by': data.get('created_by', 1)
-            }
-            
-            contract_result = db.session.execute(contract_query, contract_params)
-            contract_id = contract_result.fetchone()[0]
-            
-            # 2. Create brandpricelist entry if discount is provided
-            # Create discount record if discount percentage is provided
-            discount_id = None
-            if data.get('discount_perc') and float(data['discount_perc']) > 0:
-                discount_id = _create_brand_discount(
-                    brand_id=data['brand_id'],
-                    service_item_id=data['service_item_id'],
-                    city_id=data['city_id'],
-                    discount_perc=data['discount_perc'],
-                    from_date=data['from_date'],
-                    to_date=data['to_date'],
-                    contract_reference=data.get('contract_reference', ''),
-                    session=db.session
-                )
-            
-            db.session.commit()
-            
-            response_data = {
-                'isSuccess': True,
-                'message': 'Contract activated successfully',
-                'data': {'contract_id': contract_id}
-            }
-            
-            if discount_id:
-                response_data['data']['discount_id'] = discount_id
-                response_data['message'] += ' with discount applied'
-            
-            return jsonify(response_data)
-            
-        except Exception as inner_e:
-            db.session.rollback()
-            raise inner_e  # Re-raise to be caught by outer exception handler
-        
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
-
-@contracts_bp.route('/brand-contracts/<int:contract_id>/deactivate', methods=['PUT'])
-@jwt_required()
-def deactivate_brand_contract(contract_id):
-    """Deactivate an existing brand contract"""
-    try:
-        # Update contract to end today (deactivate by setting to_date)
-        update_query = text("""
-            UPDATE inventory.brand_contracts 
-            SET to_date = CURRENT_DATE - INTERVAL '1 day', updated_at = CURRENT_TIMESTAMP
-            WHERE contract_id = :contract_id 
-              AND (to_date IS NULL OR to_date >= CURRENT_DATE)
-            RETURNING brand_id, service_item_id
-        """)
-        
-        result = db.session.execute(update_query, {'contract_id': contract_id})
-        updated_row = result.fetchone()
-        
-        if not updated_row:
-            return jsonify({'isSuccess': False, 'message': 'Active contract not found'}), 404
-        
-        db.session.commit()
-        
-        return jsonify({
-            'isSuccess': True,
-            'message': 'Contract deactivated successfully'
-        })
-        
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
-
-@contracts_bp.route('/activate-contract', methods=['POST'])
-@jwt_required()
-def activate_contract():
-    """Activate a new contract with dual table inserts"""
-    data = request.get_json()
-    
-    # Debug logging for contract activation
-    print(f"🔍 Contract activation request data: {data}")
-    
-    # Validate required fields
-    required_fields = ['brand_id', 'service_item_id', 'from_date', 'to_date', 
-                      'committed_rate', 'committed_qty']
-    
-    for field in required_fields:
-        if field not in data or data[field] is None:
-            return jsonify({'isSuccess': False, 'message': f'Missing required field: {field}'}), 400
-    
-    # Validate city_id specifically (contracts are city-specific)
-    if 'city_id' not in data or data['city_id'] is None or data['city_id'] <= 0:
-        return jsonify({'isSuccess': False, 'message': 'city_id is required for contracts and must be a positive integer'}), 400
-    
-    # Validate dates
-    try:
-        from_date = datetime.strptime(data['from_date'], '%Y-%m-%d').date()
-        to_date = datetime.strptime(data['to_date'], '%Y-%m-%d').date()
-        
-        if from_date >= to_date:
-            return jsonify({'isSuccess': False, 'message': 'Contract end date must be after start date'}), 400
-            
-    except ValueError as e:
-        return jsonify({'isSuccess': False, 'message': f'Invalid date format: {str(e)}'}), 400
-    
-    try:
-        # Check for existing valid contract (only check end date)  
-        existing_check = text("""
-            SELECT contract_id FROM inventory.brand_contracts 
-            WHERE brand_id = :brand_id AND service_item_id = :service_item_id
-              AND (to_date IS NULL OR to_date >= CURRENT_DATE)
-        """)
-        
-        check_params = {
-            'brand_id': data['brand_id'],
-            'service_item_id': data['service_item_id']
-        }
-        if 'city_id' in data and data['city_id'] is not None:
-            existing_check = text("""
-                SELECT contract_id FROM inventory.brand_contracts 
-                WHERE brand_id = :brand_id AND service_item_id = :service_item_id AND city_id = :city_id
-                  AND (to_date IS NULL OR to_date >= CURRENT_DATE)
-            """)
-            check_params['city_id'] = data['city_id']
-        
-        result = db.session.execute(existing_check, check_params)
-        
-        if result.fetchone():
-            return jsonify({
-                'isSuccess': False, 
-                'message': 'A contract already exists for this brand and service in this city'
-            }), 400
-            
-        # City-specific approach: No cross-city coordination or inheritance
-        print(f"✅ Contract activation: City-specific logic for city_id={data['city_id']}")
-        
-        # Insert new contract record
-        contract_query = text("""
-            INSERT INTO inventory.brand_contracts 
-            (brand_id, service_item_id, city_id, from_date, to_date, committed_rate, 
-             committed_qty, contract_reference, created_at)
-            VALUES (:brand_id, :service_item_id, :city_id, :from_date, :to_date, :committed_rate, 
-                    :committed_qty, :contract_reference, NOW())
-            RETURNING contract_id
-        """)
-        
-        contract_result = db.session.execute(contract_query, {
-            'brand_id': data['brand_id'],
-            'service_item_id': data['service_item_id'],
-            'city_id': data.get('city_id'),
-            'from_date': from_date,
-            'to_date': to_date,
-            'committed_rate': data['committed_rate'],
-            'committed_qty': data['committed_qty'],
-            'contract_reference': data.get('contract_reference', '')
-        })
-        
-        contract_id = contract_result.fetchone()[0]
-        
-        # Simple city-specific logic: Create brandpricelist entry ONLY if discount provided
-        if data.get('discount_perc') and float(data['discount_perc']) > 0:
-            print(f"🆕 Creating city-specific brandpricelist entry: {data['discount_perc']}% for city_id={data['city_id']}")
-            _create_brand_discount(
-                brand_id=data['brand_id'],
-                service_item_id=data['service_item_id'],
-                city_id=data['city_id'],
-                discount_perc=data['discount_perc'],
-                from_date=from_date,
-                to_date=None,  # Will default to 2030-03-31 in _create_brand_discount
-                contract_reference=data.get('contract_reference', ''),
-                session=db.session,
-                edit_existing=True  # Use temporal management for city-specific records
-            )
-        else:
-            print(f"✅ Contract created without discount - no brandpricelist entry needed")
-        
-        db.session.commit()
-        
-        return jsonify({
-            'isSuccess': True,
-            'message': 'Contract activated successfully',
-            'data': {'contract_id': contract_id}
-        })
-        
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
-
-@contracts_bp.route('/brand-contracts/<int:contract_id>', methods=['DELETE'])
-@jwt_required()
-def delete_brand_contract(contract_id):
-    """Delete a specific brand contract while preserving audit trail in brandpricelist"""
-    try:
-        # First verify the contract exists
-        contract_query = text("""
-            SELECT bc.*, c.city_name, b.brand_name, si.service_item_name
-            FROM inventory.brand_contracts bc
-            JOIN inventory.cities c ON bc.city_id = c.city_id
-            JOIN inventory.brands b ON bc.brand_id = b.brand_id
-            JOIN inventory.serviceitems si ON bc.service_item_id = si.service_item_id
-            WHERE bc.contract_id = :contract_id
-        """)
-        
-        result = db.session.execute(contract_query, {'contract_id': contract_id})
-        contract = result.fetchone()
-        
-        if not contract:
-            return jsonify({'isSuccess': False, 'message': 'Contract not found'}), 404
-        
-        # Delete the contract (brandpricelist entries remain for audit trail)
-        delete_query = text("""
-            DELETE FROM inventory.brand_contracts 
-            WHERE contract_id = :contract_id
-        """)
-        
-        db.session.execute(delete_query, {'contract_id': contract_id})
-        db.session.commit()
-        
-        return jsonify({
-            'isSuccess': True,
-            'message': f'Contract for {contract.brand_name} - {contract.service_item_name} in {contract.city_name} deleted successfully'
-        })
-        
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
-
-@contracts_bp.route('/brand-contracts/<int:contract_id>', methods=['PUT'])
-@jwt_required()
-def update_brand_contract(contract_id):
-    """Update an existing brand contract with new rates, dates, and optionally discount percentage"""
-    try:
-        data = request.get_json()
-        print(f"🔍 Received data for contract {contract_id}: {data}")
-        print(f"🔍 Data keys: {list(data.keys()) if data else 'None'}")
-        
-        # Get current contract details
-        contract_query = text("""
-            SELECT bc.*, bpl.discount_perc, bpl.brand_price_list_id
-            FROM inventory.brand_contracts bc
-            LEFT JOIN inventory.brandpricelist bpl ON bc.brand_id = bpl.brand_id 
-                AND bc.service_item_id = bpl.service_item_id 
-                AND bc.city_id = bpl.city_id
-                AND bpl.to_date = '2030-03-31'
-            WHERE bc.contract_id = :contract_id
-        """)
-        
-        result = db.session.execute(contract_query, {'contract_id': contract_id})
-        contract = result.fetchone()
-        
-        if not contract:
-            return jsonify({'isSuccess': False, 'message': 'Contract not found'}), 404
-        
-        # Update contract table
-        update_contract_query = text("""
-            UPDATE inventory.brand_contracts 
-            SET 
-                committed_rate = :committed_rate,
-                committed_qty = :committed_qty,
-                from_date = :from_date,
-                to_date = :to_date,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE contract_id = :contract_id
-        """)
-        
-        db.session.execute(update_contract_query, {
-            'contract_id': contract_id,
-            'committed_rate': data['committed_rate'],
-            'committed_qty': data['committed_qty'],
-            'from_date': data['from_date'],
-            'to_date': data['to_date']
-        })
-        
-        # Clean city-specific brandpricelist update logic
-        print(f"� Contract update: Checking brandpricelist requirements")
-        print(f"� Contract: brand_id={contract.brand_id}, service_item_id={contract.service_item_id}, city_id={contract.city_id}")
-        print(f"🔧 New dates: {data['from_date']} to {data['to_date']}")
-        print(f"� Discount: {data.get('discount_perc', 0)}%")
-        
-        # Simple rule: If discount > 0, create/update city-specific brandpricelist entry
-        if data.get('discount_perc') and float(data['discount_perc']) > 0:
-            print(f"✅ Creating/updating city-specific brandpricelist entry: {data['discount_perc']}%")
-            
-            try:
-                result = _create_brand_discount(
-                    brand_id=contract.brand_id,
-                    service_item_id=contract.service_item_id,
-                    city_id=contract.city_id,
-                    discount_perc=data['discount_perc'],
-                    from_date=data['from_date'],
-                    contract_reference=f"Contract Update - Contract ID: {contract_id}",
-                    session=db.session,
-                    edit_existing=True  # Use temporal management for city-specific records
-                )
-                print(f"✅ Brandpricelist updated successfully, ID: {result}")
-            except Exception as discount_error:
-                print(f"❌ Brandpricelist update failed: {str(discount_error)}")
-                raise discount_error
-        elif 'discount_perc' in data and (not data['discount_perc'] or float(data['discount_perc']) == 0):
-            print(f"�️ Discount removed - closing existing brandpricelist entries for this city")
-            
-            # Close existing active brandpricelist entries by setting to_date to contract start date - 1
-            try:
-                from datetime import datetime, timedelta
-                from_date_obj = datetime.strptime(data['from_date'], '%Y-%m-%d').date()
-                close_date = from_date_obj - timedelta(days=1)
-                
-                close_query = text("""
-                    UPDATE inventory.brandpricelist 
-                    SET to_date = :close_date, updated_at = CURRENT_TIMESTAMP
-                    WHERE brand_id = :brand_id 
-                      AND service_item_id = :service_item_id 
-                      AND city_id = :city_id
-                      AND to_date = '2030-03-31'
-                """)
-                
-                result = db.session.execute(close_query, {
-                    'brand_id': contract.brand_id,
-                    'service_item_id': contract.service_item_id,
-                    'city_id': contract.city_id,
-                    'close_date': close_date
-                })
-                
-                print(f"✅ Closed {result.rowcount} existing brandpricelist entries")
-            except Exception as close_error:
-                print(f"❌ Failed to close existing brandpricelist entries: {str(close_error)}")
-                # Don't raise - this is not critical for contract update
-        else:
-            print(f"🔍 No discount changes - contract updated without brandpricelist modifications")
-        
-        db.session.commit()
-        
-        return jsonify({
-            'isSuccess': True,
-            'message': 'Contract updated successfully',
-            'data': {'contract_id': contract_id}
-        })
-        
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
-
-# Service Categories Management Endpoints
 
 @contracts_bp.route('/service-categories', methods=['POST'])
 @jwt_required()
 def create_service_category():
-    """Create new service category"""
     try:
-        data = request.get_json()
-        
-        # Validate required fields
-        if not data.get('name'):
-            return jsonify({
-                'isSuccess': False, 
-                'message': 'Category name is required'
-            }), 400
-        
-        # Insert new service category
-        insert_query = text("""
-            INSERT INTO inventory.servicecategories 
-            (service_cat_name, description, is_active, created_at)
-            VALUES (:name, :description, :is_active, CURRENT_TIMESTAMP)
+        data = request.get_json() or {}
+        _require(data, 'name')
+        db.session.execute(text("SELECT pg_advisory_xact_lock(hashtext('servicecategories_id'))"))
+        new_id = db.session.execute(text("""
+            INSERT INTO inventory.servicecategories (service_cat_id, service_cat_name, description, is_active)
+            SELECT COALESCE(MAX(service_cat_id), 0) + 1, :name, :description, true
+            FROM inventory.servicecategories
             RETURNING service_cat_id
-        """)
-        
-        params = {
-            'name': data['name'],
-            'description': data.get('description', ''),
-            'is_active': data.get('is_active', True)
-        }
-        
-        result = db.session.execute(insert_query, params)
-        new_id = result.fetchone()[0]
+        """), {'name': data['name'].strip(), 'description': data.get('description') or ''}).scalar()
         db.session.commit()
-        
-        return jsonify({
-            'isSuccess': True,
-            'message': 'Service category created successfully',
-            'data': {'id': new_id}
-        })
-        
+        return _ok({'id': new_id}, 'Category created')
     except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+        return _fail(e)
+
 
 @contracts_bp.route('/service-categories/<int:category_id>', methods=['PUT'])
 @jwt_required()
 def update_service_category(category_id):
-    """Update existing service category"""
     try:
-        data = request.get_json()
-        
-        # Validate required fields
-        if not data.get('name'):
-            return jsonify({
-                'isSuccess': False, 
-                'message': 'Category name is required'
-            }), 400
-        
-        # Update service category
-        update_query = text("""
-            UPDATE inventory.servicecategories 
-            SET service_cat_name = :name,
-                description = :description,
-                is_active = :is_active
-            WHERE service_cat_id = :category_id
-        """)
-        
-        params = {
-            'name': data['name'],
-            'description': data.get('description', ''),
-            'is_active': data.get('is_active', True),
-            'category_id': category_id
-        }
-        
-        db.session.execute(update_query, params)
+        data = request.get_json() or {}
+        _require(data, 'name')
+        res = db.session.execute(text("""
+            UPDATE inventory.servicecategories SET service_cat_name = :name, description = :description
+            WHERE service_cat_id = :id
+        """), {'name': data['name'].strip(), 'description': data.get('description') or '', 'id': category_id})
+        if res.rowcount == 0:
+            raise ApiError('Category not found', 404)
         db.session.commit()
-        
-        return jsonify({
-            'isSuccess': True,
-            'message': 'Service category updated successfully'
-        })
-        
+        return _ok(message='Category updated')
     except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+        return _fail(e)
+
 
 @contracts_bp.route('/service-categories/<int:category_id>', methods=['DELETE'])
 @jwt_required()
 def delete_service_category(category_id):
-    """Soft delete service category (set is_active = false)"""
     try:
-        # Check if category has associated service items
-        check_query = text("""
-            SELECT COUNT(*) as count
-            FROM inventory.serviceitems 
-            WHERE service_cat_id = :category_id AND is_active = true
-        """)
-        
-        result = db.session.execute(check_query, {'category_id': category_id})
-        count = result.fetchone().count
-        
-        if count > 0:
-            return jsonify({
-                'isSuccess': False,
-                'message': f'Cannot delete category. {count} active service items are associated with this category.'
-            }), 400
-        
-        # Soft delete the category
-        delete_query = text("""
-            UPDATE inventory.servicecategories 
-            SET is_active = false
-            WHERE service_cat_id = :category_id
-        """)
-        
-        db.session.execute(delete_query, {'category_id': category_id})
+        count = db.session.execute(text("""
+            SELECT COUNT(*) FROM inventory.serviceitems WHERE service_cat_id = :id AND is_active
+        """), {'id': category_id}).scalar()
+        if count:
+            raise ApiError(f'This category still has {count} active items. Move or remove them first.')
+        db.session.execute(text("UPDATE inventory.servicecategories SET is_active = false WHERE service_cat_id = :id"),
+                           {'id': category_id})
         db.session.commit()
-        
-        return jsonify({
-            'isSuccess': True,
-            'message': 'Service category deleted successfully'
-        })
-        
+        return _ok(message='Category removed')
     except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+        return _fail(e)
 
-# Service Items Management Endpoints
+
+# ---------------------------------------------------------------------------
+# service items
+# ---------------------------------------------------------------------------
 @contracts_bp.route('/service-items', methods=['GET'])
 @jwt_required()
 def get_service_items():
-    """Get all service items with category information"""
-    category_id = request.args.get('category_id')
-    
-    base_query = """
-        SELECT 
-            si.service_item_id as id,
-            si.service_item_name as name,
-            si.service_cat_id as category_id,
-            sc.service_cat_name as category_name,
-            si.rate_agmt_reqd,
-            si.qty_agmt_reqd,
-            si.is_active,
-            si.created_at
-        FROM inventory.serviceitems si
-        LEFT JOIN inventory.servicecategories sc ON si.service_cat_id = sc.service_cat_id
-        WHERE si.is_active = true
-    """
-    
-    params = {}
-    if category_id:
-        base_query += " AND si.service_cat_id = :category_id"
-        params['category_id'] = category_id
-    
-    base_query += " ORDER BY sc.service_cat_name, si.service_item_name"
-    
-    query = text(base_query)
-    
     try:
-        result = db.session.execute(query, params)
-        items = []
-        for row in result:
-            items.append({
-                'id': row.id,
-                'name': row.name,
-                'category_id': row.category_id,
-                'category_name': row.category_name,
-                'rate_agmt_reqd': row.rate_agmt_reqd,
-                'qty_agmt_reqd': row.qty_agmt_reqd,
-                'is_active': row.is_active,
-                'created_at': row.created_at.isoformat() if row.created_at else None
-            })
-        
-        return jsonify({
-            'isSuccess': True,
-            'data': items,
-            'count': len(items)
-        })
+        params = {}
+        where = ['si.is_active']
+        if request.args.get('category_id'):
+            where.append('si.service_cat_id = :category_id')
+            params['category_id'] = request.args.get('category_id')
+        if request.args.get('pricing_type'):
+            where.append('si.pricing_type = :pricing_type')
+            params['pricing_type'] = request.args.get('pricing_type')
+        rows = db.session.execute(text(f"""
+            SELECT si.service_item_id, si.service_item_name, si.service_cat_id, sc.service_cat_name,
+                   si.pricing_type, si.unit, si.overflow_item_id, ov.service_item_name AS overflow_item_name,
+                   si.vehicle_types, si.is_active, si.created_at,
+                   (SELECT string_agg(c.city_name, ', ' ORDER BY c.city_name)
+                      FROM inventory.citypricelist cp JOIN inventory.cities c ON c.city_id = cp.city_id
+                     WHERE cp.service_item_id = si.service_item_id AND cp.is_active
+                       AND cp.from_date <= CURRENT_DATE
+                       AND (cp.to_date IS NULL OR cp.to_date >= CURRENT_DATE)) AS cities_offered
+            FROM inventory.serviceitems si
+            LEFT JOIN inventory.servicecategories sc ON sc.service_cat_id = si.service_cat_id
+            LEFT JOIN inventory.serviceitems ov ON ov.service_item_id = si.overflow_item_id
+            WHERE {' AND '.join(where)}
+            ORDER BY sc.service_cat_name, si.service_item_name
+        """), params).fetchall()
+        data = [{
+            'id': r.service_item_id, 'name': r.service_item_name,
+            'category_id': r.service_cat_id, 'category_name': r.service_cat_name,
+            'pricing_type': r.pricing_type, 'unit': r.unit,
+            'overflow_item_id': r.overflow_item_id, 'overflow_item_name': r.overflow_item_name,
+            'vehicle_types': r.vehicle_types or [], 'is_active': r.is_active,
+            'cities_offered': r.cities_offered, 'created_at': _iso(r.created_at),
+        } for r in rows]
+        return _ok(data, count=len(data))
     except Exception as e:
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+        return _fail(e)
+
+
+def _item_params(data, item_id=None):
+    _require(data, 'name', 'category_id', 'pricing_type')
+    if data['pricing_type'] not in PRICING_TYPES:
+        raise ApiError('Pricing type must be contract, rate or market')
+    overflow = data.get('overflow_item_id') or None
+    if overflow:
+        if data['pricing_type'] != 'contract':
+            raise ApiError('Only contract items have an "over the allowance" item')
+        if item_id and int(overflow) == item_id:
+            raise ApiError('An item cannot be its own "over the allowance" item')
+        if _item(overflow).pricing_type != 'rate':
+            raise ApiError('The "over the allowance" item must be an ad-hoc (rate contract) item')
+    vehicle_types = [v.strip() for v in (data.get('vehicle_types') or []) if v and v.strip()] or None
+    return {
+        'name': data['name'].strip(), 'category_id': data['category_id'],
+        'pricing_type': data['pricing_type'], 'unit': (data.get('unit') or '').strip() or None,
+        'overflow_item_id': overflow, 'vehicle_types': vehicle_types,
+    }
+
 
 @contracts_bp.route('/service-items', methods=['POST'])
 @jwt_required()
 def create_service_item():
-    """Create new service item"""
     try:
-        data = request.get_json()
-        
-        # Validate required fields
-        required_fields = ['name', 'category_id']
-        for field in required_fields:
-            if not data.get(field):
-                return jsonify({
-                    'isSuccess': False, 
-                    'message': f'Missing required field: {field}'
-                }), 400
-        
-        # Insert new service item
-        insert_query = text("""
-            INSERT INTO inventory.serviceitems 
-            (service_item_name, service_cat_id, rate_agmt_reqd, qty_agmt_reqd, is_active, created_at)
-            VALUES (:name, :category_id, :rate_agmt_reqd, :qty_agmt_reqd, :is_active, CURRENT_TIMESTAMP)
+        params = _item_params(request.get_json() or {})
+        db.session.execute(text("SELECT pg_advisory_xact_lock(hashtext('serviceitems_id'))"))
+        new_id = db.session.execute(text("""
+            INSERT INTO inventory.serviceitems
+                (service_item_id, service_item_name, service_cat_id, pricing_type, unit,
+                 overflow_item_id, vehicle_types, is_active)
+            SELECT COALESCE(MAX(service_item_id), 0) + 1, :name, :category_id, :pricing_type, :unit,
+                   :overflow_item_id, :vehicle_types, true
+            FROM inventory.serviceitems
             RETURNING service_item_id
-        """)
-        
-        params = {
-            'name': data['name'],
-            'category_id': data['category_id'],
-            'rate_agmt_reqd': data.get('rate_agmt_reqd', False),
-            'qty_agmt_reqd': data.get('qty_agmt_reqd', False),
-            'is_active': data.get('is_active', True)
-        }
-        
-        result = db.session.execute(insert_query, params)
-        new_id = result.fetchone()[0]
+        """), params).scalar()
         db.session.commit()
-        
-        return jsonify({
-            'isSuccess': True,
-            'message': 'Service item created successfully',
-            'data': {'id': new_id}
-        })
-        
+        return _ok({'id': new_id}, 'Item created')
     except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+        return _fail(e)
+
 
 @contracts_bp.route('/service-items/<int:item_id>', methods=['PUT'])
 @jwt_required()
 def update_service_item(item_id):
-    """Update existing service item"""
     try:
-        data = request.get_json()
-        
-        # Validate required fields
-        required_fields = ['name', 'category_id']
-        for field in required_fields:
-            if not data.get(field):
-                return jsonify({
-                    'isSuccess': False, 
-                    'message': f'Missing required field: {field}'
-                }), 400
-        
-        # Update service item
-        update_query = text("""
-            UPDATE inventory.serviceitems 
-            SET service_item_name = :name,
-                service_cat_id = :category_id,
-                rate_agmt_reqd = :rate_agmt_reqd,
-                qty_agmt_reqd = :qty_agmt_reqd,
-                is_active = :is_active
-            WHERE service_item_id = :item_id
-        """)
-        
-        params = {
-            'name': data['name'],
-            'category_id': data['category_id'],
-            'rate_agmt_reqd': data.get('rate_agmt_reqd', False),
-            'qty_agmt_reqd': data.get('qty_agmt_reqd', False),
-            'is_active': data.get('is_active', True),
-            'item_id': item_id
-        }
-        
-        db.session.execute(update_query, params)
+        current = _item(item_id)
+        params = _item_params(request.get_json() or {}, item_id)
+        if current.pricing_type != params['pricing_type']:
+            if current.pricing_type == 'contract':
+                n = db.session.execute(text("""
+                    SELECT COUNT(*) FROM inventory.brand_contract_lines l
+                    JOIN inventory.brand_contracts bc ON bc.contract_id = l.contract_id
+                    WHERE l.service_item_id = :id AND bc.status <> 'cancelled'
+                      AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE)
+                """), {'id': item_id}).scalar()
+                if n:
+                    raise ApiError(f'{n} running contract(s) use this item, so it must stay a contract item.')
+            if params['pricing_type'] == 'market':
+                n = db.session.execute(text("""
+                    SELECT COUNT(*) FROM inventory.citypricelist
+                    WHERE service_item_id = :id AND is_active AND (to_date IS NULL OR to_date >= CURRENT_DATE)
+                """), {'id': item_id}).scalar()
+                if n:
+                    raise ApiError(f'Market-rate items have no city rates. End its {n} city rate(s) first.')
+        db.session.execute(text("""
+            UPDATE inventory.serviceitems
+            SET service_item_name = :name, service_cat_id = :category_id, pricing_type = :pricing_type,
+                unit = :unit, overflow_item_id = :overflow_item_id, vehicle_types = :vehicle_types
+            WHERE service_item_id = :id
+        """), {**params, 'id': item_id})
         db.session.commit()
-        
-        return jsonify({
-            'isSuccess': True,
-            'message': 'Service item updated successfully'
-        })
-        
+        return _ok(message='Item updated')
     except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+        return _fail(e)
+
 
 @contracts_bp.route('/service-items/<int:item_id>', methods=['DELETE'])
 @jwt_required()
 def delete_service_item(item_id):
-    """Soft delete service item (set is_active = false)"""
     try:
-        # Check if item is used in any price lists or contracts
-        check_queries = [
-            ("city pricelists", "SELECT COUNT(*) as count FROM inventory.citypricelist WHERE service_item_id = :item_id AND is_active = true"),
-            ("brand pricelists", "SELECT COUNT(*) as count FROM inventory.brandpricelist WHERE service_item_id = :item_id"),
-            ("contracts", "SELECT COUNT(*) as count FROM inventory.brandcontracts WHERE service_item_id = :item_id AND is_active = true")
+        _item(item_id)
+        checks = [
+            ('city rates', """SELECT COUNT(*) FROM inventory.citypricelist WHERE service_item_id = :id
+                               AND is_active AND (to_date IS NULL OR to_date >= CURRENT_DATE)"""),
+            ('rate contracts', """SELECT COUNT(*) FROM inventory.brandpricelist WHERE service_item_id = :id
+                                   AND is_active AND (to_date IS NULL OR to_date >= CURRENT_DATE)"""),
+            ('contracts', """SELECT COUNT(*) FROM inventory.brand_contract_lines l
+                              JOIN inventory.brand_contracts bc ON bc.contract_id = l.contract_id
+                              WHERE l.service_item_id = :id AND bc.status <> 'cancelled'
+                                AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE)"""),
         ]
-        
-        for check_name, check_sql in check_queries:
-            result = db.session.execute(text(check_sql), {'item_id': item_id})
-            count = result.fetchone().count
-            
-            if count > 0:
-                return jsonify({
-                    'isSuccess': False,
-                    'message': f'Cannot delete service item. It is referenced in {count} {check_name}.'
-                }), 400
-        
-        # Soft delete the service item
-        delete_query = text("""
-            UPDATE inventory.serviceitems 
-            SET is_active = false
-            WHERE service_item_id = :item_id
-        """)
-        
-        db.session.execute(delete_query, {'item_id': item_id})
+        for name, sql in checks:
+            n = db.session.execute(text(sql), {'id': item_id}).scalar()
+            if n:
+                raise ApiError(f'This item is still used by {n} {name}. End those first.')
+        db.session.execute(text("UPDATE inventory.serviceitems SET is_active = false WHERE service_item_id = :id"),
+                           {'id': item_id})
         db.session.commit()
-        
-        return jsonify({
-            'isSuccess': True,
-            'message': 'Service item deleted successfully'
-        })
-        
+        return _ok(message='Item removed')
     except Exception as e:
-        db.session.rollback()
-        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+        return _fail(e)
+
+
+# ---------------------------------------------------------------------------
+# city rates
+# ---------------------------------------------------------------------------
+@contracts_bp.route('/city-prices', methods=['GET'])
+@jwt_required()
+def get_city_prices():
+    """City rates. Default: current and scheduled; history=1 adds ended ones."""
+    try:
+        params = {}
+        where = ['cp.is_active']
+        if request.args.get('history') not in ('1', 'true'):
+            where.append('(cp.to_date IS NULL OR cp.to_date >= CURRENT_DATE)')
+        for arg, col in (('city_id', 'cp.city_id'), ('category_id', 'si.service_cat_id'),
+                         ('service_item_id', 'cp.service_item_id')):
+            if request.args.get(arg):
+                where.append(f'{col} = :{arg}')
+                params[arg] = request.args.get(arg)
+        rows = db.session.execute(text(f"""
+            SELECT cp.city_price_list_id, cp.city_id, c.city_name, cp.service_item_id,
+                   si.service_item_name, sc.service_cat_name, si.pricing_type, si.unit,
+                   cp.rate, cp.from_date, cp.to_date, cp.updated_at
+            FROM inventory.citypricelist cp
+            JOIN inventory.cities c ON c.city_id = cp.city_id
+            JOIN inventory.serviceitems si ON si.service_item_id = cp.service_item_id
+            LEFT JOIN inventory.servicecategories sc ON sc.service_cat_id = si.service_cat_id
+            WHERE {' AND '.join(where)}
+            ORDER BY c.city_name, sc.service_cat_name, si.service_item_name, cp.from_date
+        """), params).fetchall()
+        data = [{
+            'id': r.city_price_list_id, 'city_id': r.city_id, 'city_name': r.city_name,
+            'service_item_id': r.service_item_id, 'service_name': r.service_item_name,
+            'category': r.service_cat_name, 'pricing_type': r.pricing_type, 'unit': r.unit,
+            'rate': _num(r.rate), 'from_date': _iso(r.from_date), 'to_date': _iso(r.to_date),
+            'status': _status_of(r.from_date, r.to_date), 'updated_at': _iso(r.updated_at),
+        } for r in rows]
+        return _ok(data, count=len(data))
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/city-prices', methods=['POST'])
+@jwt_required()
+def set_city_price():
+    """Set a city's rate for an item from a date (new rate or a rate change)."""
+    try:
+        data = request.get_json() or {}
+        _require(data, 'city_id', 'service_item_id', 'rate')
+        item = _item(data['service_item_id'])
+        if item.pricing_type == 'market':
+            raise ApiError(f'"{item.service_item_name}" is billed at market rate, so it has no city rate.')
+        rate = float(data['rate'])
+        if rate < 0:
+            raise ApiError('Rate cannot be negative')
+        new_id = _set_dated_value(
+            'citypricelist', 'city_price_list_id',
+            {'city_id': int(data['city_id']), 'service_item_id': int(data['service_item_id'])},
+            {'rate': rate},
+            _parse_date(data.get('from_date'), 'From date'),
+            _parse_date(data.get('to_date'), 'To date', required=False))
+        db.session.commit()
+        return _ok({'id': new_id}, 'City rate saved', 201)
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/city-prices/<int:price_id>', methods=['PUT'])
+@jwt_required()
+def correct_city_price(price_id):
+    """Correct an entry (typo in the rate, or set / clear its end date)."""
+    try:
+        data = request.get_json() or {}
+        _require(data, 'rate')
+        to_date = _parse_date(data.get('to_date'), 'To date', required=False)
+        res = db.session.execute(text("""
+            UPDATE inventory.citypricelist SET rate = :rate, to_date = :to_date,
+                   updated_at = CURRENT_TIMESTAMP, updated_by = :uid
+            WHERE city_price_list_id = :id AND is_active
+        """), {'rate': float(data['rate']), 'to_date': to_date, 'id': price_id, 'uid': _user_id()})
+        if res.rowcount == 0:
+            raise ApiError('City rate not found', 404)
+        db.session.commit()
+        return _ok(message='City rate updated')
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/city-prices/<int:price_id>', methods=['DELETE'])
+@jwt_required()
+def remove_city_price(price_id):
+    try:
+        _remove_dated_row('citypricelist', 'city_price_list_id', ['city_id', 'service_item_id'], price_id)
+        db.session.commit()
+        return _ok(message='City rate removed')
+    except Exception as e:
+        return _fail(e)
+
+
+# ---------------------------------------------------------------------------
+# rate contracts (brand discounts, same in every city)
+# ---------------------------------------------------------------------------
+@contracts_bp.route('/rate-contracts', methods=['GET'])
+@jwt_required()
+def get_rate_contracts():
+    try:
+        params = {}
+        where = ['bp.is_active']
+        if request.args.get('history') not in ('1', 'true'):
+            where.append('(bp.to_date IS NULL OR bp.to_date >= CURRENT_DATE)')
+        brand_ids = request.args.getlist('brand_id')
+        if brand_ids:
+            where.append('bp.brand_id = ANY(:brand_ids)')
+            params['brand_ids'] = [int(b) for b in brand_ids]
+        if request.args.get('category_id'):
+            where.append('si.service_cat_id = :category_id')
+            params['category_id'] = request.args.get('category_id')
+        rows = db.session.execute(text(f"""
+            SELECT bp.brand_price_list_id, bp.brand_id, b.brand_name, bp.service_item_id,
+                   si.service_item_name, sc.service_cat_name, si.pricing_type, si.unit,
+                   bp.discount_perc, bp.from_date, bp.to_date, bp.contract_reference, bp.updated_at
+            FROM inventory.brandpricelist bp
+            JOIN inventory.brands b ON b.brand_id = bp.brand_id
+            JOIN inventory.serviceitems si ON si.service_item_id = bp.service_item_id
+            LEFT JOIN inventory.servicecategories sc ON sc.service_cat_id = si.service_cat_id
+            WHERE {' AND '.join(where)}
+            ORDER BY b.brand_name, sc.service_cat_name, si.service_item_name, bp.from_date
+        """), params).fetchall()
+        data = [{
+            'id': r.brand_price_list_id, 'brand_id': r.brand_id, 'brand_name': r.brand_name,
+            'service_item_id': r.service_item_id, 'service_name': r.service_item_name,
+            'category': r.service_cat_name, 'pricing_type': r.pricing_type, 'unit': r.unit,
+            'discount_perc': _num(r.discount_perc), 'from_date': _iso(r.from_date),
+            'to_date': _iso(r.to_date), 'contract_reference': r.contract_reference,
+            'status': _status_of(r.from_date, r.to_date), 'updated_at': _iso(r.updated_at),
+            'warning': (None if r.pricing_type == 'rate' else
+                        'Not used: this is a contract item, its price comes from the contract'
+                        if r.pricing_type == 'contract' else
+                        'Not used: market-rate items are never discounted'),
+        } for r in rows]
+        return _ok(data, count=len(data))
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/rate-contracts/prices', methods=['GET'])
+@jwt_required()
+def get_rate_contract_prices():
+    """What a brand pays per city for the ad-hoc items: city rate − its discount."""
+    try:
+        if not request.args.get('brand_id'):
+            raise ApiError('brand_id is required')
+        params = {'brand_id': int(request.args['brand_id'])}
+        city_where = ''
+        if request.args.get('city_id'):
+            city_where = 'AND cp.city_id = :city_id'
+            params['city_id'] = request.args.get('city_id')
+        rows = db.session.execute(text(f"""
+            SELECT c.city_name, si.service_item_name, sc.service_cat_name, si.unit,
+                   cp.rate, bp.discount_perc
+            FROM inventory.citypricelist cp
+            JOIN inventory.cities c ON c.city_id = cp.city_id
+            JOIN inventory.serviceitems si ON si.service_item_id = cp.service_item_id
+            LEFT JOIN inventory.servicecategories sc ON sc.service_cat_id = si.service_cat_id
+            LEFT JOIN inventory.brandpricelist bp ON bp.brand_id = :brand_id
+                 AND bp.service_item_id = cp.service_item_id AND bp.is_active
+                 AND bp.from_date <= CURRENT_DATE AND (bp.to_date IS NULL OR bp.to_date >= CURRENT_DATE)
+            WHERE si.pricing_type = 'rate' AND si.is_active AND cp.is_active
+              AND cp.from_date <= CURRENT_DATE AND (cp.to_date IS NULL OR cp.to_date >= CURRENT_DATE)
+              {city_where}
+            ORDER BY c.city_name, sc.service_cat_name, si.service_item_name
+        """), params).fetchall()
+        data = []
+        for r in rows:
+            disc = float(r.discount_perc or 0)
+            data.append({
+                'city_name': r.city_name, 'service_name': r.service_item_name,
+                'category': r.service_cat_name, 'unit': r.unit, 'city_rate': _num(r.rate),
+                'discount_perc': disc, 'brand_rate': round(float(r.rate) * (1 - disc / 100), 2),
+            })
+        return _ok(data, count=len(data))
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/rate-contracts', methods=['POST'])
+@jwt_required()
+def set_rate_contract():
+    """Give a brand a discount on an ad-hoc item from a date (new or changed)."""
+    try:
+        data = request.get_json() or {}
+        _require(data, 'brand_id', 'service_item_id', 'discount_perc')
+        item = _item(data['service_item_id'])
+        if item.pricing_type != 'rate':
+            raise ApiError(f'"{item.service_item_name}" is a {item.pricing_type} item. Rate contracts '
+                           f'are only for ad-hoc items.')
+        disc = float(data['discount_perc'])
+        if not 0 <= disc <= 100:
+            raise ApiError('Discount must be between 0 and 100 %')
+        new_id = _set_dated_value(
+            'brandpricelist', 'brand_price_list_id',
+            {'brand_id': int(data['brand_id']), 'service_item_id': int(data['service_item_id'])},
+            {'discount_perc': disc, 'contract_reference': (data.get('contract_reference') or '').strip() or None},
+            _parse_date(data.get('from_date'), 'From date'),
+            _parse_date(data.get('to_date'), 'To date', required=False))
+        db.session.commit()
+        return _ok({'id': new_id}, 'Rate contract saved', 201)
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/rate-contracts/<int:rc_id>', methods=['PUT'])
+@jwt_required()
+def correct_rate_contract(rc_id):
+    try:
+        data = request.get_json() or {}
+        _require(data, 'discount_perc')
+        disc = float(data['discount_perc'])
+        if not 0 <= disc <= 100:
+            raise ApiError('Discount must be between 0 and 100 %')
+        res = db.session.execute(text("""
+            UPDATE inventory.brandpricelist SET discount_perc = :disc, to_date = :to_date,
+                   contract_reference = :ref, updated_at = CURRENT_TIMESTAMP, updated_by = :uid
+            WHERE brand_price_list_id = :id AND is_active
+        """), {'disc': disc, 'to_date': _parse_date(data.get('to_date'), 'To date', required=False),
+               'ref': (data.get('contract_reference') or '').strip() or None, 'id': rc_id,
+               'uid': _user_id()})
+        if res.rowcount == 0:
+            raise ApiError('Rate contract not found', 404)
+        db.session.commit()
+        return _ok(message='Rate contract updated')
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/rate-contracts/<int:rc_id>', methods=['DELETE'])
+@jwt_required()
+def remove_rate_contract(rc_id):
+    try:
+        _remove_dated_row('brandpricelist', 'brand_price_list_id', ['brand_id', 'service_item_id'], rc_id)
+        db.session.commit()
+        return _ok(message='Rate contract removed')
+    except Exception as e:
+        return _fail(e)
+
+
+# ---------------------------------------------------------------------------
+# contracts (header + lines)
+# ---------------------------------------------------------------------------
+def _contract_state(status, from_date, to_date):
+    if status in ('draft', 'cancelled'):
+        return status
+    return {'scheduled': 'upcoming', 'ended': 'ended', 'current': 'active'}[_status_of(from_date, to_date)]
+
+
+def _load_contracts(where_sql='TRUE', params=None):
+    params = params or {}
+    heads = db.session.execute(text(f"""
+        SELECT bc.*, b.brand_name, c.city_name
+        FROM inventory.brand_contracts bc
+        JOIN inventory.brands b ON b.brand_id = bc.brand_id
+        JOIN inventory.cities c ON c.city_id = bc.city_id
+        WHERE {where_sql}
+        ORDER BY b.brand_name, c.city_name, bc.from_date DESC
+    """), params).fetchall()
+    if not heads:
+        return []
+    lines = db.session.execute(text("""
+        SELECT l.*, si.service_item_name, si.unit, si.pricing_type, sc.service_cat_name,
+               ov.service_item_name AS overflow_item_name, v.vehiclename, v.vehicletype
+        FROM inventory.brand_contract_lines l
+        JOIN inventory.serviceitems si ON si.service_item_id = l.service_item_id
+        LEFT JOIN inventory.servicecategories sc ON sc.service_cat_id = si.service_cat_id
+        LEFT JOIN inventory.serviceitems ov ON ov.service_item_id = si.overflow_item_id
+        LEFT JOIN inventory.vehicles v ON v.vehicleid = l.vehicle_id
+        WHERE l.contract_id = ANY(:ids)
+        ORDER BY sc.service_cat_name, si.service_item_name, l.line_id
+    """), {'ids': [h.contract_id for h in heads]}).fetchall()
+    by_contract = {}
+    for l in lines:
+        by_contract.setdefault(l.contract_id, []).append({
+            'line_id': l.line_id, 'service_item_id': l.service_item_id,
+            'service_name': l.service_item_name, 'category': l.service_cat_name, 'unit': l.unit,
+            'monthly_qty': _num(l.monthly_qty), 'rate': _num(l.rate),
+            'monthly_value': round(float(l.monthly_qty) * float(l.rate), 2),
+            'vehicle_id': l.vehicle_id, 'vehicle_name': l.vehiclename, 'vehicle_type': l.vehicletype,
+            'overflow_item_name': l.overflow_item_name, 'notes': l.notes,
+        })
+    out = []
+    for h in heads:
+        ls = by_contract.get(h.contract_id, [])
+        out.append({
+            'contract_id': h.contract_id, 'brand_id': h.brand_id, 'brand_name': h.brand_name,
+            'city_id': h.city_id, 'city_name': h.city_name,
+            'contract_reference': h.contract_reference, 'from_date': _iso(h.from_date),
+            'to_date': _iso(h.to_date), 'status': h.status,
+            'state': _contract_state(h.status, h.from_date, h.to_date), 'notes': h.notes,
+            'lines': ls, 'monthly_value': round(sum(l['monthly_value'] for l in ls), 2),
+            'updated_at': _iso(h.updated_at),
+        })
+    return out
+
+
+@contracts_bp.route('/contracts', methods=['GET'])
+@jwt_required()
+def get_contracts():
+    try:
+        where, params = ['TRUE'], {}
+        brand_ids = request.args.getlist('brand_id')
+        if brand_ids:
+            where.append('bc.brand_id = ANY(:brand_ids)')
+            params['brand_ids'] = [int(b) for b in brand_ids]
+        if request.args.get('city_id'):
+            where.append('bc.city_id = :city_id')
+            params['city_id'] = request.args.get('city_id')
+        if request.args.get('history') not in ('1', 'true'):
+            where.append("bc.status <> 'cancelled' AND (bc.to_date IS NULL OR bc.to_date >= CURRENT_DATE)")
+        data = _load_contracts(' AND '.join(where), params)
+        return _ok(data, count=len(data))
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/contracts/<int:contract_id>', methods=['GET'])
+@jwt_required()
+def get_contract(contract_id):
+    try:
+        data = _load_contracts('bc.contract_id = :id', {'id': contract_id})
+        if not data:
+            raise ApiError('Contract not found', 404)
+        return _ok(data[0])
+    except Exception as e:
+        return _fail(e)
+
+
+def _validate_contract(data, contract_id=None):
+    _require(data, 'brand_id', 'city_id')
+    head = {
+        'brand_id': int(data['brand_id']), 'city_id': int(data['city_id']),
+        'contract_reference': (data.get('contract_reference') or '').strip() or None,
+        'from_date': _parse_date(data.get('from_date'), 'Start date'),
+        'to_date': _parse_date(data.get('to_date'), 'End date', required=False),
+        'status': data.get('status') or 'active',
+        'notes': (data.get('notes') or '').strip() or None,
+    }
+    if head['status'] not in ('draft', 'active'):
+        raise ApiError('Status must be draft or active')
+    if head['to_date'] and head['to_date'] < head['from_date']:
+        raise ApiError('End date must be on or after the start date')
+
+    lines = data.get('lines') or []
+    if not lines:
+        raise ApiError('Add at least one line to the contract')
+    clean, vehicles_seen = [], set()
+    for i, ln in enumerate(lines, 1):
+        if not ln.get('service_item_id'):
+            raise ApiError(f'Line {i}: choose an item')
+        item = _item(ln['service_item_id'])
+        if item.pricing_type != 'contract':
+            raise ApiError(f'Line {i}: "{item.service_item_name}" is not a contract item '
+                           f'(ad-hoc items use rate contracts).')
+        try:
+            qty = float(ln.get('monthly_qty'))
+            rate = float(ln.get('rate'))
+        except (TypeError, ValueError):
+            raise ApiError(f'Line {i}: quantity per month and rate must be numbers')
+        if qty <= 0 or rate < 0:
+            raise ApiError(f'Line {i}: quantity must be above 0 and rate cannot be negative')
+        vehicle_id = (ln.get('vehicle_id') or '').strip() or None
+        is_vehicle_hire = (item.unit or '').startswith('per vehicle')
+        if is_vehicle_hire:
+            if not vehicle_id:
+                raise ApiError(f'Line {i}: "{item.service_item_name}" needs the dedicated vehicle')
+            if qty != 1:
+                raise ApiError(f'Line {i}: one line per vehicle (quantity 1); add a line for each vehicle')
+        if vehicle_id:
+            if vehicle_id in vehicles_seen:
+                raise ApiError(f'Line {i}: vehicle {vehicle_id} is listed twice')
+            vehicles_seen.add(vehicle_id)
+            v = db.session.execute(text("SELECT city_id, vehiclename FROM inventory.vehicles WHERE vehicleid = :v"),
+                                   {'v': vehicle_id}).fetchone()
+            if not v:
+                raise ApiError(f'Line {i}: vehicle {vehicle_id} not found')
+            if v.city_id != head['city_id']:
+                raise ApiError(f'Line {i}: vehicle {v.vehiclename} belongs to another city')
+            clash = db.session.execute(text("""
+                SELECT bc.contract_id, b.brand_name FROM inventory.brand_contract_lines l
+                JOIN inventory.brand_contracts bc ON bc.contract_id = l.contract_id
+                JOIN inventory.brands b ON b.brand_id = bc.brand_id
+                WHERE l.vehicle_id = :v AND bc.status <> 'cancelled'
+                  AND bc.contract_id <> COALESCE(:cid, -1)
+                  AND daterange(bc.from_date, bc.to_date, '[]') && daterange(:f, :t, '[]')
+                LIMIT 1
+            """), {'v': vehicle_id, 'cid': contract_id, 'f': head['from_date'], 't': head['to_date']}).fetchone()
+            if clash:
+                raise ApiError(f'Line {i}: vehicle {v.vehiclename} is already dedicated to '
+                               f'{clash.brand_name} (contract {clash.contract_id}) for these dates')
+        clean.append({'service_item_id': int(ln['service_item_id']), 'monthly_qty': qty, 'rate': rate,
+                      'vehicle_id': vehicle_id, 'notes': (ln.get('notes') or '').strip() or None})
+    return head, clean
+
+
+def _write_lines(contract_id, lines):
+    db.session.execute(text("DELETE FROM inventory.brand_contract_lines WHERE contract_id = :id"),
+                       {'id': contract_id})
+    for ln in lines:
+        db.session.execute(text("""
+            INSERT INTO inventory.brand_contract_lines
+                (contract_id, service_item_id, monthly_qty, rate, vehicle_id, notes)
+            VALUES (:contract_id, :service_item_id, :monthly_qty, :rate, :vehicle_id, :notes)
+        """), {**ln, 'contract_id': contract_id})
+
+
+@contracts_bp.route('/contracts', methods=['POST'])
+@jwt_required()
+def create_contract():
+    try:
+        head, lines = _validate_contract(request.get_json() or {})
+        new_id = db.session.execute(text("""
+            INSERT INTO inventory.brand_contracts
+                (brand_id, city_id, contract_reference, from_date, to_date, status, notes,
+                 created_by, updated_by)
+            VALUES (:brand_id, :city_id, :contract_reference, :from_date, :to_date, :status, :notes,
+                    :uid, :uid)
+            RETURNING contract_id
+        """), {**head, 'uid': _user_id()}).scalar()
+        _write_lines(new_id, lines)
+        db.session.commit()
+        return _ok({'contract_id': new_id}, 'Contract saved', 201)
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/contracts/<int:contract_id>', methods=['PUT'])
+@jwt_required()
+def update_contract(contract_id):
+    try:
+        status = db.session.execute(text("SELECT status FROM inventory.brand_contracts WHERE contract_id = :id"),
+                                    {'id': contract_id}).scalar()
+        if status is None:
+            raise ApiError('Contract not found', 404)
+        if status == 'cancelled':
+            raise ApiError('A cancelled contract cannot be changed')
+        head, lines = _validate_contract(request.get_json() or {}, contract_id)
+        db.session.execute(text("""
+            UPDATE inventory.brand_contracts
+            SET brand_id = :brand_id, city_id = :city_id, contract_reference = :contract_reference,
+                from_date = :from_date, to_date = :to_date, status = :status, notes = :notes,
+                updated_at = CURRENT_TIMESTAMP, updated_by = :uid
+            WHERE contract_id = :id
+        """), {**head, 'id': contract_id, 'uid': _user_id()})
+        _write_lines(contract_id, lines)
+        db.session.commit()
+        return _ok({'contract_id': contract_id}, 'Contract updated')
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/contracts/<int:contract_id>/cancel', methods=['POST'])
+@jwt_required()
+def cancel_contract(contract_id):
+    try:
+        res = db.session.execute(text("""
+            UPDATE inventory.brand_contracts SET status = 'cancelled', updated_at = CURRENT_TIMESTAMP,
+                   updated_by = :uid
+            WHERE contract_id = :id AND status <> 'cancelled'
+        """), {'id': contract_id, 'uid': _user_id()})
+        if res.rowcount == 0:
+            raise ApiError('Contract not found or already cancelled', 404)
+        db.session.commit()
+        return _ok(message='Contract cancelled')
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/contracts/<int:contract_id>', methods=['DELETE'])
+@jwt_required()
+def delete_draft_contract(contract_id):
+    """Only drafts can be deleted; anything that was active is cancelled instead."""
+    try:
+        res = db.session.execute(text("""
+            DELETE FROM inventory.brand_contracts WHERE contract_id = :id AND status = 'draft'
+        """), {'id': contract_id})
+        if res.rowcount == 0:
+            raise ApiError('Only draft contracts can be deleted. Cancel an active contract instead.')
+        db.session.commit()
+        return _ok(message='Draft contract deleted')
+    except Exception as e:
+        return _fail(e)
+
+
+# ---------------------------------------------------------------------------
+# quotes (price calculator: services/pricing.py)
+# ---------------------------------------------------------------------------
+@contracts_bp.route('/quote/item', methods=['GET'])
+@jwt_required()
+def quote_item_api():
+    """Price an item for a brand in a city on a date: ?brand_id&city_id&service_item_id&date&qty"""
+    try:
+        a = request.args
+        for f in ('brand_id', 'city_id', 'service_item_id'):
+            if not a.get(f):
+                raise ApiError(f'{f} is required')
+        return _ok(pricing.quote_item(int(a['brand_id']), int(a['city_id']), int(a['service_item_id']),
+                                      _parse_date(a.get('date'), 'date', required=False),
+                                      float(a.get('qty') or 1)))
+    except ValueError as e:
+        return _fail(ApiError(str(e)))
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/quote/drop', methods=['GET'])
+@jwt_required()
+def quote_drop_api():
+    """Price one drop: ?brand_id&city_id&date&vehicle_id (vehicle optional → estimate)"""
+    try:
+        a = request.args
+        for f in ('brand_id', 'city_id'):
+            if not a.get(f):
+                raise ApiError(f'{f} is required')
+        return _ok(pricing.quote_drop(int(a['brand_id']), int(a['city_id']),
+                                      _parse_date(a.get('date'), 'date', required=False),
+                                      a.get('vehicle_id') or None))
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/quote/orders', methods=['GET', 'POST'])
+@jwt_required()
+def quote_orders_api():
+    """Price secondary orders: ?order_no=1&order_no=2 or POST {"order_nos": [...]}"""
+    try:
+        nos = (request.get_json(silent=True) or {}).get('order_nos') if request.method == 'POST' \
+            else request.args.getlist('order_no')
+        if not nos:
+            raise ApiError('order_nos is required')
+        if len(nos) > 2000:
+            raise ApiError('At most 2000 orders at a time')
+        data = pricing.quote_secondary_orders(nos)
+        return _ok(data, count=len(data))
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/quote/plan', methods=['POST'])
+@jwt_required()
+def quote_plan_api():
+    """Staged trip plan: {"date": "...", "vehicles": {"<vehicle_id>": ["S-11-2026-1", ...]}}
+    → charges per vehicle as if those orders went on it (nothing saved)."""
+    try:
+        data = request.get_json(silent=True) or {}
+        on = _parse_date(data.get('date'), 'date', required=False)
+        out = {}
+        for vehicle_id, numbers in (data.get('vehicles') or {}).items():
+            if numbers:
+                out[vehicle_id] = order_charges.quote_plan(vehicle_id, on, numbers)
+        return _ok(out)
+    except Exception as e:
+        return _fail(e)
+
+
+@contracts_bp.route('/charges/orders', methods=['POST'])
+@jwt_required()
+def order_charges_api():
+    """Stored charges for secondary orders: {"order_nos": [...]} (recomputed unless final)."""
+    try:
+        nos = (request.get_json(silent=True) or {}).get('order_nos') or []
+        if len(nos) > 2000:
+            raise ApiError('At most 2000 orders at a time')
+        return _ok({str(k): v for k, v in order_charges.charges_for(nos).items()})
+    except Exception as e:
+        return _fail(e)

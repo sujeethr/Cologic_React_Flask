@@ -25,6 +25,7 @@ import {
   CalendarToday
 } from '@mui/icons-material';
 import { PendingOrder, BrandGroup } from '../../services/tripPlanningService';
+import ChargeCell from './ChargeInfo';
 import { Suggestion } from '../../services/planningService';
 
 interface DraggableOrderCardProps {
@@ -173,6 +174,13 @@ const DraggableOrderCard: React.FC<DraggableOrderCardProps> = ({ order, isStaged
             </Box>
           )}
           
+          {order.charge && (
+            <Box display="flex" justifyContent="space-between" alignItems="center" mt={0.5}>
+              <Typography variant="body2" color="text.secondary">Delivery charge</Typography>
+              <ChargeCell charge={order.charge} />
+            </Box>
+          )}
+
           {/* Staging indicator and controls */}
           {isStaged && (
             <Box display="flex" justifyContent="space-between" alignItems="center" mt={1} 
@@ -276,6 +284,16 @@ const DraggableBrandGroup: React.FC<DraggableBrandGroupProps> = ({ group, isStag
               Total Quantity: {group.total_quantity} items
             </Typography>
           </Box>
+          {group.charge && (
+            <Typography variant="body2" sx={{ mt: 0.5 }}>
+              Delivery charges: <b>~₹{group.charge.amount.toLocaleString('en-IN')}</b>
+              {group.charge.unpriced > 0 && (
+                <Typography component="span" variant="body2" color="warning.main">
+                  {' '}· {group.charge.unpriced} drop{group.charge.unpriced > 1 ? 's' : ''} without a rate
+                </Typography>
+              )}
+            </Typography>
+          )}
           
           <Box sx={{ mt: 1 }}>
             <Typography variant="caption" color="text.secondary" fontWeight="bold">

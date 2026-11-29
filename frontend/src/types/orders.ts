@@ -10,6 +10,7 @@ export interface InventoryItem {
   order_quantity: number;
   invoice_amount: number;
   cologic_charges: number;
+  charge?: import("./contracts").OrderCharge | null;
   driver: string;
   order_date: string;
   status: string;
@@ -47,6 +48,7 @@ export interface SecondaryOrder {
   order_quantity: number;
   invoice_amount: number;
   cologic_charges: number;
+  charge?: import("./contracts").OrderCharge | null;
   driver: string;
   order_date: string; // YYYY-MM-DD format
   booking_date?: string; // ISO format

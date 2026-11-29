@@ -16,6 +16,16 @@ export interface PendingOrder {
   invoice_id?: string;
   invoice_amount?: number;
   invoice_date?: string;
+  charge?: import('../types/contracts').OrderCharge | null;
+}
+
+/** Charge totals for a group of drops (brand group, trip or staged plan). */
+export interface ChargeTotal {
+  amount: number;
+  unpriced: number;
+  drops?: number;
+  included?: number;
+  priced?: boolean;
 }
 
 export interface BrandGroup {
@@ -28,6 +38,7 @@ export interface BrandGroup {
   order_numbers?: string[];
   store_count: number;
   stores?: string[];
+  charge?: ChargeTotal | null;
 }
 
 export interface Vehicle {
@@ -43,6 +54,7 @@ export interface Vehicle {
   trip_info?: {
     trip_id: number;
     orders_count: number;
+    charge?: ChargeTotal | null;
   };
   is_assigned: boolean;
   display_name: string;

@@ -20,6 +20,9 @@ REPORT_TABLES = [
     'secondaryorders', 'secondaryorderdetails', 'primaryorders', 'primaryorderdetails',
     'warehouseorders', 'warehouseorderdetails', 'stores', 'products', 'brands', 'warehouses',
     'cities', 'inventories', 'inventoryjournal', 'trips', 'vehicles',
+    # Contract Management (price book)
+    'servicecategories', 'serviceitems', 'citypricelist', 'brandpricelist',
+    'brand_contracts', 'brand_contract_lines', 'order_charges',
 ]
 
 

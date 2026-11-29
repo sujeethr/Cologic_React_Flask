@@ -80,6 +80,23 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
 - **Invoice extraction**: Vertex AI `gemini-2.5-flash-lite` (`backend/config/vertex_ai_config.py`;
   2.0-flash was retired); the prompt lives in `inventory.settings` (`VERTEX_SECONDARY_PROMPT`).
 
+- **Contract Management** (price book): `backend/contracts.py`, `frontend/src/components/contracts/`
+  (Items, City Rates, Rate Contracts, Contracts tabs); schema in `migrations/002_price_book.sql`.
+  Items have `pricing_type` contract | rate (ad-hoc) | market, a unit, an "over the allowance" ad-hoc
+  item and (per-drop items) vehicle types. City rates and rate contracts are dated rows (empty to_date =
+  open-ended; a new value closes the old row; overlaps refused). Rate contracts = brand + item discount,
+  same in every city. Contracts = header (brand, city, dates) + lines (item, qty/month, agreed rate,
+  dedicated vehicle for hires). Price calculator: `backend/services/pricing.py` (`quote_item`,
+  `quote_drop`, `quote_secondary_orders`; API `/contracts/quote/*`; "Price Check" tab). A drop = one
+  store + trip + brand; dedicated contract vehicle → included, else per-drop item for the vehicle type
+  (4W assumed before a vehicle is assigned) at city rate − rate-contract discount; no rate → warn only.
+  Charges per order: `inventory.order_charges` (local-only, `migrations/003_order_charges.sql`),
+  kept by `backend/services/order_charges.py` (`charges_for`, `trip_totals`, `quote_plan`): recomputed
+  whenever orders are shown, frozen once Delivered/Completed and priced; a synced/replaced order is
+  detected (order_number/status/trip) and recomputed, so syncs need no cleanup. Shown in the Secondary
+  Orders "Charges" column, order view, booking form (estimate), Trip Planning (groups, trips, staged
+  plan via `/contracts/quote/plan`) and the Trips detail. `secondaryorders.cologic_charges` (live, 0) is unused.
+
 Local-only tables the syncs never touch: `sync_history`, `planning_rules`, `assistant_audit_log`,
 `trip_assignments` (route plans; cleared for trips that syncs reset), plus contracts, price lists etc.
 

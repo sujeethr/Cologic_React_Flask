@@ -13,7 +13,7 @@ import {
   Stack
 } from '@mui/material';
 import { useDroppable } from '@dnd-kit/core';
-import { Vehicle } from '../../services/tripPlanningService';
+import { Vehicle, ChargeTotal } from '../../services/tripPlanningService';
 import {
   LocalShipping as LocalShippingIcon,
   Assignment as AssignmentIcon,
@@ -27,7 +27,17 @@ interface DroppableVehicleCardProps {
   onTripUnassignment: (tripId: number) => void;
   isLoading: boolean;
   stagedAssignments: Map<string, string>;
+  stagedCharge?: ChargeTotal | null;
 }
+
+const chargeLine = (c: ChargeTotal, estimate: boolean) => (
+  <Typography variant="caption" display="block" sx={{ mt: 0.5 }}>
+    Charges {estimate ? '≈ ' : ''}<b>₹{c.amount.toLocaleString('en-IN')}</b>
+    {c.drops !== undefined ? ` · ${c.drops} drop${c.drops === 1 ? '' : 's'}` : ''}
+    {c.included ? ` · ${c.included} in contract` : ''}
+    {c.unpriced > 0 && <span style={{ color: '#ed6c02' }}> · {c.unpriced} without a rate</span>}
+  </Typography>
+);
 
 const DroppableVehicleCard: React.FC<DroppableVehicleCardProps> = ({
   vehicle,
@@ -35,6 +45,7 @@ const DroppableVehicleCard: React.FC<DroppableVehicleCardProps> = ({
   onTripUnassignment,
   isLoading,
   stagedAssignments,
+  stagedCharge,
 }) => {
   // Calculate staged orders for this vehicle
   const stagedOrdersForVehicle = Array.from(stagedAssignments.entries())
@@ -164,6 +175,7 @@ const DroppableVehicleCard: React.FC<DroppableVehicleCardProps> = ({
                     Remove
                   </Button>
                 </Box>
+                {vehicle.trip_info.charge && chargeLine(vehicle.trip_info.charge, false)}
               </Box>
             )}
 
@@ -176,6 +188,7 @@ const DroppableVehicleCard: React.FC<DroppableVehicleCardProps> = ({
                     {stagedOrdersCount} staged order{stagedOrdersCount > 1 ? 's' : ''} (pending commit)
                   </Typography>
                 </Box>
+                {stagedCharge && chargeLine(stagedCharge, true)}
               </Box>
             )}
           </Stack>
@@ -193,6 +206,7 @@ interface VehiclesPaneProps {
   loading: boolean;
   selectedCity: string;
   stagedAssignments: Map<string, string>;
+  stagedCharges?: Map<string, ChargeTotal>;
 }
 
 const VehiclesPane: React.FC<VehiclesPaneProps> = ({
@@ -202,7 +216,8 @@ const VehiclesPane: React.FC<VehiclesPaneProps> = ({
   assignmentLoading,
   loading,
   selectedCity,
-  stagedAssignments
+  stagedAssignments,
+  stagedCharges,
 }) => {
   if (loading) {
     return (
@@ -255,6 +270,7 @@ const VehiclesPane: React.FC<VehiclesPaneProps> = ({
               onTripUnassignment={onTripUnassignment}
               isLoading={assignmentLoading === vehicle.vehicleid}
               stagedAssignments={stagedAssignments}
+              stagedCharge={stagedCharges?.get(vehicle.vehicleid)}
             />
           </ListItem>
         ))}

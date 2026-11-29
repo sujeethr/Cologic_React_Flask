@@ -7,12 +7,26 @@ import uuid
 import os
 import logging
 from services import order_journal
+from services import order_charges
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 orders_bp = Blueprint('orders', __name__)
+
+def _attach_charges(dicts, key='order_no'):
+    """Add each order's charge (Contract Management pricing) as d['charge']; never breaks the caller."""
+    try:
+        charges = order_charges.charges_for([d.get(key) for d in dicts])
+    except Exception as e:
+        db.session.rollback()
+        print(f"⚠️ Could not price orders: {e}")
+        charges = {}
+    for d in dicts:
+        d['charge'] = charges.get(d.get(key))
+    return charges
+
 
 @orders_bp.route('/secondary-orders', methods=['GET'])
 @jwt_required()
@@ -141,6 +155,7 @@ def get_secondary_orders():
             order_dict = order.to_dict(brand_name=brand_name, store_name=store_name, brand_active=brand_active)
             orders_data.append(order_dict)
 
+        _attach_charges(orders_data)
         print(f"📦 Returning {len(orders_data)} orders out of {paginated_results.total} total")
 
         return jsonify({
@@ -400,7 +415,8 @@ def get_secondary_order(order_id):
                 product_name = product.product_name if product else product_name
             
             order_dict['details'].append(detail.to_dict(product_name=product_name))
-        
+
+        _attach_charges([order_dict])
         return jsonify({
             'isSuccess': True,
             'data': order_dict,
@@ -1243,9 +1259,26 @@ def get_pending_orders_for_trip_planning():
                 brand_groups[key]['order_numbers'].append(order.order_number or f'ORD-{order.order_no}')
                 brand_groups[key]['stores'].add(store_name or 'Unknown Store')
             
+            # Charges (estimate until a vehicle is known), summed per brand group
+            group_nos = {}
+            for order, _b, _s in results:
+                group_nos.setdefault(f"{order.order_brand}_{order.order_city}", []).append(order.order_no)
+            try:
+                charges = order_charges.charges_for([o.order_no for o, _b, _s in results])
+            except Exception as e:
+                db.session.rollback()
+                print(f"⚠️ Could not price orders: {e}")
+                charges = {}
+
             # Convert to list and calculate store counts
             pending_orders = []
             for group in brand_groups.values():
+                cs = [charges[n] for n in group_nos.get(group['group_key'], []) if n in charges]
+                group['charge'] = {
+                    'amount': round(sum(c['amount'] or 0 for c in cs), 2),
+                    'unpriced': sum(1 for c in cs if c['amount'] is None and not c['same_drop_as']),
+                    'priced': bool(cs),
+                } if cs else None
                 group['store_count'] = len(group['stores'])
                 group['stores'] = list(group['stores'])  # Convert set to list for JSON serialization
                 pending_orders.append(group)
@@ -1268,6 +1301,7 @@ def get_pending_orders_for_trip_planning():
                     'invoice_amount': float(order.invoice_amount) if order.invoice_amount else 0.0,
                     'invoice_date': order.invoice_date.strftime('%Y-%m-%d') if order.invoice_date else ''
                 })
+            _attach_charges(pending_orders)
         
         return jsonify({
             'isSuccess': True,
@@ -1321,6 +1355,15 @@ def get_available_vehicles():
         trip_lookup = {trip.trip_vehicle_id: {'trip_id': trip.trip_id, 'orders_count': trip.orders_count} 
                       for trip in existing_trips}
         
+        try:
+            totals = order_charges.trip_totals([t['trip_id'] for t in trip_lookup.values()])
+        except Exception as e:
+            db.session.rollback()
+            print(f"⚠️ Could not price trips: {e}")
+            totals = {}
+        for t in trip_lookup.values():
+            t['charge'] = totals.get(t['trip_id'])
+
         # Prepare vehicle data
         available_vehicles = []
         for vehicle in vehicles:

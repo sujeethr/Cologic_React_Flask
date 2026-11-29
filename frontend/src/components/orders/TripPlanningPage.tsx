@@ -34,8 +34,10 @@ import {
   PendingOrder, 
   BrandGroup, 
   Vehicle,
-  TripAssignmentRequest 
+  TripAssignmentRequest,
+  ChargeTotal,
 } from '../../services/tripPlanningService';
+import apiService from '../../services/api';
 import OrdersPane from './OrdersPane';
 import VehiclesPane from './VehiclesPane';
 
@@ -64,6 +66,37 @@ const TripPlanningPage: React.FC = () => {
   const [pendingSuggest, setPendingSuggest] = useState<SuggestResult | null>(null);
   const [loadedMode, setLoadedMode] = useState<'brand' | 'invoice' | null>(null); // mode the loaded orders are in
   const [rulesOpen, setRulesOpen] = useState(false);
+
+  // Delivery charges of the staged (not yet committed) plan, per vehicle
+  const [stagedCharges, setStagedCharges] = useState<Map<string, ChargeTotal>>(new Map());
+  useEffect(() => {
+    const byVehicle: Record<string, string[]> = {};
+    stagedAssignments.forEach((vehicleId, key) => {
+      let numbers: string[] = [];
+      if (key.startsWith('group_')) {
+        const g = (pendingOrders as BrandGroup[]).find(o => 'group_key' in o && `group_${o.group_key}` === key);
+        numbers = g?.order_numbers || [];
+      } else {
+        const o = (pendingOrders as PendingOrder[]).find(p => `order_${p.order_no}` === key);
+        if (o) numbers = [o.order_number];
+      }
+      byVehicle[vehicleId] = [...(byVehicle[vehicleId] || []), ...numbers];
+    });
+    if (Object.keys(byVehicle).length === 0) { setStagedCharges(new Map()); return; }
+    let cancelled = false;
+    const t = setTimeout(() => {
+      apiService.post('/contracts/quote/plan', { date: planningDate || undefined, vehicles: byVehicle })
+        .then((r: any) => {
+          if (cancelled) return;
+          const m = new Map<string, ChargeTotal>();
+          Object.entries(r.data || {}).forEach(([v, c]: [string, any]) =>
+            m.set(v, { amount: c.amount, drops: c.drops, unpriced: c.unpriced }));
+          setStagedCharges(m);
+        })
+        .catch(() => { if (!cancelled) setStagedCharges(new Map()); });
+    }, 300);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [stagedAssignments, pendingOrders, planningDate]);
 
   // Initialize planning date to tomorrow
   useEffect(() => {
@@ -675,6 +708,7 @@ const TripPlanningPage: React.FC = () => {
                 loading={loading}
                 selectedCity={selectedCity}
                 stagedAssignments={stagedAssignments}
+                stagedCharges={stagedCharges}
               />
             </Paper>
           </Stack>

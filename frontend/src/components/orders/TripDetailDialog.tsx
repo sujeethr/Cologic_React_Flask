@@ -22,6 +22,7 @@ import {
 import { Close as CloseIcon, Map as MapIcon, LocalShipping as TruckIcon } from '@mui/icons-material';
 import OrderJournalDialog, { JournalTarget } from './OrderJournalDialog';
 import RouteOptimizationModal from './RouteOptimizationModal';
+import ChargeCell from './ChargeInfo';
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api/v1';
 
@@ -134,6 +135,12 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
                 {trip.primary_orders.length > 0 && (
                   <Chip variant="outlined" label={`${trip.primary_orders.length} primary orders · ${num(trip.totals.primary_qty)} units`} />
                 )}
+                {trip.totals.charges && (
+                  <Chip color={trip.totals.charges.unpriced ? 'warning' : 'success'} variant="outlined"
+                    label={`Delivery charges ₹${Number(trip.totals.charges.amount).toLocaleString('en-IN')} · ${trip.totals.charges.drops} drops`
+                      + (trip.totals.charges.included ? ` · ${trip.totals.charges.included} in contract` : '')
+                      + (trip.totals.charges.unpriced ? ` · ${trip.totals.charges.unpriced} without a rate` : '')} />
+                )}
                 <Chip variant="outlined" label={`${trip.warehouse_orders.length} warehouse orders`} />
                 <Chip variant="outlined" label={`Stored trip status: ${trip.stored_status || '-'}`} sx={{ color: 'text.secondary' }} />
               </Stack>
@@ -150,6 +157,7 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
                       <TableCell align="right">Qty</TableCell>
                       <TableCell>Invoice</TableCell>
                       <TableCell align="right">Amount (₹)</TableCell>
+                      <TableCell align="right">Charge</TableCell>
                       <TableCell>Booked</TableCell>
                     </TableRow>
                   </TableHead>
@@ -175,6 +183,7 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
                         <TableCell align="right">{num(o.quantity)}</TableCell>
                         <TableCell sx={{ fontSize: '0.8rem' }}>{o.invoice_id || '-'}</TableCell>
                         <TableCell align="right">{num(o.invoice_amount)}</TableCell>
+                        <TableCell align="right"><ChargeCell charge={o.charge} /></TableCell>
                         <TableCell sx={{ fontSize: '0.8rem' }}>{fmtTripDate(o.booking_date)}</TableCell>
                       </TableRow>
                     ))}

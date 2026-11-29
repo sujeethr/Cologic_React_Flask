@@ -261,15 +261,29 @@ def trip_detail(trip_id):
     def iso(v):
         return v.isoformat() if hasattr(v, 'isoformat') else v
 
+    # what the brands are charged for this trip's drops (Contract Management pricing)
+    charge_total = None
+    try:
+        from services import order_charges
+        charges = order_charges.charges_for([o['order_no'] for o in secondary])
+        for o in secondary:
+            o['charge'] = charges.get(o['order_no'])
+        charge_total = order_charges.trip_totals([trip_id]).get(trip_id)
+    except Exception as e:
+        db.session.rollback()
+        print(f"⚠️ Could not price trip {trip_id}: {e}")
+
     for coll in (secondary, primary, warehouse):
         for row in coll:
             for k, v in row.items():
-                row[k] = float(v) if v is not None and type(v).__name__ == 'Decimal' else iso(v)
+                if k != 'charge':
+                    row[k] = float(v) if v is not None and type(v).__name__ == 'Decimal' else iso(v)
     return jsonify({'isSuccess': True, 'data': {
         'trip_id': h[0], 'trip_date': iso(h[1]), 'city': h[2], 'trip_type': h[3], 'vehicle_id': h[4],
         'vehicle_name': h[5], 'vehicle_type': h[6], 'vehicle_capacity': h[7], 'stored_status': h[8],
         'driver': h[9], 'driver_phone': h[10], 'state': state, 'attention': flags,
         'secondary_orders': secondary, 'primary_orders': primary, 'warehouse_orders': warehouse, 'route': route,
         'totals': {'secondary_qty': sum(int(o['quantity'] or 0) for o in secondary),
-                   'primary_qty': sum(int(o['quantity'] or 0) for o in primary)},
+                   'primary_qty': sum(int(o['quantity'] or 0) for o in primary),
+                   'charges': charge_total},
     }})
