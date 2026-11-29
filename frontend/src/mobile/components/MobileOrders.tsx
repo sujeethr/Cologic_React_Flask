@@ -53,6 +53,7 @@ const MobileOrders: React.FC = () => {
       case 'Processing':
         return '#1976d2';
       case 'Pending':
+      case 'Accepted':
       case 'Confirmed':
         return '#f57c00';
       case 'Failed':
@@ -72,6 +73,7 @@ const MobileOrders: React.FC = () => {
       case 'Processing':
         return <InTransitIcon />;
       case 'Pending':
+      case 'Accepted':
       case 'Confirmed':
         return <PendingIcon />;
       case 'Failed':
@@ -278,7 +280,7 @@ const MobileOrders: React.FC = () => {
   }
 
   const deliveredCount = orders.filter(o => o.order_status === 'Delivered' || o.order_status === 'Completed').length;
-  const pendingCount = orders.filter(o => o.order_status === 'Pending' || o.order_status === 'Confirmed').length;
+  const pendingCount = orders.filter(o => o.order_status === 'Pending' || o.order_status === 'Accepted' || o.order_status === 'Confirmed').length;
 
   return (
     <Box sx={{ 

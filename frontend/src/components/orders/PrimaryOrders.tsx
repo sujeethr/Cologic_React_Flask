@@ -33,6 +33,7 @@ import {
 import { PrimaryOrder } from '../../types/orders';
 import { primaryOrdersApiService } from '../../services/primaryOrdersApi';
 import PrimaryOrderForm from './PrimaryOrderForm';
+import OrderJournalDialog, { JournalTarget } from './OrderJournalDialog';
 
 /**
  * PrimaryOrders Component
@@ -54,6 +55,7 @@ const PrimaryOrders: React.FC = () => {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(25);
   const [error, setError] = useState<string | null>(null);
+  const [journalTarget, setJournalTarget] = useState<JournalTarget | null>(null);
 
   // Filter orders when orders array changes
   useEffect(() => {
@@ -317,9 +319,16 @@ const PrimaryOrders: React.FC = () => {
                       }}
                     >
                       <TableCell>
-                        <Typography variant="body2" sx={{ fontWeight: 500, color: 'primary.main' }}>
-                          {order.order_number}
-                        </Typography>
+                        <Tooltip title="Show order journal">
+                          <Typography
+                            variant="body2"
+                            component="button"
+                            onClick={() => setJournalTarget({ orderType: 'Primary', orderNo: Number(order.primary_order_id), orderNumber: order.order_number })}
+                            sx={{ fontWeight: 500, color: 'primary.main', background: 'none', border: 0, p: 0, cursor: 'pointer', textAlign: 'left', '&:hover': { textDecoration: 'underline' } }}
+                          >
+                            {order.order_number}
+                          </Typography>
+                        </Tooltip>
                       </TableCell>
                       <TableCell>
                         <Typography variant="body2">{order.brand_name}</Typography>
@@ -353,9 +362,9 @@ const PrimaryOrders: React.FC = () => {
                       </TableCell>
                       <TableCell align="center">
                         <Chip
-                          label={order.primary_order_status || 'Pending'}
+                          label={order.primary_order_status || 'Accepted'}
                           size="small"
-                          color={getStatusColor(order.primary_order_status || 'Pending')}
+                          color={getStatusColor(order.primary_order_status || 'Accepted')}
                           variant="filled"
                         />
                       </TableCell>
@@ -461,6 +470,7 @@ const PrimaryOrders: React.FC = () => {
           }}
         />
       </Dialog>
+      <OrderJournalDialog target={journalTarget} onClose={() => setJournalTarget(null)} />
     </Box>
   );
 };

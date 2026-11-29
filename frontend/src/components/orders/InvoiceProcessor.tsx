@@ -254,6 +254,7 @@ const InvoiceProcessor: React.FC<InvoiceProcessorProps> = ({
                   <div className="form-container">
                     <SecondaryOrderForm
                       prefillData={prepareFormData()}
+                      invoiceUploadId={uploadId}
                       showMatchBadges={true}
                       onClose={onClose}
                       onFieldHover={(field) => setHoveredField(field)}

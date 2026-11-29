@@ -89,6 +89,36 @@ class OrdersApiService {
     return this.handleResponse(response);
   }
 
+  async getOrderJournal(orderType: 'Secondary' | 'Primary', orderNo: number) {
+    const params = new URLSearchParams({ order_type: orderType, order_no: String(orderNo) });
+    const response = await fetch(`${API_BASE_URL}/orders/order-journal?${params}`, {
+      method: 'GET',
+      headers: this.getAuthHeaders(),
+    });
+    return this.handleResponse(response);
+  }
+
+  async getOrderAttachments(orderId: number) {
+    const response = await fetch(`${API_BASE_URL}/orders/secondary-orders/${orderId}/attachments`, {
+      method: 'GET',
+      headers: this.getAuthHeaders(),
+    });
+    return this.handleResponse(response);
+  }
+
+  // Fetch an attachment file (with the auth header) as a Blob, for viewing or downloading
+  async getOrderAttachmentBlob(orderId: number, attachmentId: number): Promise<Blob> {
+    const response = await fetch(
+      `${API_BASE_URL}/orders/secondary-orders/${orderId}/attachments/${attachmentId}/file`,
+      { method: 'GET', headers: { Authorization: `Bearer ${localStorage.getItem('access_token') || ''}` } }
+    );
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({ message: 'File not available' }));
+      throw new Error(errorData.message || `HTTP error! status: ${response.status}`);
+    }
+    return response.blob();
+  }
+
   async deleteSecondaryOrder(orderId: number) {
     const response = await fetch(`${API_BASE_URL}/orders/secondary-orders/${orderId}`, {
       method: 'DELETE',

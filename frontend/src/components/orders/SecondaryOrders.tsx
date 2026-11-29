@@ -27,19 +27,18 @@ import {
   TablePagination,
   CircularProgress,
   Alert,
+  InputAdornment,
   Stack,
 } from '@mui/material';
 import {
   Add as AddIcon,
-  Edit as EditIcon,
-  Delete as DeleteIcon,
   Visibility as ViewIcon,
   AttachFile as AttachmentIcon,
   Search as SearchIcon,
+  Close as CloseIcon,
   Refresh as RefreshIcon,
   FilterList as FilterIcon,
   FileDownload as ExportIcon,
-  Comment as CommentIcon,
   MoreVert as MoreIcon,
   ArrowUpward as ArrowUpIcon,
   ArrowDownward as ArrowDownIcon,
@@ -52,6 +51,8 @@ import SecondaryOrderForm from './SecondaryOrderForm';
 import RouteOptimizationModal from './RouteOptimizationModal';
 import InvoiceUploader from '../InvoiceUploader';
 import InvoiceProcessor from './InvoiceProcessor';
+import OrderViewDialog from './OrderViewDialog';
+import OrderJournalDialog, { JournalTarget } from './OrderJournalDialog';
 
 // Resizable Table Cell Component
 const ResizableTableCell: React.FC<{
@@ -185,10 +186,18 @@ const SecondaryOrders: React.FC = () => {
     driver: 120,
     order_date: 100,
     status: 100,
-    files: 60,
-    notes: 60,
-    actions: 120
+    view: 60
   });
+
+  // View pane (order + invoice side by side)
+  const [viewOrder, setViewOrder] = useState<any | null>(null);
+
+  // Order journal popup (traceability), opened by clicking an order number
+  const [journalTarget, setJournalTarget] = useState<JournalTarget | null>(null);
+
+  // "Search all orders": searches every date (typed text vs. the search that's applied)
+  const [searchText, setSearchText] = useState('');
+  const [activeSearch, setActiveSearch] = useState('');
 
   // Load orders on component mount and when filters change
   useEffect(() => {
@@ -196,20 +205,23 @@ const SecondaryOrders: React.FC = () => {
     if (startDate && endDate) {
       loadOrders();
     }
-  }, [startDate, endDate, sortBy, sortOrder]);
+  }, [startDate, endDate, sortBy, sortOrder, activeSearch]);
 
   const loadOrders = async () => {
     setLoading(true);
     setError(null);
     try {
-      // Column filtering happens in the browser, so load every page for the period
-      const baseParams = {
-        per_page: 500,
-        start_date: startDate ? startDate.toISOString().split('T')[0] : undefined,
-        end_date: endDate ? endDate.toISOString().split('T')[0] : undefined,
-        sort_by: sortBy,
-        sort_order: sortOrder
-      };
+      // Column filtering happens in the browser, so load every page for the period.
+      // A "Search all orders" term searches every date instead of the selected period.
+      const baseParams = activeSearch
+        ? { per_page: 500, search: activeSearch, start_date: '2000-01-01', end_date: '2100-12-31', sort_by: sortBy, sort_order: sortOrder }
+        : {
+            per_page: 500,
+            start_date: startDate ? startDate.toISOString().split('T')[0] : undefined,
+            end_date: endDate ? endDate.toISOString().split('T')[0] : undefined,
+            sort_by: sortBy,
+            sort_order: sortOrder
+          };
 
       const orders: any[] = [];
       let page = 1;
@@ -239,7 +251,22 @@ const SecondaryOrders: React.FC = () => {
 
 
 
+  const runSearch = () => {
+    const term = searchText.trim();
+    setPage(0);
+    setColumnFilters({});
+    setActiveSearch(term);
+  };
+
+  const clearSearch = () => {
+    setSearchText('');
+    setActiveSearch('');
+    setPage(0);
+  };
+
   const handleReset = () => {
+    setSearchText('');
+    setActiveSearch('');
     setStartDate(new Date(Date.now() - 24 * 60 * 60 * 1000)); // Yesterday
     setEndDate(new Date()); // Today
     setColumnFilters({});
@@ -293,6 +320,8 @@ const SecondaryOrders: React.FC = () => {
       case 'Accepted': return 'success';
       case 'Pending': return 'warning';
       case 'In Progress': return 'info';
+      case 'Planned': return 'info';
+      case 'Delivered': return 'secondary';
       case 'Completed': return 'primary';
       case 'Cancelled': return 'error';
       default: return 'default';
@@ -308,39 +337,35 @@ const SecondaryOrders: React.FC = () => {
     loadOrders(); // Refresh the orders list
   };
 
-  const handleEditOrder = async (order: SecondaryOrder) => {
+  // The list rows don't carry line items, so fetch the complete order (header + line items).
+  const fetchFullOrder = async (order: SecondaryOrder): Promise<any> => {
     try {
-      // Fetch complete order data with line items
       const response = await ordersApiService.getSecondaryOrder(order.id);
-      if (response.isSuccess) {
-        setSelectedOrder(response.data);
-        setIsEditing(true);
-        setOpenDialog(true);
-      } else {
-        console.error('Failed to fetch order details:', response.message);
-        // Fallback to basic order data
-        setSelectedOrder(order);
-        setIsEditing(true);
-        setOpenDialog(true);
-      }
+      if (response.isSuccess) return response.data;
+      console.error('Failed to fetch order details:', response.message);
     } catch (error) {
       console.error('Error fetching order details:', error);
-      // Fallback to basic order data
-      setSelectedOrder(order);
-      setIsEditing(true);
-      setOpenDialog(true);
     }
+    return order;
   };
 
-  const handleViewOrder = (order: SecondaryOrder) => {
-    setSelectedOrder(order);
-    setIsEditing(false);
+  // View pane: order and its invoice side by side
+  const handleViewOrder = async (order: SecondaryOrder) => {
+    setViewOrder(await fetchFullOrder(order));
+  };
+
+  // Edit (opened from the View pane)
+  const handleEditFromView = () => {
+    if (!viewOrder) return;
+    setSelectedOrder(viewOrder);
+    setViewOrder(null);
+    setIsEditing(true);
     setOpenDialog(true);
   };
 
-  const handleDeleteOrder = (orderNumber: string) => {
-    // Implementation for delete
-    console.log('Delete order:', orderNumber);
+  const handleDeletedFromView = () => {
+    setViewOrder(null);
+    loadOrders();
   };
 
 
@@ -386,12 +411,39 @@ const SecondaryOrders: React.FC = () => {
         </Box>
         <Box display="flex" gap={2} alignItems="center">
           <TextField
+            size="small"
+            placeholder="Search all orders"
+            value={searchText}
+            onChange={(e) => setSearchText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') runSearch();
+              if (e.key === 'Escape') clearSearch();
+            }}
+            sx={{ width: 230 }}
+            InputProps={{
+              startAdornment: (
+                <InputAdornment position="start">
+                  <SearchIcon fontSize="small" />
+                </InputAdornment>
+              ),
+              endAdornment: searchText ? (
+                <InputAdornment position="end">
+                  <IconButton size="small" onClick={clearSearch} aria-label="Clear search">
+                    <CloseIcon fontSize="small" />
+                  </IconButton>
+                </InputAdornment>
+              ) : undefined,
+            }}
+            inputProps={{ 'aria-label': 'Search all orders by order number, invoice number, store or brand' }}
+          />
+          <TextField
             label="From"
             type="date"
             size="small"
             value={startDate ? startDate.toISOString().split('T')[0] : ''}
             onChange={(e) => setStartDate(e.target.value ? new Date(e.target.value) : null)}
             InputLabelProps={{ shrink: true }}
+            disabled={!!activeSearch}
             sx={{ width: 140 }}
           />
           <TextField
@@ -401,6 +453,7 @@ const SecondaryOrders: React.FC = () => {
             value={endDate ? endDate.toISOString().split('T')[0] : ''}
             onChange={(e) => setEndDate(e.target.value ? new Date(e.target.value) : null)}
             InputLabelProps={{ shrink: true }}
+            disabled={!!activeSearch}
             sx={{ width: 140 }}
           />
           <Button
@@ -460,6 +513,22 @@ const SecondaryOrders: React.FC = () => {
           </Button>
         </Box>
       </Box>
+
+      {activeSearch && (
+        <Alert
+          severity="info"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={clearSearch}>
+              Clear search
+            </Button>
+          }
+        >
+          {loading
+            ? `Searching all dates for "${activeSearch}"…`
+            : `${orders.length} order${orders.length === 1 ? '' : 's'} matching "${activeSearch}" (order #, invoice #, store or brand) across all dates.`}
+        </Alert>
+      )}
 
       {error && (
         <Alert 
@@ -625,22 +694,10 @@ const SecondaryOrders: React.FC = () => {
                     Status
                   </ResizableTableCell>
                   <ResizableTableCell
-                    width={columnWidths.files}
-                    onResize={(width) => handleColumnResize('files', width)}
+                    width={columnWidths.view}
+                    onResize={(width) => handleColumnResize('view', width)}
                   >
-                    Files
-                  </ResizableTableCell>
-                  <ResizableTableCell
-                    width={columnWidths.notes}
-                    onResize={(width) => handleColumnResize('notes', width)}
-                  >
-                    Notes
-                  </ResizableTableCell>
-                  <ResizableTableCell
-                    width={columnWidths.actions}
-                    onResize={(width) => handleColumnResize('actions', width)}
-                  >
-                    Actions
+                    View
                   </ResizableTableCell>
                 </TableRow>
                 {/* Column Filter Row */}
@@ -656,7 +713,7 @@ const SecondaryOrders: React.FC = () => {
                         maxWidth: columnWidths[column]
                       }}
                     >
-                      {!['files', 'notes', 'actions'].includes(column) && (
+                      {column !== 'view' && (
                         <TextField
                           size="small"
                           variant="outlined"
@@ -681,7 +738,7 @@ const SecondaryOrders: React.FC = () => {
               <TableBody>
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={16} align="center" sx={{ py: 4 }}>
+                    <TableCell colSpan={14} align="center" sx={{ py: 4 }}>
                       <CircularProgress size={32} />
                       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                         Loading orders...
@@ -690,7 +747,7 @@ const SecondaryOrders: React.FC = () => {
                   </TableRow>
                 ) : filteredOrders.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={16} align="center" sx={{ py: 4 }}>
+                    <TableCell colSpan={14} align="center" sx={{ py: 4 }}>
                       <Typography variant="body2" color="text.secondary">
                         No orders found
                       </Typography>
@@ -709,9 +766,19 @@ const SecondaryOrders: React.FC = () => {
                       }}
                     >
                       <TableCell>
-                        <Typography variant="body2" color="primary.main" fontWeight="bold" fontSize="0.8rem">
-                          {order.order_number}
-                        </Typography>
+                        <Tooltip title="Show order journal">
+                          <Typography
+                            variant="body2"
+                            color="primary.main"
+                            fontWeight="bold"
+                            fontSize="0.8rem"
+                            component="button"
+                            onClick={() => setJournalTarget({ orderType: 'Secondary', orderNo: order.id, orderNumber: order.order_number })}
+                            sx={{ background: 'none', border: 0, p: 0, cursor: 'pointer', textAlign: 'left', '&:hover': { textDecoration: 'underline' } }}
+                          >
+                            {order.order_number}
+                          </Typography>
+                        </Tooltip>
                       </TableCell>
                       <TableCell sx={{ fontSize: '0.8rem' }}>{order.brand_name}</TableCell>
                       <TableCell sx={{ fontSize: '0.8rem' }}>{order.store_name}</TableCell>
@@ -761,7 +828,7 @@ const SecondaryOrders: React.FC = () => {
                       </TableCell>
                       <TableCell>
                         <Chip
-                          label={order.status || 'Pending'}
+                          label={order.status || 'Accepted'}
                           color={getStatusColor(order.status) as any}
                           size="small"
                           variant="outlined"
@@ -773,66 +840,18 @@ const SecondaryOrders: React.FC = () => {
                         />
                       </TableCell>
                       <TableCell align="center">
-                        <IconButton 
-                          size="small" 
-                          sx={{ 
-                            color: 'text.secondary',
-                            '&:hover': { bgcolor: 'grey.100', color: 'primary.main' }
-                          }}
-                        >
-                          <AttachmentIcon fontSize="small" />
-                        </IconButton>
-                      </TableCell>
-                      <TableCell align="center">
-                        <IconButton 
-                          size="small"
-                          sx={{ 
-                            color: 'text.secondary',
-                            '&:hover': { bgcolor: 'grey.100', color: 'primary.main' }
-                          }}
-                        >
-                          <CommentIcon fontSize="small" />
-                        </IconButton>
-                      </TableCell>
-                      <TableCell align="center">
-                        <Box display="flex" gap={0.5} justifyContent="center">
-                          <Tooltip title="View Details">
-                            <IconButton 
-                              size="small" 
-                              onClick={() => handleViewOrder(order)}
-                              sx={{ 
-                                color: 'primary.main',
-                                '&:hover': { bgcolor: 'primary.50' }
-                              }}
-                            >
-                              <ViewIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title="Edit">
-                            <IconButton 
-                              size="small" 
-                              onClick={() => handleEditOrder(order)}
-                              sx={{ 
-                                color: 'text.secondary',
-                                '&:hover': { bgcolor: 'grey.100' }
-                              }}
-                            >
-                              <EditIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                          <Tooltip title="Delete">
-                            <IconButton 
-                              size="small" 
-                              onClick={() => handleDeleteOrder(order.order_number)}
-                              sx={{ 
-                                color: 'error.main',
-                                '&:hover': { bgcolor: 'error.50' }
-                              }}
-                            >
-                              <DeleteIcon fontSize="small" />
-                            </IconButton>
-                          </Tooltip>
-                        </Box>
+                        <Tooltip title="View order and invoice">
+                          <IconButton
+                            size="small"
+                            onClick={() => handleViewOrder(order)}
+                            sx={{
+                              color: 'primary.main',
+                              '&:hover': { bgcolor: 'primary.50' }
+                            }}
+                          >
+                            <ViewIcon fontSize="small" />
+                          </IconButton>
+                        </Tooltip>
                       </TableCell>
                     </TableRow>
                   ))
@@ -887,7 +906,18 @@ const SecondaryOrders: React.FC = () => {
         </DialogContent>
       </Dialog>
 
-      {/* View/Edit Order Dialog */}
+      <OrderJournalDialog target={journalTarget} onClose={() => setJournalTarget(null)} />
+
+      {/* View pane: order + invoice side by side, with Edit / Download / Delete */}
+      <OrderViewDialog
+        open={!!viewOrder}
+        order={viewOrder}
+        onClose={() => setViewOrder(null)}
+        onEdit={handleEditFromView}
+        onDeleted={handleDeletedFromView}
+      />
+
+      {/* Edit Order Dialog */}
       <Dialog 
         open={openDialog} 
         onClose={() => setOpenDialog(false)}
@@ -895,8 +925,10 @@ const SecondaryOrders: React.FC = () => {
         fullWidth
       >
         {/* Using SecondaryOrderForm for consistency */}
-        <SecondaryOrderForm 
+        <SecondaryOrderForm
+          key={`${selectedOrder?.order_no ?? selectedOrder?.id ?? 'none'}-${isEditing ? 'edit' : 'view'}`}
           editMode={true}
+          viewOnly={!isEditing}
           existingOrder={selectedOrder}
           onClose={() => {
             setOpenDialog(false);

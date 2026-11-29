@@ -32,7 +32,7 @@ import InwardingForm from './InwardingForm';
  * InwardStock Component
  * 
  * Displays pending primary orders for inwarding process
- * Similar to Primary Orders view but filtered for "Pending" status only
+ * Similar to Primary Orders view but filtered for "Accepted" (not yet inwarded) status only
  * with simplified actions (only "Start" action)
  */
 const InwardStock: React.FC = () => {
@@ -65,7 +65,10 @@ const InwardStock: React.FC = () => {
         page: page + 1,
         per_page: rowsPerPage,
         search: searchTerm || undefined,
-        status: 'Pending', // Only load pending orders for inwarding
+        status: 'Accepted', // Only load orders not yet inwarded
+        // Every open order, however old (the API otherwise defaults to the last 2 days)
+        start_date: '2000-01-01',
+        end_date: '2100-12-31',
         city: cityFilter === 'All' ? undefined : cityFilter,
         brand: brandFilter === 'All' ? undefined : brandFilter,
         sort_by: 'order_date',
@@ -310,7 +313,7 @@ const InwardStock: React.FC = () => {
                     </TableCell>
                     <TableCell>
                       <Chip 
-                        label={order.primary_order_status || 'Pending'}
+                        label={order.primary_order_status || 'Accepted'}
                         color={getStatusColor(order.primary_order_status)} 
                         size="small"
                         variant="outlined"

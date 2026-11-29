@@ -115,6 +115,8 @@ interface PrefillData {
 interface SecondaryOrderFormProps {
   onClose?: () => void;
   editMode?: boolean;
+  viewOnly?: boolean; // Show an existing order read-only (no editing, no save)
+  invoiceUploadId?: string; // Set when the order is being created from an uploaded invoice
   existingOrder?: any; // Using any for now since SecondaryOrder interface needs to match backend structure
   prefillData?: PrefillData | null; // AI-extracted invoice data
   showMatchBadges?: boolean; // Show confidence indicators
@@ -125,6 +127,8 @@ interface SecondaryOrderFormProps {
 const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({ 
   onClose, 
   editMode = false,
+  viewOnly = false,
+  invoiceUploadId,
   onFieldHover,
   onLineItemHover, 
   existingOrder,
@@ -852,7 +856,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
         order_number: formData.orderNumber,
         order_date: formData.orderDate.toISOString().split('T')[0], // YYYY-MM-DD format
         delivery_reqd_date: formData.deliveryDate.toISOString().split('T')[0],
-        order_status: 'Pending',
+        order_status: 'Accepted',
         // Add line items for Head & Sub-list structure
         details: lineItems.map(item => ({
           line_number: item.line_number,
@@ -873,7 +877,10 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
         response = await ordersApiService.updateSecondaryOrder(existingOrder.id, orderData);
       } else {
         // Create new order
-        response = await ordersApiService.createSecondaryOrder(orderData);
+        // When created from an uploaded invoice, the backend keeps that PDF as the order's attachment
+        response = await ordersApiService.createSecondaryOrder(
+          invoiceUploadId ? ({ ...orderData, invoice_upload_id: invoiceUploadId } as any) : orderData
+        );
       }
       
       if (response.isSuccess) {
@@ -1017,7 +1024,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
     <Box sx={{ p: 3 }}>
       <Paper elevation={3} sx={{ p: 3 }}>
         <Typography variant="h5" gutterBottom>
-          {editMode ? 'Edit Secondary Order' : 'Create Secondary Order'}
+          {viewOnly ? 'Secondary Order' : editMode ? 'Edit Secondary Order' : 'Create Secondary Order'}
         </Typography>
         
         {error && (
@@ -1034,7 +1041,9 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
           </Alert>
         )}
 
-        <Box component="form" onSubmit={(e) => { e.preventDefault(); handleSubmit(); }}>
+        <Box component="form" onSubmit={(e) => { e.preventDefault(); if (!viewOnly) handleSubmit(); }}>
+          {/* A disabled fieldset makes every field read-only in view mode */}
+          <Box component="fieldset" disabled={viewOnly} sx={{ border: 0, p: 0, m: 0, minWidth: 0 }}>
           <Stack spacing={3}>
             {/* Basic Info Section */}
             <Stack direction={{ xs: 'column', md: 'row' }} spacing={2}>
@@ -1213,6 +1222,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
             </Divider>
 
             {/* Current Line Item Form */}
+            {!viewOnly && (
             <Paper sx={{ p: 2, bgcolor: 'grey.50' }}>
               <Typography variant="subtitle2" sx={{ mb: 2 }}>Add New Item</Typography>
               
@@ -1385,6 +1395,11 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                 </Button>
               </Stack>
             </Paper>
+            )}
+
+            {viewOnly && lineItems.length === 0 && (
+              <Typography variant="body2" color="text.secondary">This order has no line items.</Typography>
+            )}
 
             {/* Line Items Table */}
             {lineItems.length > 0 && (
@@ -1400,7 +1415,9 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                         <th style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>Qty</th>
                         <th style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>Unit Price</th>
                         <th style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>Total</th>
-                        <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>Actions</th>
+                        {!viewOnly && (
+                          <th style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>Actions</th>
+                        )}
                       </tr>
                     </thead>
                     <tbody>
@@ -1440,16 +1457,18 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                             <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.quantity}</td>
                             <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.unit_price}</td>
                             <td style={{ padding: '8px', textAlign: 'right', border: '1px solid #ddd' }}>{item.total_amount.toFixed(2)}</td>
-                            <td style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>
-                              <Button
-                                size="small"
-                                color="error"
-                                onClick={() => removeLineItem(index)}
-                                startIcon={<ClearIcon />}
-                              >
-                                Remove
-                              </Button>
-                            </td>
+                            {!viewOnly && (
+                              <td style={{ padding: '8px', textAlign: 'center', border: '1px solid #ddd' }}>
+                                <Button
+                                  size="small"
+                                  color="error"
+                                  onClick={() => removeLineItem(index)}
+                                  startIcon={<ClearIcon />}
+                                >
+                                  Remove
+                                </Button>
+                              </td>
+                            )}
                           </tr>
                         );
                       })}
@@ -1476,6 +1495,7 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
             )}
 
             {/* Action Buttons */}
+            {!viewOnly && (
             <Stack direction="row" spacing={2} sx={{ mt: 2 }}>
               <Button
                 type="submit"
@@ -1523,8 +1543,19 @@ const SecondaryOrderForm: React.FC<SecondaryOrderFormProps> = ({
                 </Button>
               )}
             </Stack>
+            )}
           </Stack>
+          </Box>
         </Box>
+
+        {/* View mode: just a Close button (outside the disabled fieldset) */}
+        {viewOnly && onClose && (
+          <Stack direction="row" justifyContent="flex-end" sx={{ mt: 3 }}>
+            <Button variant="contained" onClick={onClose} size="large">
+              Close
+            </Button>
+          </Stack>
+        )}
       </Paper>
 
       {/* Store Selection Modal */}
