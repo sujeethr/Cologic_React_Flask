@@ -1,0 +1,99 @@
+# Cologic ERP (React + Flask) — notes for Claude
+
+A local rebuild/practice copy of **Cologic ERP**, a logistics system that moves brands' products
+(mostly frozen desserts) from brand warehouses into Cologic city warehouses (primary orders) and
+on to retail stores (secondary orders). The **live system is a .NET/C# app** whose source is one
+level up (`C:\Cologic_Skien\Cologic.Portal`, `Cologic.Erp`, …): read it to see how live behaves
+(e.g. `TransactionBL.cs`, `WarehouseRepository.cs`, `OrderJournalController.cs`).
+
+## Running it
+
+- Backend: Flask, `backend/`, port 8000 — `backend\venv\Scripts\python.exe -X utf8 backend\app.py`
+  (`-X utf8` is required: the logs print emoji). Debug reloader is on, but **`.env` changes need a
+  full restart** (`load_dotenv` doesn't override variables already set).
+- Frontend: React/TypeScript/MUI, `frontend/`, port 3000 — `npm start`.
+- Both are defined in `.claude/launch.json` (start with the preview tools).
+- Database: local PostgreSQL 17, `127.0.0.1:5432`, database `cologictest`.
+- Live database (read-only login `uatuser_ro`, `LIVE_DB_*` in `.env`): it allows very few
+  connections; "too many connections for role" means the user has pgAdmin connected — ask them.
+- Type-check the frontend with `npx tsc --noEmit -p .` (in `frontend/`).
+
+## `backend/.env` (gitignored — never print or commit values)
+
+`DB_*` (local DB), `LIVE_DB_*` (live, read-only), `JWT_SECRET_KEY`, `SECRET_KEY`,
+`JWT_ACCESS_TOKEN_HOURS` (0 = sign-ins never expire), `ANTHROPIC_API_KEY` (CoLo),
+`ASSISTANT_DB_USER` / `ASSISTANT_DB_PASSWORD` (CoLo's read-only DB login `cologic_assistant_ro`:
+SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service-account key is in
+`backend/config/credentials/` (also gitignored).
+
+## Working agreement with the user
+
+- **The user runs Replay, Catch-up, Total Sync and all planning activity** (creating orders,
+  assigning trips, loadout, delivery, inwarding). Don't change their practice data. Verify with
+  previews (`dry_run`), read-only queries, transactions you roll back, or a background browser tab
+  where you don't commit. Ask before any test that must change data.
+- Explain plans before large changes. Commit / push only when asked (they work directly on `master`).
+- Never commit `backend/uploads/invoices/*.pdf` (customer invoices; 20 older ones are already in
+  git) or `.claude/`.
+
+## How the business data works (match live)
+
+- Secondary order status flow: **Accepted** (booked, no trip) → **Planned** (on a trip) →
+  **Delivered** → **Completed** (vehicle back, returns received). Primary: **Accepted** → **Completed**
+  (inwarded). Planned orders stay editable until the last moment (by design).
+- `trips.trip_status` is **never updated** by the order flow (always `planned`); work out a trip's
+  real state from its orders and warehouse orders (see `backend/trips_api.py`).
+- **Order journal** (`inventory.orderjournal`) is the order's history; the app writes entries the way
+  live does via `backend/services/order_journal.py` (booked / assigned a trip / removed from trip /
+  dispatched / delivered / reached destination). Journal numbers = max + 1 under an advisory lock.
+- Warehouse city comes from `warehouses.warehouse_parent_city_id` → `cities` (the text column
+  `warehouse_parent_city` was dropped locally; `Warehouse.warehouse_parent_city` is now a property).
+- Order attachments: `inventory.secondaryattachmentmaps.attachmentid` → `contents."ContentFiles"`
+  (file bytes in the DB). Locally only ~950 old scans exist; live's `contents` schema isn't readable
+  with `uatuser_ro`.
+- Trip ids and warehouse-order ids are "max + 1" — allocate them under an advisory lock.
+- JWT identity from the web app is the numeric login id (`admin."Logins"."LoginIID"`, e.g. "2"),
+  not the email; use `models.user_label()` for logs and `_user_numeric_id()` for integer columns.
+
+## Sync from Live (`backend/sync_api.py`, `backend/services/*_sync.py`, page "Sync from Live")
+
+- **Total Sync** mirrors the synced tables (`total_sync.SYNC_TABLES`) from live; local-only tables
+  and columns are kept. See `SCHEMA_COMPARISON.md`.
+- **Replay from date** rewinds local data and stock to a date and brings live's orders from that
+  date **up to today** back as Accepted practice orders (with their "booked" journal entries).
+- **Catch-up from date** resets everything from a date (incl. older orders worked on after it) to
+  live's current state. Finish practice with Catch-up from the replay's date.
+- Real runs are logged in `inventory.sync_history`; the page shows an active replay and pre-fills
+  Catch-up's date. Backups: `C:\Cologic_Skien\db_backups\` (`pg_restore … --clean --if-exists`).
+
+## Features added in 2026-11 (where to look)
+
+- **CoLo** (in-app AI assistant, read-only): `backend/assistant_api.py`, `backend/services/assistant/`,
+  `frontend/src/components/assistant/AssistantPanel.tsx`. Claude Opus 5.5 via the Anthropic API
+  (or Vertex fallback); every turn logged in `inventory.assistant_audit_log`.
+- **Planning assistant**: `backend/planning_api.py`, `backend/services/planning/suggest.py`,
+  `TripPlanningPage.tsx` ("Suggest", "Rules"). Rules first (`inventory.planning_rules`), then past
+  trips (a store's usual vehicle predicts 90–100%); suggestions are only staged, never committed.
+- **Trips** screen: `backend/trips_api.py`, `TripsPage.tsx`, `TripDetailDialog.tsx`.
+- **Order screens**: `OrderViewDialog.tsx` (order + invoice side by side), `OrderJournalDialog.tsx`,
+  "Search all orders" on Secondary Orders.
+- **Invoice extraction**: Vertex AI `gemini-2.5-flash-lite` (`backend/config/vertex_ai_config.py`;
+  2.0-flash was retired); the prompt lives in `inventory.settings` (`VERTEX_SECONDARY_PROMPT`).
+
+Local-only tables the syncs never touch: `sync_history`, `planning_rules`, `assistant_audit_log`,
+`trip_assignments` (route plans; cleared for trips that syncs reset), plus contracts, price lists etc.
+
+## Known gaps / ideas not done yet
+
+- Settle Routes page is a placeholder, so the end-of-day "received into warehouse" step (which makes
+  orders Completed) can't be practised locally.
+- Planning assistant phase B (AI for "needs you" orders, plain-English rules); capacity checks
+  need product weights.
+- CoLo phase 2 (actions with approval cards); Trips screen is read-only.
+
+## Shell gotchas (Windows)
+
+- In Git Bash, prefix commands whose arguments start with `/` (e.g. `/sync/replay`) with
+  `MSYS_NO_PATHCONV=1`.
+- Use `backend\venv\Scripts\python.exe` (no system `python` on PATH; a bare `python -` hangs).
+- psycopg2: don't pass an empty params tuple to a query containing `%` (it formats it).
