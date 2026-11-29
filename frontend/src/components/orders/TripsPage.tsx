@@ -61,6 +61,7 @@ interface TripRow {
   warehouse_orders: number;
   warehouse_loaded: number;
   attention: string[];
+  matched_on?: string | null;
 }
 
 /** Review trips: past, today's and planned, with their state worked out from their orders. Read-only. */
@@ -132,14 +133,14 @@ const TripsPage: React.FC = () => {
           </Box>
           <TextField
             size="small"
-            placeholder="Trip no., vehicle or order no."
+            placeholder="Search all trips: trip, order, invoice, store…"
             value={searchText}
             onChange={(e) => setSearchText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') setActiveSearch(searchText.trim());
               if (e.key === 'Escape') clearSearch();
             }}
-            sx={{ width: 260 }}
+            sx={{ width: 330 }}
             InputProps={{
               startAdornment: (
                 <InputAdornment position="start">
@@ -154,7 +155,10 @@ const TripsPage: React.FC = () => {
                 </InputAdornment>
               ) : undefined,
             }}
-            inputProps={{ 'aria-label': 'Search trips by trip number, vehicle or order number' }}
+            inputProps={{
+              'aria-label':
+                'Search all trips by trip number, vehicle, driver, city, order number, invoice number, store, brand or locality',
+            }}
           />
         </Box>
         <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
@@ -195,7 +199,7 @@ const TripsPage: React.FC = () => {
 
       {activeSearch && (
         <Alert severity="info" sx={{ mb: 2 }} onClose={clearSearch}>
-          {loading ? `Searching all dates for "${activeSearch}"…` : `${trips.length} trip(s) matching "${activeSearch}" across all dates.`}
+          {loading ? `Searching all dates for "${activeSearch}"…` : `${trips.length} trip(s) matching "${activeSearch}" across all dates, cities and states (trip, vehicle, driver, city, order, invoice, store, brand or locality). Press Esc or close this to go back to your filters.`}
         </Alert>
       )}
       {error && (
@@ -219,19 +223,20 @@ const TripsPage: React.FC = () => {
               <TableCell align="right">Units</TableCell>
               <TableCell align="right">Delivered</TableCell>
               <TableCell align="right">Loaded</TableCell>
+              {activeSearch && <TableCell>Matched on</TableCell>}
               <TableCell />
             </TableRow>
           </TableHead>
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={12} align="center" sx={{ py: 5 }}>
+                <TableCell colSpan={13} align="center" sx={{ py: 5 }}>
                   <CircularProgress size={28} />
                 </TableCell>
               </TableRow>
             ) : trips.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={12} align="center" sx={{ py: 5, color: 'text.secondary' }}>
+                <TableCell colSpan={13} align="center" sx={{ py: 5, color: 'text.secondary' }}>
                   No trips match these filters.
                 </TableCell>
               </TableRow>
@@ -256,6 +261,9 @@ const TripsPage: React.FC = () => {
                     {t.secondary_orders ? `${t.delivered + t.completed}/${t.secondary_orders}` : '-'}
                   </TableCell>
                   <TableCell align="right">{t.warehouse_orders ? `${t.warehouse_loaded}/${t.warehouse_orders}` : '-'}</TableCell>
+                  {activeSearch && (
+                    <TableCell sx={{ fontSize: '0.75rem', color: 'text.secondary', maxWidth: 260 }}>{t.matched_on || '-'}</TableCell>
+                  )}
                   <TableCell>
                     {t.attention.length > 0 && (
                       <Tooltip title={t.attention.join(' · ')}>

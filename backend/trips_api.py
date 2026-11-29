@@ -23,6 +23,49 @@ from models import db
 
 trips_bp = Blueprint('trips', __name__)
 
+_SEARCH_MATCH = '''(
+    t.trip_id = :tid
+    OR t.trip_vehicle_id ILIKE :like
+    OR COALESCE(NULLIF(t.trip_city, ''), v.city) ILIKE :like
+    OR u.name ILIKE :like
+    OR EXISTS (SELECT 1 FROM inventory.secondaryorders o
+               LEFT JOIN inventory.stores s ON s.store_id = o.store_id
+               LEFT JOIN inventory.brands b ON b.brand_id = o.order_brand
+               WHERE o.trip_assigned = t.trip_id
+                 AND (o.order_number ILIKE :like OR o.invoice_id ILIKE :like OR s.store_name ILIKE :like
+                      OR b.brand_name ILIKE :like OR s.store_locality ILIKE :like OR o.order_locality ILIKE :like))
+    OR EXISTS (SELECT 1 FROM inventory.primaryorders p WHERE p.trip_assigned = t.trip_id AND p.order_number ILIKE :like)
+)'''
+
+# What a search matched on, per trip (first matching field wins)
+_MATCH_SQL = '''
+SELECT t.trip_id,
+  CASE
+    WHEN t.trip_id = :tid THEN 'Trip number'
+    WHEN t.trip_vehicle_id ILIKE :like THEN 'Vehicle ' || t.trip_vehicle_id
+    WHEN u.name ILIKE :like THEN 'Driver ' || u.name
+    ELSE (SELECT CASE
+                   WHEN o.order_number ILIKE :like THEN 'Order ' || o.order_number
+                   WHEN o.invoice_id ILIKE :like THEN 'Invoice ' || o.invoice_id || ' (' || o.order_number || ')'
+                   WHEN s.store_name ILIKE :like THEN 'Store ' || s.store_name
+                   WHEN b.brand_name ILIKE :like THEN 'Brand ' || b.brand_name
+                   ELSE 'Locality ' || COALESCE(NULLIF(s.store_locality, ''), o.order_locality)
+                 END
+          FROM inventory.secondaryorders o
+          LEFT JOIN inventory.stores s ON s.store_id = o.store_id
+          LEFT JOIN inventory.brands b ON b.brand_id = o.order_brand
+          WHERE o.trip_assigned = t.trip_id
+            AND (o.order_number ILIKE :like OR o.invoice_id ILIKE :like OR s.store_name ILIKE :like
+                 OR b.brand_name ILIKE :like OR s.store_locality ILIKE :like OR o.order_locality ILIKE :like)
+          ORDER BY o.order_number ILIKE :like DESC, o.invoice_id ILIKE :like DESC
+          LIMIT 1)
+  END
+FROM inventory.trips t
+LEFT JOIN inventory.vehicles v ON v.vehicleid = t.trip_vehicle_id
+LEFT JOIN inventory.appusers u ON u.user_id = t.assigned_driver
+WHERE t.trip_id = ANY(:ids)
+'''
+
 FAR_FUTURE_DAYS = 30      # trip dated more than this far ahead
 DATE_GAP_DAYS = 30        # trip date this far from its orders' booking dates
 
@@ -108,15 +151,11 @@ def list_trips():
     search = (a.get('search') or '').strip()
     params, where = {}, []
     if search:
-        # A search ignores the date range, so a mis-dated trip can still be found.
-        # A plain number is a trip number; anything else matches a vehicle or an order number on the trip.
-        if search.isdigit():
-            where.append('t.trip_id = :tid')
-            params['tid'] = int(search)
-        else:
-            where.append("(t.trip_vehicle_id ILIKE :like OR EXISTS ("
-                         "SELECT 1 FROM inventory.secondaryorders o WHERE o.trip_assigned = t.trip_id AND o.order_number ILIKE :like))")
-            params['like'] = f'%{search}%'
+        # A search ignores every filter (dates, city, state), so any trip can be found: by trip
+        # number, vehicle, driver or city, or by anything on its orders (order or invoice number,
+        # store, brand, locality).
+        params.update(like=f'%{search}%', tid=int(search) if search.isdigit() else -1)
+        where.append(_SEARCH_MATCH)
     else:
         try:
             start = datetime.strptime(a.get('start_date') or (date.today() - timedelta(days=7)).isoformat(), '%Y-%m-%d').date()
@@ -125,7 +164,7 @@ def list_trips():
             return jsonify({'isSuccess': False, 'message': 'Dates must be YYYY-MM-DD'}), 400
         where.append('t.trip_date >= :start AND t.trip_date < :end_excl')
         params.update(start=start, end_excl=end + timedelta(days=1))
-    if a.get('city') and a.get('city') != 'All':
+    if not search and a.get('city') and a.get('city') != 'All':
         where.append('COALESCE(NULLIF(t.trip_city, \'\'), v.city) = :city')
         params['city'] = a['city']
     try:
@@ -148,10 +187,19 @@ def list_trips():
             'primary_qty': int(po_qty), 'warehouse_orders': wo_n, 'warehouse_loaded': wo_loaded,
             'attention': flags,
         })
-    if a.get('state') and a.get('state') != 'All':
-        trips = [t for t in trips if t['state'] == a['state']]
-    if a.get('attention') in ('1', 'true'):
-        trips = [t for t in trips if t['attention']]
+    if search:
+        if trips:
+            matched = dict(db.session.execute(text(_MATCH_SQL), {
+                'ids': [t['trip_id'] for t in trips], 'like': params['like'], 'tid': params['tid']}).fetchall())
+            for t in trips:
+                t['matched_on'] = matched.get(t['trip_id'])
+        # an exact trip number first
+        trips.sort(key=lambda t: t['trip_id'] != params['tid'])
+    else:
+        if a.get('state') and a.get('state') != 'All':
+            trips = [t for t in trips if t['state'] == a['state']]
+        if a.get('attention') in ('1', 'true'):
+            trips = [t for t in trips if t['attention']]
     return jsonify({'isSuccess': True, 'data': trips, 'count': len(trips)})
 
 
