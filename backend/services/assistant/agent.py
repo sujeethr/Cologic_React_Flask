@@ -1,0 +1,194 @@
+"""
+CoLo, the Cologic AI assistant (phase 1: read-only questions and reports).
+
+Runs Claude with the read-only tools in services/assistant/tools.py and yields progress
+events for the chat panel. Credentials, in order:
+  * ANTHROPIC_API_KEY in backend/.env       -> Anthropic API (server-side refusal fallback)
+  * otherwise Claude on Google Vertex AI     -> the project's service account
+    (ASSISTANT_VERTEX_REGION, default "global"; needs Claude quota in that project)
+"""
+import datetime
+import os
+
+import anthropic
+
+from services.assistant import tools
+
+MODEL = os.getenv('ASSISTANT_MODEL', 'claude-opus-5-5')
+EFFORT = os.getenv('ASSISTANT_EFFORT', 'medium')
+MAX_TOOL_ROUNDS = 12
+FALLBACK_BETA = 'server-side-fallback-2026-07-01'
+
+_client = None
+_provider = None
+_schema_text = None
+
+
+def _get_client():
+    global _client, _provider
+    if _client is not None:
+        return _client, _provider
+    if os.getenv('ANTHROPIC_API_KEY'):
+        _client, _provider = anthropic.Anthropic(), 'anthropic'
+    else:
+        from google.oauth2 import service_account
+        from config.vertex_ai_config import VERTEX_AI_CONFIG
+        creds = service_account.Credentials.from_service_account_file(
+            VERTEX_AI_CONFIG['credentials_path'], scopes=['https://www.googleapis.com/auth/cloud-platform'])
+        _client = anthropic.AnthropicVertex(
+            project_id=VERTEX_AI_CONFIG['project_id'],
+            region=os.getenv('ASSISTANT_VERTEX_REGION', 'global'),
+            credentials=creds,
+            # Server-side fallbacks aren't available on Vertex; retry refused requests client-side
+            middleware=[anthropic.BetaRefusalFallbackMiddleware([{'model': 'claude-opus-5'}])],
+        )
+        _provider = 'vertex'
+    return _client, _provider
+
+
+SYSTEM_PROMPT = """You are CoLo, the AI assistant built into Cologic ERP, the logistics system Cologic uses to move \
+brands' products (mostly frozen desserts and ice cream) from brand warehouses into Cologic's own city warehouses \
+and on to retail stores. You help Cologic's operations staff answer questions about orders, trips, stock and master \
+data, and build reports.
+
+How the business works:
+- Brands (inventory.brands) own products (inventory.products). Stores (inventory.stores) are the retail outlets that \
+receive deliveries. Cities: inventory.cities. A warehouse's city comes from warehouses.warehouse_parent_city_id.
+- Warehouses: wh_type 'own' = Cologic's city warehouses; 'partner' = a brand's own warehouse. Vehicles are also \
+modelled as warehouses while loaded.
+- Primary orders (inventory.primaryorders, numbers like P-11-2026-585) move stock from a brand (partner) warehouse into \
+a Cologic warehouse. Status: Accepted (not yet received) -> Completed (inwarded).
+- Secondary orders (inventory.secondaryorders, numbers like S-11-2026-8620) deliver from a Cologic warehouse to a \
+store. Status flow: Accepted (booked, no trip) -> Planned (on a trip) -> Delivered (delivered to the store) -> \
+Completed (vehicle back, returns received). Line items: secondaryorderdetails (qty ordered, actual_qty delivered).
+- Trips (inventory.trips) group secondary orders on one vehicle on one day; secondaryorders.trip_assigned = trips.trip_id.
+- Warehouse orders (inventory.warehouseorders) are the stock movements created when trips are loaded and unloaded.
+- Stock on hand: inventory.inventories (quantity_available per warehouse, product and batch). Every stock movement \
+is in inventory.inventoryjournal (inward_quantity to destination_wh_id, outward_quantity from origin_wh_id).
+- Money: secondaryorders.invoice_amount is the brand's invoice value in rupees; cologic_charges is Cologic's fee.
+
+How to work:
+- Use the tools to look things up; never guess numbers, names or statuses. Resolve names a user gives \
+(store, brand, product) with find_master_data first when they may be ambiguous.
+- For counts, totals and lists use run_report_query with schema-qualified tables. Prefer aggregating in SQL to \
+pulling many rows. Booking dates are timestamps: filter with >= start and < next day.
+- You are read-only in this version. If the user asks to change, create, fix or delete something, explain what \
+would need changing and where in the app to do it; do not claim you changed anything.
+- Answer concisely in plain language for operations staff. Quote order numbers, dates and quantities exactly. \
+Use a short markdown table when it helps. The results of report queries, an order's line items and stock \
+listings are also shown to the user as downloadable tables under your answer, so don't repeat long listings in \
+the text.
+- If a question is outside Cologic's data, say so briefly.
+
+Report tables and their columns:
+{schema}"""
+
+
+def _system_prompt():
+    global _schema_text
+    if _schema_text is None:
+        _schema_text = tools.schema_description()
+    today = datetime.date.today().isoformat()
+    return SYSTEM_PROMPT.format(schema=_schema_text) + f'\n\nToday is {today}.'
+
+
+def _tool_status(name, args):
+    if name == 'find_master_data':
+        return f"Looking up {args.get('kind', 'records')}s matching \"{args.get('search', '')}\""
+    if name == 'get_order':
+        return f"Opening order {args.get('order_number', '')}"
+    if name == 'stock_on_hand':
+        bits = [v for v in (args.get('product_search'), args.get('warehouse_search'), args.get('city')) if v]
+        return 'Checking stock' + (f" ({', '.join(bits)})" if bits else '')
+    if name == 'run_report_query':
+        return f"Running report: {args.get('title') or 'query'}"
+    return f'Running {name}'
+
+
+def _tables_for(name, args, result):
+    """Tool results shown to the user as downloadable tables."""
+    if name == 'run_report_query':
+        return [(result.get('title') or 'Report', result)]
+    if name == 'get_order' and result.get('lines', {}).get('rows'):
+        return [(f"Order {args.get('order_number', '')} lines", result['lines'])]
+    if name == 'stock_on_hand' and result.get('rows'):
+        bits = [v for v in (args.get('product_search'), args.get('warehouse_search'), args.get('city')) if v]
+        return [('Stock on hand' + (f" ({', '.join(bits)})" if bits else ''), result)]
+    return []
+
+
+def run(history, user_email=''):
+    """
+    history: [{'role': 'user'|'assistant', 'content': str}, ...], ending with the user's new message.
+    Yields event dicts: status, table, answer, error, done. The final 'done' event carries an audit record.
+    """
+    client, provider = _get_client()
+    messages = [{'role': m['role'], 'content': m['content']} for m in history if m.get('content')]
+    audit = {'model': MODEL, 'provider': provider, 'tool_calls': [], 'input_tokens': 0, 'output_tokens': 0}
+    request = dict(
+        model=MODEL,
+        max_tokens=16000,
+        system=[{'type': 'text', 'text': _system_prompt(), 'cache_control': {'type': 'ephemeral'}}],
+        tools=tools.TOOL_DEFINITIONS,
+        output_config={'effort': EFFORT},
+    )
+    if provider == 'anthropic':
+        request.update(betas=[FALLBACK_BETA], fallbacks='default')
+
+    try:
+        for _ in range(MAX_TOOL_ROUNDS):
+            response = client.beta.messages.create(messages=messages, **request)
+            audit['input_tokens'] += response.usage.input_tokens or 0
+            audit['output_tokens'] += response.usage.output_tokens or 0
+            audit['model'] = response.model
+
+            if response.stop_reason == 'refusal':
+                yield {'type': 'error', 'message': "CoLo declined this request. Try rephrasing it."}
+                break
+
+            text = ''.join(b.text for b in response.content if b.type == 'text').strip()
+            tool_uses = [b for b in response.content if b.type == 'tool_use']
+
+            if response.stop_reason == 'pause_turn':
+                messages.append({'role': 'assistant', 'content': response.content})
+                continue
+
+            if not tool_uses:
+                if response.stop_reason == 'max_tokens':
+                    text += '\n\n_(The answer was cut short; ask a narrower question.)_'
+                audit['answer'] = text
+                yield {'type': 'answer', 'text': text or '(No answer.)'}
+                break
+
+            # Keep the assistant turn exactly as returned (thinking blocks included)
+            messages.append({'role': 'assistant', 'content': response.content})
+            results = []
+            for tu in tool_uses:
+                args = tu.input if isinstance(tu.input, dict) else {}
+                yield {'type': 'status', 'text': _tool_status(tu.name, args)}
+                result, is_error = tools.execute(tu.name, args)
+                audit['tool_calls'].append({'tool': tu.name, 'input': args, 'error': result.get('error') if is_error else None,
+                                            'rows': result.get('row_count')})
+                if not is_error:
+                    for title, table in _tables_for(tu.name, args, result):
+                        yield {'type': 'table', 'title': title, 'columns': table['columns'],
+                               'rows': table['rows'], 'truncated': table['truncated']}
+                results.append({'type': 'tool_result', 'tool_use_id': tu.id,
+                                'content': tools.to_text(result), 'is_error': is_error})
+            # All results for this turn go back in one user message
+            messages.append({'role': 'user', 'content': results})
+        else:
+            yield {'type': 'error', 'message': 'This question needed too many steps; try breaking it up.'}
+    except anthropic.RateLimitError:
+        msg = 'The AI service is busy or out of quota right now.'
+        if provider == 'vertex':
+            msg += ' (Claude on Vertex AI: this Google Cloud project needs Claude quota, or set ANTHROPIC_API_KEY.)'
+        yield {'type': 'error', 'message': msg}
+    except anthropic.AuthenticationError:
+        yield {'type': 'error', 'message': 'The AI service rejected the credentials; check the assistant settings in backend/.env.'}
+    except anthropic.APIStatusError as e:
+        yield {'type': 'error', 'message': f'AI service error ({e.status_code}): {e.message}'}
+    except anthropic.APIConnectionError:
+        yield {'type': 'error', 'message': 'Could not reach the AI service; check the internet connection.'}
+
+    yield {'type': 'done', 'audit': audit}

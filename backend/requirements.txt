@@ -12,3 +12,4 @@ google-cloud-aiplatform==1.42.1
 google-cloud-storage==2.14.0
 fuzzywuzzy==0.18.0
 python-Levenshtein==0.21.1
+anthropic[vertex]>=2.14.0
