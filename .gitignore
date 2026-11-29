@@ -68,3 +68,6 @@ yarn-error.log*
 WTF_SFA_Code/
 # Service-account keys and other credentials
 backend/config/credentials/*.json
+
+# Order attachment files fetched from live (customer invoices; never commit)
+backend/cache/

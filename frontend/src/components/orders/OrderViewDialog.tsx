@@ -29,7 +29,28 @@ interface Attachment {
   file_name: string | null;
   content_type: string | null;
   available: boolean;
+  source?: 'local' | 'live'; // live = fetched from the live system's file store on demand
+  kind?: 'order' | 'pod'; // order = attached at booking; pod = proof of delivery from the delivery team
 }
+
+const KIND_LABEL = { order: 'Order', pod: 'POD (Proof of Delivery)' } as const;
+
+/** Chip labels: "Order", "POD (Proof of Delivery)", numbered when an order has several of one kind. */
+const attachmentLabels = (list: Attachment[]): string[] => {
+  const total: Record<string, number> = {};
+  list.forEach((a) => (total[a.kind || 'order'] = (total[a.kind || 'order'] || 0) + 1));
+  const seen: Record<string, number> = {};
+  return list.map((a) => {
+    const k = a.kind || 'order';
+    seen[k] = (seen[k] || 0) + 1;
+    const label = KIND_LABEL[k] + (total[k] > 1 ? ` ${seen[k]}` : '');
+    return a.available ? label : `${label} (not available)`;
+  });
+};
+
+const EXT_BY_TYPE: Record<string, string> = {
+  'application/pdf': '.pdf', 'image/jpeg': '.jpg', 'image/png': '.png', 'image/gif': '.gif', 'image/webp': '.webp',
+};
 
 interface OrderViewDialogProps {
   open: boolean;
@@ -48,6 +69,7 @@ const OrderViewDialog: React.FC<OrderViewDialogProps> = ({ open, order, onClose,
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [selected, setSelected] = useState<Attachment | null>(null);
   const [fileUrl, setFileUrl] = useState<string | null>(null);
+  const [fileType, setFileType] = useState(''); // real type, from the file response
   const [loadingList, setLoadingList] = useState(false);
   const [loadingFile, setLoadingFile] = useState(false);
   const [fileError, setFileError] = useState('');
@@ -85,6 +107,7 @@ const OrderViewDialog: React.FC<OrderViewDialogProps> = ({ open, order, onClose,
     let url: string | null = null;
     let cancelled = false;
     setFileUrl(null);
+    setFileType('');
     setFileError('');
     if (!orderId || !selected || !selected.available) return;
     setLoadingFile(true);
@@ -93,6 +116,7 @@ const OrderViewDialog: React.FC<OrderViewDialogProps> = ({ open, order, onClose,
       .then((blob) => {
         if (cancelled) return;
         url = URL.createObjectURL(blob);
+        setFileType(blob.type || selected.content_type || '');
         setFileUrl(url);
       })
       .catch((e) => !cancelled && setFileError(e.message || 'Could not load the file'))
@@ -107,7 +131,11 @@ const OrderViewDialog: React.FC<OrderViewDialogProps> = ({ open, order, onClose,
     if (!fileUrl || !selected) return;
     const a = document.createElement('a');
     a.href = fileUrl;
-    a.download = selected.file_name || `order-${orderId}-attachment`;
+    const ext = EXT_BY_TYPE[fileType] || '';
+    const name =
+      selected.file_name ||
+      `${order?.order_number || orderId}-${selected.kind === 'pod' ? 'POD' : 'order'}-${selected.attachment_id}`;
+    a.download = ext && !name.toLowerCase().endsWith(ext) ? name.replace(/\.[a-z0-9]{2,4}$/i, '') + ext : name;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -132,8 +160,8 @@ const OrderViewDialog: React.FC<OrderViewDialogProps> = ({ open, order, onClose,
     }
   };
 
-  const isPdf = selected?.content_type === 'application/pdf';
-  const isImage = !!selected?.content_type?.startsWith('image/');
+  const isPdf = fileType === 'application/pdf';
+  const isImage = fileType.startsWith('image/');
 
   const renderFile = () => {
     if (loadingList || loadingFile) {
@@ -148,7 +176,7 @@ const OrderViewDialog: React.FC<OrderViewDialogProps> = ({ open, order, onClose,
     }
     if (selected && !selected.available) {
       return (
-        <Placeholder text="This order's invoice is stored only on the live system and hasn't been copied to this database." />
+        <Placeholder text="This order's invoice is stored only on the live system, and the live database isn't set up here." />
       );
     }
     if (fileError) return <Placeholder text={fileError} />;
@@ -215,19 +243,30 @@ const OrderViewDialog: React.FC<OrderViewDialogProps> = ({ open, order, onClose,
           </Box>
           {/* Invoice */}
           <Box sx={{ flex: 1, display: 'flex', flexDirection: 'column', minHeight: 300 }}>
-            {attachments.length > 1 && (
+            {attachments.length > 0 && (
               <Stack direction="row" spacing={1} sx={{ p: 1, borderBottom: 1, borderColor: 'divider', flexWrap: 'wrap' }}>
-                {attachments.map((a, i) => (
-                  <Chip
-                    key={a.attachment_id}
-                    icon={<FileIcon />}
-                    label={a.file_name || `File ${i + 1} (not in this database)`}
-                    color={selected?.attachment_id === a.attachment_id ? 'primary' : 'default'}
-                    variant={a.available ? 'filled' : 'outlined'}
-                    onClick={() => setSelected(a)}
-                    size="small"
-                  />
-                ))}
+                {attachmentLabels(attachments).map((label, i) => {
+                  const a = attachments[i];
+                  return (
+                    <Tooltip
+                      key={a.attachment_id}
+                      title={
+                        (a.kind === 'pod'
+                          ? 'Attached by the delivery team from the driver app'
+                          : 'Attached when the order was booked') + (a.file_name ? ` · ${a.file_name}` : '')
+                      }
+                    >
+                      <Chip
+                        icon={<FileIcon />}
+                        label={label}
+                        color={selected?.attachment_id === a.attachment_id ? 'primary' : 'default'}
+                        variant={a.available ? 'filled' : 'outlined'}
+                        onClick={() => setSelected(a)}
+                        size="small"
+                      />
+                    </Tooltip>
+                  );
+                })}
               </Stack>
             )}
             <Box sx={{ flex: 1, minHeight: 0 }}>{renderFile()}</Box>

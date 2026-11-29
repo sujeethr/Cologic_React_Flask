@@ -8,6 +8,7 @@ import os
 import logging
 from services import order_journal
 from services import order_charges
+from services import live_content
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -3093,17 +3094,47 @@ def _attach_uploaded_invoice(order_no, upload_id):
 @orders_bp.route('/secondary-orders/<int:order_id>/attachments', methods=['GET'])
 @jwt_required()
 def list_secondary_order_attachments(order_id):
-    """Attachments linked to an order. available=False when the file itself isn't in this database."""
+    """Attachments linked to an order.
+
+    source='local' when the file is in this database, 'live' when it will be fetched from
+    live's file store (UATCologicContent) on demand. available=False only when it's in
+    neither (live not configured). content_type is a guess; the file response has the real type.
+
+    kind='order' for the document attached when the order was booked (the invoice / delivery
+    challan PDF), kind='pod' for the proof of delivery the delivery team attached from the driver
+    app (a photo, linked through a comment in mutual."Comments"). Order documents come first.
+    """
     try:
         rows = db.session.execute(text('''
-            SELECT m.attachmentid, f."ContentFileName", (f."ContentFileIID" IS NOT NULL) AS available
+            SELECT m.attachmentid, f."ContentFileName", (f."ContentFileIID" IS NOT NULL) AS local_file,
+                   EXISTS (SELECT 1 FROM mutual."Comments" c WHERE c."EntityTypeID" = 301
+                           AND c."ReferenceID" = m.secondary_order_no AND c."ContentID" = m.attachmentid) AS pod,
+                   substring(f."ContentData" from 1 for 4) AS head
             FROM inventory.secondaryattachmentmaps m
             LEFT JOIN contents."ContentFiles" f ON f."ContentFileIID" = m.attachmentid
             WHERE m.secondary_order_no = :o
             ORDER BY m.secondary_attachment_iid'''), {'o': order_id}).fetchall()
-        return jsonify({'isSuccess': True, 'data': [
-            {'attachment_id': r[0], 'file_name': r[1], 'content_type': _attachment_mime(r[1]) if r[1] else None,
-             'available': bool(r[2])} for r in rows]})
+        live_ok = live_content.configured()
+
+        # The local copy of the comments isn't kept up to date by the syncs, so ask live about the rest;
+        # if live can't be asked, a photo is a delivery scan and a PDF is the booking document.
+        unknown = [r[0] for r in rows if not r[3]]
+        live_pods = live_content.live_pod_ids(order_id, unknown) if unknown else set()
+
+        def kind(r):
+            if r[3] or (live_pods is not None and r[0] in live_pods):
+                return 'pod'
+            if live_pods is not None:
+                return 'order'
+            head = bytes(r[4]) if r[4] is not None else (live_content.cached(r[0]) or b'')[:4]
+            return 'order' if not head or head.startswith(b'%PDF') else 'pod'
+
+        data = [{'attachment_id': r[0], 'file_name': r[1],
+                 'content_type': _attachment_mime(r[1]) if r[1] else None,
+                 'source': 'local' if r[2] else 'live', 'kind': kind(r),
+                 'available': bool(r[2]) or live_ok} for r in rows]
+        data.sort(key=lambda a: a['kind'] == 'pod')  # stable: order documents first
+        return jsonify({'isSuccess': True, 'data': data})
     except Exception as e:
         return jsonify({'isSuccess': False, 'message': f'Error loading attachments: {str(e)}'}), 500
 
@@ -3111,21 +3142,38 @@ def list_secondary_order_attachments(order_id):
 @orders_bp.route('/secondary-orders/<int:order_id>/attachments/<int:attachment_id>/file', methods=['GET'])
 @jwt_required()
 def get_secondary_order_attachment_file(order_id, attachment_id):
-    """Stream one attachment file. ?download=1 sends it as a download."""
+    """Stream one attachment file. ?download=1 sends it as a download.
+
+    Uses the local copy when there is one, otherwise fetches it from live's file store.
+    Base64 / data-URL files (mobile photos) are decoded, and the type comes from the bytes.
+    """
     from flask import Response
     try:
         row = db.session.execute(text('''
-            SELECT f."ContentFileName", f."ContentData"
+            SELECT m.attachmentid, f."ContentFileName", f."ContentData"
             FROM inventory.secondaryattachmentmaps m
-            JOIN contents."ContentFiles" f ON f."ContentFileIID" = m.attachmentid
+            LEFT JOIN contents."ContentFiles" f ON f."ContentFileIID" = m.attachmentid
             WHERE m.secondary_order_no = :o AND m.attachmentid = :a'''), {'o': order_id, 'a': attachment_id}).fetchone()
-        if not row or row[1] is None:
-            return jsonify({'isSuccess': False, 'message': 'File not available in this database'}), 404
-        name = row[0] or f'attachment-{attachment_id}'
+        if not row:
+            return jsonify({'isSuccess': False, 'message': 'This file is not attached to this order'}), 404
+        name, raw = row[1], row[2]
+        if raw is None:
+            try:
+                raw = live_content.fetch(attachment_id)
+            except live_content.LiveContentError as e:
+                return jsonify({'isSuccess': False, 'message': str(e)}), 502
+        data, mime = live_content.normalize(raw)
+        mime = mime or _attachment_mime(name)
+        ext = live_content.extension_for(mime)
+        if not name:
+            name = f'order-{order_id}-{attachment_id}{ext}'
+        elif ext and _attachment_mime(name) != mime:
+            name = f'{os.path.splitext(name)[0]}{ext}'  # e.g. a PDF named .jpg
         disposition = 'attachment' if request.args.get('download') else 'inline'
         safe_name = name.replace('"', '')
-        return Response(bytes(row[1]), mimetype=_attachment_mime(name),
-                        headers={'Content-Disposition': f'{disposition}; filename="{safe_name}"'})
+        return Response(data, mimetype=mime,
+                        headers={'Content-Disposition': f'{disposition}; filename="{safe_name}"',
+                                 'Access-Control-Expose-Headers': 'Content-Disposition'})
     except Exception as e:
         return jsonify({'isSuccess': False, 'message': f'Error loading file: {str(e)}'}), 500
 
