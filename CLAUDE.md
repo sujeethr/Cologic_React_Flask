@@ -143,7 +143,9 @@ Capacity, Price Check), Agreements, Vehicles (vehicle IDs + trucks + vendors, `b
 partner warehouses + vehicle stock locations; live rows: only address / coordinates / active editable, `live_locked`)), `frontend/src/components/admin/pricebook/`, API `backend/admin_api.py`
 (`/api/v1/admin/*`). The open screen is in the address (`#admin-agreements:warehouse`, `#admin-pricebook:rates`). Check after a
 change: `backend/tools/admin_check.py [screen]` (in-process, every write rolled back) and `backend/tools/colo_smoke.py [--live]`.
-The one-time form (`forms/`, `backend/tools/price_book_form.py`) is retired; `master_import.py --apply` refuses without `--force`.
+The one-time form is retired: only `forms/Cologic_Price_Book_Form_Oct2026.html` (+ `price_book_user_edits.json`, served by
+`backend/tools/price_book_server.py`) is kept as a reference until billing in CoLo is confirmed, then delete it. Its builder, the
+October bills inputs and `master_import.py` were removed 2026-12-07 (in git history before that commit).
 Plan and what is left (C: pricing / order charges on the new tables, then deactivate the old tables): `docs/price_book_schema.md`
 §4; business rules: `docs/billing_rulebook.md`. Invoices will be generated in CoLo (October's are not imported).
 **No more Total Sync** (Catch-up / Replay still upsert cities, brands, warehouses, vehicles; new local rows use the next id after

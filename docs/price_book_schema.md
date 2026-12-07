@@ -108,7 +108,7 @@ Excel seed (`CoLogic_ERP_Final.xlsx`) plus the edits file. The user can open it 
 
 **Sequence for the 2026-12-06 shape** (progress detail; the current plan is §4)
 
-Tools: `backend/tools/master_import.py <table> [--apply]` (dry run by default; `--apply` backs up the target tables to
+Tools (removed 2026-12-07, in git history): `backend/tools/master_import.py <table> [--apply]` (dry run by default; `--apply` backs up the target tables to
 `C:\Cologic_Skien\db_backups\`, imports, writes the new app ids back into the sheet) and `backend/tools/colo_smoke.py [--live]`
 (main CoLo read APIs on the running backend; `--live` adds a Catch-up preview). New tables are created next to the old ones,
 so the existing pricing (serviceitems / citypricelist / brand_contracts) keeps working until the code is switched over.
