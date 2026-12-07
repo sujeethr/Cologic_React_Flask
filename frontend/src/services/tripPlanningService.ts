@@ -58,14 +58,33 @@ export interface Vehicle {
   };
   is_assigned: boolean;
   display_name: string;
+  // From Admin › Vehicles: the name, and the truck (registration) on the planning date
+  vehicle_name?: string | null;
+  regn_no?: string | null;
+  size_name?: string | null;
+  temperature?: string | null;
+  vendor_name?: string | null;
+  brand_name?: string | null;
+  use_type?: string | null;
 }
 
 export interface TripAssignmentRequest {
   vehicle_id: string;
-  orders: string[] | number[]; // Brand group keys or order numbers
+  orders: string[] | number[]; // Brand group keys ("brand_warehouse") or order numbers
   mode: 'brand' | 'invoice';
   planning_date: string;
-  city: string;
+  warehouse_id: string;        // the Cologic warehouse being planned (the city comes from it)
+  city?: string;
+}
+
+/** A Cologic warehouse trips are planned from (migration 026): e.g. WH_Mum 01 (Mumbai + Pune), Bhiwandi Warehouse. */
+export interface PlanningWarehouse {
+  warehouse_id: number;
+  warehouse_name: string;
+  city_id: number | null;
+  city_name: string | null;
+  label: string;
+  vehicles: number;
 }
 
 export interface TripAssignmentResponse {
@@ -101,13 +120,13 @@ class TripPlanningService {
    * Get pending orders for trip planning (next day delivery)
    */
   async getPendingOrders(
-    city?: string, 
-    planningDate?: string, 
+    warehouseId?: string,
+    planningDate?: string,
     mode: 'brand' | 'invoice' = 'brand'
   ): Promise<{ orders: (PendingOrder | BrandGroup)[], count: number, planning_date: string }> {
     try {
       const params = new URLSearchParams();
-      if (city && city !== 'All') params.append('city', city);
+      if (warehouseId) params.append('warehouse_id', warehouseId);
       if (planningDate) params.append('planning_date', planningDate);
       params.append('mode', mode);
 
@@ -135,12 +154,12 @@ class TripPlanningService {
    * Get available vehicles for trip planning
    */
   async getAvailableVehicles(
-    city?: string, 
+    warehouseId?: string,
     planningDate?: string
   ): Promise<{ vehicles: Vehicle[], count: number, planning_date: string }> {
     try {
       const params = new URLSearchParams();
-      if (city && city !== 'All') params.append('city', city);
+      if (warehouseId) params.append('warehouse_id', warehouseId);
       if (planningDate) params.append('planning_date', planningDate);
 
       const response = await axios.get(
@@ -207,6 +226,17 @@ class TripPlanningService {
         message: error.response?.data?.message || 'Failed to unassign orders from trip',
         errors: error.response?.data?.errors
       };
+    }
+  }
+
+  /** Cologic warehouses trips are planned from (planning, Trips, loadout and beats pick one of these). */
+  async getWarehouses(): Promise<PlanningWarehouse[]> {
+    try {
+      const response = await axios.get(`${API_BASE_URL}/orders/trip-planning/warehouses`, { headers: this.getAuthHeaders() });
+      return response.data.isSuccess && Array.isArray(response.data.data) ? response.data.data : [];
+    } catch (error) {
+      console.error('Error fetching planning warehouses:', error);
+      return [];
     }
   }
 

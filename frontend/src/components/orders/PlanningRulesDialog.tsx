@@ -52,9 +52,9 @@ interface Option {
   label: string;
 }
 
-const emptyDraft = (city: string): Partial<PlanningRule> => ({
+const emptyDraft = (warehouseId: string): Partial<PlanningRule> => ({
   rule_type: 'pin_store',
-  city,
+  warehouse_id: Number(warehouseId) || null,
   vehicle_id: '',
   brand_id: null,
   store_id: null,
@@ -68,18 +68,22 @@ const emptyDraft = (city: string): Partial<PlanningRule> => ({
 });
 
 /** Rules the planning assistant applies before it looks at past trips. */
-const PlanningRulesDialog: React.FC<{ open: boolean; onClose: () => void; city: string; vehicles: string[] }> = ({
+const PlanningRulesDialog: React.FC<{ open: boolean; onClose: () => void; warehouseId: string; warehouseLabel: string; vehicles: string[];
+  /** vehicle ID → "name · registration", from the planning vehicle list */
+  labels?: Record<string, string> }> = ({
   open,
   onClose,
-  city,
+  warehouseId,
+  warehouseLabel,
   vehicles,
+  labels = {},
 }) => {
   const [rules, setRules] = useState<PlanningRule[]>([]);
   const [types, setTypes] = useState<Array<{ type: string; label: string }>>([]);
   const [brands, setBrands] = useState<Option[]>([]);
   const [storeOptions, setStoreOptions] = useState<Option[]>([]);
   const [storeQuery, setStoreQuery] = useState('');
-  const [draft, setDraft] = useState<Partial<PlanningRule>>(emptyDraft(city));
+  const [draft, setDraft] = useState<Partial<PlanningRule>>(emptyDraft(warehouseId));
   const [selectedStore, setSelectedStore] = useState<Option | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -88,21 +92,21 @@ const PlanningRulesDialog: React.FC<{ open: boolean; onClose: () => void; city: 
   const brandName = useMemo(() => new Map(brands.map((b) => [String(b.id), b.label])), [brands]);
 
   const load = useCallback(async () => {
-    if (!city) return;
+    if (!warehouseId) return;
     setLoading(true);
     setError('');
     try {
-      setRules(await planningService.listRules(city));
+      setRules(await planningService.listRules(warehouseId));
     } catch (e: any) {
       setError(e.message);
     } finally {
       setLoading(false);
     }
-  }, [city]);
+  }, [warehouseId]);
 
   useEffect(() => {
     if (!open) return;
-    setDraft(emptyDraft(city));
+    setDraft(emptyDraft(warehouseId));
     setSelectedStore(null);
     load();
     planningService.ruleTypes().then(setTypes).catch(() => undefined);
@@ -110,7 +114,7 @@ const PlanningRulesDialog: React.FC<{ open: boolean; onClose: () => void; city: 
       .get(`${API_BASE_URL}/orders/dropdown/brands`, { headers: authHeaders() })
       .then((r) => setBrands((r.data.data || []).map((b: any) => ({ id: Number(b.Key), label: b.Value }))))
       .catch(() => undefined);
-  }, [open, city, load]);
+  }, [open, warehouseId, load]);
 
   // Store search (by name or locality)
   useEffect(() => {
@@ -194,7 +198,7 @@ const PlanningRulesDialog: React.FC<{ open: boolean; onClose: () => void; city: 
     try {
       const body: Partial<PlanningRule> = {
         rule_type: draft.rule_type,
-        city,
+        warehouse_id: Number(warehouseId) || null,
         vehicle_id: draft.vehicle_id,
         priority: draft.priority ?? 100,
         active: true,
@@ -207,7 +211,7 @@ const PlanningRulesDialog: React.FC<{ open: boolean; onClose: () => void; city: 
         on_date: needs.includes('date') ? draft.on_date || null : null,
       };
       await planningService.createRule(body);
-      setDraft(emptyDraft(city));
+      setDraft(emptyDraft(warehouseId));
       setSelectedStore(null);
       load();
     } catch (e: any) {
@@ -220,7 +224,7 @@ const PlanningRulesDialog: React.FC<{ open: boolean; onClose: () => void; city: 
   return (
     <Dialog open={open} onClose={onClose} maxWidth="lg" fullWidth>
       <DialogTitle>
-        Planning rules · {city}
+        Planning rules · {warehouseLabel}
         <Typography variant="body2" color="text.secondary">
           Suggest applies these first (lowest priority number first); past trips only fill the gaps. Restrictions and
           limits also apply to suggestions from past trips.
@@ -240,7 +244,7 @@ const PlanningRulesDialog: React.FC<{ open: boolean; onClose: () => void; city: 
           </Box>
         ) : rules.length === 0 ? (
           <Alert severity="info" sx={{ mb: 2 }}>
-            No rules for {city} yet. Suggestions come from past trips only.
+            No rules for {warehouseLabel} yet. Suggestions come from past trips only.
           </Alert>
         ) : (
           <TableContainer component={Paper} variant="outlined" sx={{ mb: 3 }}>
@@ -264,7 +268,7 @@ const PlanningRulesDialog: React.FC<{ open: boolean; onClose: () => void; city: 
                     </TableCell>
                     <TableCell>{r.type_label}</TableCell>
                     <TableCell>
-                      <Chip size="small" label={r.vehicle_id} />
+                      <Chip size="small" label={(r.vehicle_id && labels[r.vehicle_id]) || r.vehicle_id} />
                     </TableCell>
                     <TableCell>{describe(r)}</TableCell>
                     <TableCell align="right">{r.priority}</TableCell>
@@ -293,7 +297,7 @@ const PlanningRulesDialog: React.FC<{ open: boolean; onClose: () => void; city: 
             <Select
               label="Rule"
               value={draft.rule_type}
-              onChange={(e) => setDraft({ ...emptyDraft(city), rule_type: e.target.value, vehicle_id: draft.vehicle_id })}
+              onChange={(e) => setDraft({ ...emptyDraft(warehouseId), rule_type: e.target.value, vehicle_id: draft.vehicle_id })}
             >
               {types.map((t) => (
                 <MenuItem key={t.type} value={t.type}>
@@ -302,12 +306,12 @@ const PlanningRulesDialog: React.FC<{ open: boolean; onClose: () => void; city: 
               ))}
             </Select>
           </FormControl>
-          <FormControl size="small" sx={{ minWidth: 160 }}>
+          <FormControl size="small" sx={{ minWidth: 240 }}>
             <InputLabel>Vehicle</InputLabel>
             <Select label="Vehicle" value={draft.vehicle_id || ''} onChange={(e) => setDraft({ ...draft, vehicle_id: e.target.value })}>
               {vehicles.map((v) => (
                 <MenuItem key={v} value={v}>
-                  {v}
+                  {labels[v] || v}
                 </MenuItem>
               ))}
             </Select>

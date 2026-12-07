@@ -31,6 +31,7 @@ export interface BeatAssignment {
   assignment_date: string;
   status: 'assigned' | 'accepted' | 'in_progress' | 'completed' | 'cancelled';
   trip_city: string;
+  warehouse_name?: string | null;
   trip_type: string;
   assigned_at?: string;
   accepted_at?: string;
@@ -205,6 +206,7 @@ class BeatManagementService {
     search?: string;
     status?: string;
     city?: string;
+    warehouse_id?: string;   // the trip's Cologic warehouse, or All
     assignment_date?: string;
     user_id?: number;
   } = {}): Promise<BeatsResponse> {

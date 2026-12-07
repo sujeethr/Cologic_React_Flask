@@ -142,6 +142,10 @@ class Store(db.Model):
     latitude = db.Column('latitude', db.Numeric(12, 8))
     longitude = db.Column('longitude', db.Numeric(12, 8))
     google_place_id = db.Column('google_place_id', db.String(255))
+    # The table is also "locations" (027): 1 Cologic warehouse, 2 customer warehouse, 3 store, 4 other address.
+    # Store screens / matching use STORE_TYPE only.
+    location_type_id = db.Column('location_type_id', db.SmallInteger, default=3)
+    STORE_TYPE = 3
     
     def to_dict(self):
         return {
@@ -427,9 +431,16 @@ class Trip(db.Model):
     assigned_driver = db.Column('assigned_driver', db.Integer, db.ForeignKey('inventory.appusers.user_id'))
     trip_status = db.Column('trip_status', db.Text, default='planned')   # live text, never updated
     status_id = db.Column('status_id', db.SmallInteger)                    # services/statuses.py (local-only)
-    
+    warehouse_id = db.Column('warehouse_id', db.Integer)                   # Cologic warehouse it leaves from (local, 026)
+
     # Relationships
     driver = db.relationship('AppUser', foreign_keys=[assigned_driver], backref='assigned_trips')
+    warehouse = db.relationship('Warehouse', primaryjoin='foreign(Trip.warehouse_id) == Warehouse.warehouse_id', viewonly=True)
+
+    @property
+    def city_name(self):
+        """The trip's city: its warehouse's city (026), else the old trip_city text."""
+        return (self.warehouse.warehouse_parent_city if self.warehouse else None) or self.trip_city
     orders = db.relationship('SecondaryOrder', 
                            foreign_keys=[SecondaryOrder.trip_assigned],
                            primaryjoin='Trip.trip_id == SecondaryOrder.trip_assigned',
@@ -439,12 +450,14 @@ class Trip(db.Model):
         return {
             'trip_id': self.trip_id,
             'trip_date': self.trip_date.isoformat() if self.trip_date else None,
-            'trip_city': self.trip_city,
+            'trip_city': self.city_name,
+            'warehouse_name': self.warehouse.warehouse_name if self.warehouse else None,
             'trip_type': self.trip_type,
             'trip_vehicle_id': self.trip_vehicle_id,
             'assigned_driver': self.assigned_driver,
             'trip_status': self.trip_status,
             'status_id': self.status_id,
+            'warehouse_id': self.warehouse_id,
             'status': _status_label('trip', self.status_id, None),
             'driver_name': self.driver.name if self.driver else None,
             'driver_phone': self.driver.phone if self.driver else None,
@@ -465,8 +478,9 @@ class Vehicle(db.Model):
     vehicleownership = db.Column('vehicleownership', db.Text)
     city = db.Column('city', db.Text)
     city_id = db.Column('city_id', db.Integer)
-    warehouse_id = db.Column('warehouse_id', db.Integer)
-    
+    warehouse_id = db.Column('warehouse_id', db.Integer)            # live's vehicle stock location
+    home_warehouse_id = db.Column('home_warehouse_id', db.Integer)  # Cologic warehouse it works from (local, 026)
+
     def to_dict(self, trip_info=None):
         return {
             'vehicleiid': self.vehicleiid,
@@ -478,6 +492,7 @@ class Vehicle(db.Model):
             'city': self.city,
             'city_id': self.city_id,
             'warehouse_id': self.warehouse_id,
+            'home_warehouse_id': self.home_warehouse_id,
             'trip_info': trip_info,
             'is_assigned': trip_info is not None,
             'display_name': f"{self.vehiclename} ({self.vehicleid})" if self.vehiclename else self.vehicleid

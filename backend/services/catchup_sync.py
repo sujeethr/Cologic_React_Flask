@@ -25,7 +25,7 @@ Local-only tables are never touched (apart from trip_assignments of removed trip
 from datetime import date
 
 import psycopg2.extras
-from services import statuses
+from services import statuses, master_etl
 from psycopg2 import sql
 
 from services import total_sync
@@ -89,6 +89,7 @@ def _copy(lc, live_conn, table, where, params):
     if managed:
         mi = {i for i, c in enumerate(cols) if c in managed}
         rows = [tuple(None if i in mi else v for i, v in enumerate(r)) for r in rows]
+    rows = master_etl.map_rows(table, cols, rows)   # live ids taken by CoLo's own rows -> CoLo ids
     if rows:
         upd = [c for c in cols if c != pk and c not in managed]
         conflict = sql.SQL('ON CONFLICT ({}) DO UPDATE SET {}').format(
@@ -113,6 +114,7 @@ def run(local_conn, live_conn, d_from: date, dry_run=True, log=print):
         lc.execute('SET LOCAL session_replication_role = replica')
         lc.execute('SET LOCAL statement_timeout = 0')
 
+        master_etl.begin(lc, live_conn, log)   # CoLo ids for live rows colliding with CoLo's own
         # 1. masters
         masters = []
         for t in MASTER_TABLES:
@@ -204,6 +206,7 @@ def run(local_conn, live_conn, d_from: date, dry_run=True, log=print):
             'removed': removed, 'copied': copied, 'state_tables': state,
             'orphan_references': orphans,
         }
+        result['master_etl'] = master_etl.run(lc, log)   # CoLo's corrections to live's master data
         result['status_refresh'] = statuses.refresh_from_text(lc)   # numeric statuses from live's text
         if dry_run:
             local_conn.rollback()

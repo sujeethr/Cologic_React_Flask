@@ -53,6 +53,13 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
 - **Order journal** (`inventory.orderjournal`) is the order's history; the app writes entries the way
   live does via `backend/services/order_journal.py` (booked / assigned a trip / removed from trip /
   dispatched / delivered / reached destination). Journal numbers = max + 1 under an advisory lock.
+- **Warehouse, not city** (2026-12-07, migration 026, `backend/services/operating_warehouses.py`): trips are planned and run per
+  Cologic warehouse (`wh_type = 'own'`); the city is derived from the warehouse. `trips.warehouse_id`, `vehicles.home_warehouse_id`
+  (live's `vehicles.warehouse_id` stays the vehicle stock location) and `planning_rules.warehouse_id` are local; secondary orders
+  use `origin_warehouse_id`. WH_Mum 01 (1) serves Mumbai + Pune; Bhiwandi Warehouse (113) is the old MumbaiB2B. Trip Planning,
+  Vehicle Assignment, rules / Suggest, Trips, Driver Assignment (beats), Loadout and Admin › Vehicles pick a warehouse
+  (`GET /orders/trip-planning/warehouses`, `warehouse_id` params); brand group keys are `brand_warehouse`. Don't add new
+  filters on `trip_city` / `order_city` / `vehicles.city` text.
 - Warehouse city comes from `warehouses.warehouse_parent_city_id` → `cities` (the text column
   `warehouse_parent_city` was dropped locally; `Warehouse.warehouse_parent_city` is now a property).
 - Order attachments: `inventory.secondaryattachmentmaps.attachmentid` → `contents."ContentFiles"`
@@ -68,8 +75,18 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
   and columns are kept. See `SCHEMA_COMPARISON.md`.
 - **Replay from date** rewinds local data and stock to a date and brings live's orders from that
   date **up to today** back as Accepted practice orders (with their "booked" journal entries).
-- **Catch-up from date** resets everything from a date (incl. older orders worked on after it) to
+- **Catch-up from date** (screen name: **"Roll back and refresh from live"**) resets everything from a date (incl. older orders worked on after it) to
   live's current state. Finish practice with Catch-up from the replay's date.
+- **Master-data ETL** (`backend/services/master_etl.py`, `TRANSFORMS` ETL01, ETL02 …): CoLo's corrections to live's master
+  data, run at the end of every Catch-up / Replay / Total Sync (and `backend/tools/master_etl.py [--apply]`). Idempotent and
+  guarded by name. ETL01 merges city MumbaiB2B (6) into Mumbai (4); ETL02 puts warehouse 113 in Mumbai; ETL03 keeps ids of
+  rows created in CoLo (`brands.colo_created`, ids 40–60 + new ones max + 1): `master_etl.begin()` runs before a sync writes,
+  gives a live row whose id is taken the next free id (`inventory.etl_id_map`), and `map_rows()` in every copy path switches
+  that row and live rows pointing at it; colo_created rows are never deleted as missing. Covers cities (Ahmedabad 7),
+  brands and warehouses (WH_Ahm 01 292); Admin-created rows are flagged. ETL04 marks test brands inactive; ETL05: a customer (partner)
+  warehouse from live is active (`warehouses.active`, local) only when used = a primary order picked up from it (intercity
+  deliveries to be added), else idle; CoLo-added ones are left to the user; a primary-order booking activates its origin; ETL06 trims warehouse names; ETL07 hides 7 unused vehicle-type warehouses; ETL08 lists new live vehicle IDs; ETL09 fills trips / vehicles / planning rules' warehouse where empty (trip: its orders' warehouse, else the vehicle's home; vehicle: its trips', else its city's main warehouse) and makes city text follow city ids; ETL10 adds new own / partner warehouses as locations (ETL03 also protects CoLo store / location ids).
+  All live and CoLo brands are kept (no merging). Add new fixes there.
 - Real runs are logged in `inventory.sync_history`; the page shows an active replay and pre-fills
   Catch-up's date. Backups: `C:\Cologic_Skien\db_backups\` (`pg_restore … --clean --if-exists`).
 
@@ -87,7 +104,7 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
 - **Invoice extraction**: Vertex AI `gemini-2.5-flash-lite` (`backend/config/vertex_ai_config.py`;
   2.0-flash was retired); the prompt lives in `inventory.settings` (`VERTEX_SECONDARY_PROMPT`).
 
-- **Contract Management** (price book): `backend/contracts.py`, `frontend/src/components/contracts/`
+- **Old price book** (its screens were retired 2026-12-06; pricing still runs on it until the switch-over): `backend/contracts.py`, `frontend/src/components/contracts/PriceCheckTab.tsx`
   (Items, City Rates, Rate Contracts, Contracts tabs); schema in `migrations/002_price_book.sql`.
   Items have `pricing_type` contract | rate (ad-hoc) | market, a unit, an "over the allowance" ad-hoc
   item and (per-drop items) vehicle types. City rates and rate contracts are dated rows (empty to_date =
@@ -116,6 +133,38 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
 
 Local-only tables the syncs never touch: `sync_history`, `planning_rules`, `assistant_audit_log`,
 `trip_assignments` (route plans; cleared for trips that syncs reset), `store_geocodes`, plus contracts, price lists etc.
+
+## Price book → CoLo (tables and screens done 2026-12-06; switch-over next)
+
+The CoLo DB is the source of truth. Tables: migrations 006–021 (price_lookups, transport_* / warehouse_* resources, add-ons,
+bundles, city rates, agreements + lines, service_terms, storage_capacity, fleet_vehicles; brands.customer_code / billing_*).
+Screens: **Admin Operations** menu (Customers, Cities & Warehouses, Price Book (Categories, Transport, Warehouse, City Rates &
+Capacity, Price Check), Agreements, Vehicles (vehicle IDs + trucks + vendors, `backend/vehicles_api.py` at `/api/v1/admin/fleet`, `VehiclePicker.tsx`; docs/vehicle_schema.md; Trip Planning / Vehicle Assignment / Trips show name + the truck on the date via `vehicles_api.vehicle_extras()` and `trips_api`, searchable by registration), Distribution – Stores (`StoresManagement`), Distribution – Warehouses (customers'
+partner warehouses + vehicle stock locations; live rows: only address / coordinates / active editable, `live_locked`)), `frontend/src/components/admin/pricebook/`, API `backend/admin_api.py`
+(`/api/v1/admin/*`). The open screen is in the address (`#admin-agreements:warehouse`, `#admin-pricebook:rates`). Check after a
+change: `backend/tools/admin_check.py [screen]` (in-process, every write rolled back) and `backend/tools/colo_smoke.py [--live]`.
+The one-time form (`forms/`, `backend/tools/price_book_form.py`) is retired; `master_import.py --apply` refuses without `--force`.
+Plan and what is left (C: pricing / order charges on the new tables, then deactivate the old tables): `docs/price_book_schema.md`
+§4; business rules: `docs/billing_rulebook.md`. Invoices will be generated in CoLo (October's are not imported).
+**No more Total Sync** (Catch-up / Replay still upsert cities, brands, warehouses, vehicles; new local rows use the next id after
+the table's highest; live creating the same id later would overwrite ours).
+
+## Transport: quote → trip → bill (phase 1 built 2026-12-07)
+
+Point-to-point trucks for customers, separate from distribution trips (`inventory.trips`). Menu **Transport** (Sales Dashboard,
+Quotes, Trip Board, Rate Approvals, Transport Billing, Transport Settings), `frontend/src/components/transport/`, API
+`backend/transport_api.py` at `/api/v1/transport`, rules / price-book pricing / e-way bill adapter in `backend/services/transport/`,
+tables in migration 027. Rules from the developer brief (`primary-transport-quote-to-bill-react-brief.md`) copied as is; design
+`docs/transport_trips_design.md`; every call taken while building, with alternatives: `docs/transport_decisions.md`.
+- **Locations = stores repurposed**: `inventory.locations` is a view over `stores` with `location_type_id` (1 Cologic warehouse,
+  2 customer warehouse, 3 store, 4 other address). Anything about retail stores (store screens, order matching, geocoding)
+  must filter `location_type_id = 3` (`Store.STORE_TYPE`).
+- Transport trips carry `city_id` (the pickup's city), not a warehouse. Rate check, buckets, money: `services/transport/rules.py`.
+  Rate and extras come from the price book (agreement > city rate > truck rate; market add-ons at actuals).
+- CoLo roles (`colo_roles`, `colo_login_roles`; admin@cologic.com = Admin + Transport approver) decide rate approvals; screens
+  are open to all until "Limit screens by role" is on. E-way bill generate / verify refuse until a GST provider is set up.
+- Check: `backend/tools/transport_check.py` (brief's acceptance tests, one rolled-back transaction with an isolation guard).
+  Note `admin_check`-style "commit = flush" harnesses lose earlier work when the API rolls back on a refusal; use savepoints.
 
 ## Known gaps / ideas not done yet
 

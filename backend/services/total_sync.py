@@ -21,7 +21,7 @@ import time
 
 import psycopg2
 
-from services import statuses
+from services import statuses, master_etl
 import psycopg2.extras
 from psycopg2 import sql
 from psycopg2.extensions import register_adapter
@@ -196,6 +196,7 @@ def _sync_table(lc, live_conn, table, plan, log, delete_missing=True):
             break
         if managed_idx:
             rows = [tuple(None if i in managed_idx else v for i, v in enumerate(r)) for r in rows]
+        rows = master_etl.map_rows(table, cols, rows)   # live ids taken by CoLo's own rows -> CoLo ids
         psycopg2.extras.execute_values(lc, insert_str, rows, page_size=1000)
         if pk and delete_missing:
             psycopg2.extras.execute_values(lc, 'INSERT INTO _live_keys (k) VALUES %s',
@@ -205,9 +206,12 @@ def _sync_table(lc, live_conn, table, plan, log, delete_missing=True):
 
     deleted = 0
     if pk and delete_missing:
+        lc.execute(sql.SQL('SELECT 1 FROM information_schema.columns WHERE table_schema = %s AND table_name = %s '
+                           "AND column_name = 'colo_created'"), (SCHEMA, table))
+        keep_colo = sql.SQL(' AND NOT t.colo_created') if lc.fetchone() else sql.SQL('')   # rows created in CoLo stay
         lc.execute(sql.SQL('DELETE FROM {} t WHERE NOT EXISTS '
-                           '(SELECT 1 FROM _live_keys k WHERE k.k = t.{})').format(
-            tbl, sql.Identifier(pk)))
+                           '(SELECT 1 FROM _live_keys k WHERE k.k = t.{}){}').format(
+            tbl, sql.Identifier(pk), keep_colo))
         deleted = lc.rowcount
         lc.execute('DROP TABLE _live_keys')
     log(f'  {table}: {n} rows from live, {deleted} local rows removed')
@@ -276,6 +280,7 @@ def execute(local_conn, live_conn, log=print):
     try:
         lc.execute("SET LOCAL session_replication_role = replica")
         lc.execute("SET LOCAL statement_timeout = 0")
+        master_etl.begin(lc, live_conn, log)
         for t in SYNC_TABLES:
             plan = _table_plan(lc, live_conn.cursor(), t)
             n, deleted = _sync_table(lc, live_conn, t, plan, log)
@@ -284,6 +289,7 @@ def execute(local_conn, live_conn, log=print):
                             'preserved_local_columns': plan['local_only_cols']})
         _bump_sequences(lc, log)
         orphans = _orphan_report(lc)
+        etl = master_etl.run(lc, log)   # CoLo's corrections to live's master data
         status_refresh = statuses.refresh_from_text(lc)   # numeric statuses from live's text
         log(f'Statuses refreshed: {status_refresh}')
         local_conn.commit()
@@ -298,5 +304,6 @@ def execute(local_conn, live_conn, log=print):
         'total_records_synced': sum(r['records_synced'] for r in results),
         'total_records_removed': sum(r['records_removed'] for r in results),
         'orphan_references': orphans,
+        'master_etl': etl,
         'duration_seconds': round(time.time() - started, 1),
     }

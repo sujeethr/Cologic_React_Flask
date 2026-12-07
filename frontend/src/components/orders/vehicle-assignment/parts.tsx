@@ -239,10 +239,11 @@ export const VehicleTile: React.FC<VehicleTileProps> = ({
         <LocalShipping sx={{ fontSize: 20, color: accent, mt: 0.25 }} />
         <Box sx={{ flex: 1, minWidth: 0 }}>
           <Typography variant="body2" fontWeight={700} noWrap sx={{ letterSpacing: 0.3 }}>
-            {vehicle.vehicleid}
+            {vehicle.vehicle_name || vehicle.vehicleid}
           </Typography>
           <Typography variant="caption" color="text.secondary" noWrap component="div">
-            {[vehicle.vehicletype, vehicle.vehiclecapacity ? `${vehicle.vehiclecapacity} kg` : null, vehicle.vehicleownership]
+            {[vehicle.regn_no || 'no truck', vehicle.size_name || vehicle.vehicletype, vehicle.temperature,
+              vehicle.brand_name || vehicle.vendor_name || vehicle.vehicleownership]
               .filter(Boolean)
               .join(' · ')}
           </Typography>

@@ -71,3 +71,6 @@ backend/config/credentials/*.json
 
 # Order attachment files fetched from live (customer invoices; never commit)
 backend/cache/
+
+# Price book forms (customer rates and billing)
+forms/

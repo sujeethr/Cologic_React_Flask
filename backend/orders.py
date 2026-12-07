@@ -9,6 +9,7 @@ import logging
 from services import order_journal
 from services import order_charges
 from services import statuses
+from services import operating_warehouses
 from services import live_content
 
 # Configure logging
@@ -890,6 +891,7 @@ def get_dropdown_stores():
         if detailed:
             # Return full store details for stores management
             query = db.session.query(Store).filter(
+                Store.location_type_id == Store.STORE_TYPE,   # locations of other types are not stores
                 Store.store_name.isnot(None),
                 Store.store_name != ''
             )
@@ -899,6 +901,7 @@ def get_dropdown_stores():
                 Store.store_id.label('Key'),
                 Store.store_name.label('Value')
             ).filter(
+                Store.location_type_id == Store.STORE_TYPE,
                 Store.store_name.isnot(None),
                 Store.store_name != ''
             )
@@ -1211,6 +1214,13 @@ def get_product_batches(sku_id):
 
 # ==================== TRIP PLANNING ENDPOINTS ====================
 
+@orders_bp.route('/trip-planning/warehouses', methods=['GET'])
+@jwt_required()
+def get_planning_warehouses():
+    """Cologic warehouses trips are planned from (the city is derived from the warehouse)."""
+    return jsonify({'isSuccess': True, 'data': operating_warehouses.list_all()})
+
+
 @orders_bp.route('/trip-planning/pending-orders', methods=['GET'])
 @jwt_required()
 def get_pending_orders_for_trip_planning():
@@ -1218,10 +1228,11 @@ def get_pending_orders_for_trip_planning():
     try:
         # Get query parameters
         city = request.args.get('city', '', type=str)
+        warehouse_id = operating_warehouses.arg(request.args)   # plan per Cologic warehouse (city derived from it)
         planning_date = request.args.get('planning_date', '', type=str)
         planning_mode = request.args.get('mode', 'brand', type=str)  # 'brand' or 'invoice'
-        
-        print(f"🚚 Getting pending orders for trip planning: city='{city}', mode={planning_mode}")
+
+        print(f"🚚 Getting pending orders for trip planning: warehouse={warehouse_id} city='{city}', mode={planning_mode}")
         
         # Base query for ALL pending orders (no date filter)
         query = db.session.query(
@@ -1238,24 +1249,26 @@ def get_pending_orders_for_trip_planning():
             SecondaryOrder.status_id.in_(statuses.PLANNABLE + statuses.ON_TRIP_OPEN)
         )
         
-        # Apply city filter if provided
-        if city and city != 'All':
+        if warehouse_id:
+            query = query.filter(SecondaryOrder.origin_warehouse_id == warehouse_id)
+        elif city and city != 'All':
             query = query.filter(SecondaryOrder.order_city == city)
-        
+
         # Execute query
         results = query.all()
-        
+
         if planning_mode == 'brand':
             # Group by brand and city, return aggregated data
             brand_groups = {}
             for order, brand_name, store_name in results:
-                key = f"{order.order_brand}_{order.order_city}"
+                key = f"{order.order_brand}_{order.origin_warehouse_id}"   # brand + warehouse it ships from
                 if key not in brand_groups:
                     brand_groups[key] = {
                         'group_key': key,
                         'brand_id': order.order_brand,
                         'brand_name': brand_name or 'Unknown Brand',
                         'city': order.order_city,
+                        'warehouse_id': order.origin_warehouse_id,
                         'order_count': 0,
                         'total_quantity': 0,
                         'order_numbers': [],
@@ -1271,7 +1284,7 @@ def get_pending_orders_for_trip_planning():
             # Charges (estimate until a vehicle is known), summed per brand group
             group_nos = {}
             for order, _b, _s in results:
-                group_nos.setdefault(f"{order.order_brand}_{order.order_city}", []).append(order.order_no)
+                group_nos.setdefault(f"{order.order_brand}_{order.origin_warehouse_id}", []).append(order.order_no)
             try:
                 charges = order_charges.charges_for([o.order_no for o, _b, _s in results])
             except Exception as e:
@@ -1303,6 +1316,7 @@ def get_pending_orders_for_trip_planning():
                     'store_id': order.store_id,
                     'store_name': store_name or 'Unknown Store',
                     'city': order.order_city,
+                    'warehouse_id': order.origin_warehouse_id,
                     'locality': order.order_locality,
                     'quantity': order.order_qty or 0,
                     'delivery_date': order.delivery_reqd_date.strftime('%Y-%m-%d') if order.delivery_reqd_date else '',
@@ -1334,31 +1348,30 @@ def get_available_vehicles():
     """Get available vehicles for trip planning in a specific city"""
     try:
         city = request.args.get('city', '', type=str)
+        warehouse_id = operating_warehouses.arg(request.args)
         planning_date = request.args.get('planning_date', '', type=str)
-        
-        print(f"🚛 Getting available vehicles for city='{city}'")
-        
-        # Get all vehicles in the city
+
+        print(f"🚛 Getting available vehicles for warehouse={warehouse_id} city='{city}'")
+
+        # Vehicles working from the warehouse (vehicles.home_warehouse_id)
         vehicles_query = db.session.query(Vehicle)
-        
-        if city and city != 'All':
+        if warehouse_id:
+            vehicles_query = vehicles_query.filter(Vehicle.home_warehouse_id == warehouse_id)
+        elif city and city != 'All':
             vehicles_query = vehicles_query.filter(Vehicle.city == city)
-        
-        vehicles = vehicles_query.all()
-        
-        # Get all existing trips with orders (no date filter)
-        existing_trips_query = db.session.query(
-            Trip.trip_vehicle_id,
-            Trip.trip_id,
-            func.count(SecondaryOrder.order_no).label('orders_count')
-        ).outerjoin(
-            SecondaryOrder, Trip.trip_id == SecondaryOrder.trip_assigned
-        )
-        
-        if city and city != 'All':
-            existing_trips_query = existing_trips_query.filter(Trip.trip_city == city)
-        
-        existing_trips = existing_trips_query.group_by(Trip.trip_vehicle_id, Trip.trip_id).all()
+        vehicles = vehicles_query.order_by(Vehicle.vehicleid).all()
+
+        # A vehicle's trip on the planning date (default tomorrow), from this warehouse: the trip that
+        # assign-trip adds orders to (same vehicle + same date)
+        existing_trips = db.session.execute(text('''
+            SELECT DISTINCT ON (t.trip_vehicle_id) t.trip_vehicle_id, t.trip_id, COUNT(s.order_no) AS orders_count
+              FROM inventory.trips t
+              LEFT JOIN inventory.secondaryorders s ON s.trip_assigned = t.trip_id
+             WHERE (CAST(:wh AS INTEGER) IS NULL OR t.warehouse_id = :wh)
+               AND t.trip_date::date = COALESCE(CAST(:d AS DATE), CURRENT_DATE + 1)
+             GROUP BY t.trip_vehicle_id, t.trip_id
+             ORDER BY t.trip_vehicle_id, t.trip_id DESC'''),
+            {'wh': warehouse_id, 'd': planning_date or None}).fetchall()
         
         # Create lookup for trip info
         trip_lookup = {trip.trip_vehicle_id: {'trip_id': trip.trip_id, 'orders_count': trip.orders_count} 
@@ -1373,18 +1386,27 @@ def get_available_vehicles():
         for t in trip_lookup.values():
             t['charge'] = totals.get(t['trip_id'])
 
-        # Prepare vehicle data
+        # Prepare vehicle data: name and truck (registration) from Admin › Vehicles; inactive vehicles left out
+        from vehicles_api import vehicle_extras
+        extras = vehicle_extras(planning_date or None)
         available_vehicles = []
         for vehicle in vehicles:
+            x = extras.get(vehicle.vehicleid, {})
+            if x.get('active') is False:
+                continue
             trip_info = trip_lookup.get(vehicle.vehicleid)
             vehicle_data = vehicle.to_dict(trip_info)
+            for k in ('vehicle_name', 'regn_no', 'size_name', 'temperature', 'vendor_name', 'brand_name', 'use_type'):
+                vehicle_data[k] = x.get(k)
+            vehicle_data['display_name'] = ' · '.join(v for v in (x.get('vehicle_name') or vehicle.vehicleid, x.get('regn_no')) if v)
             available_vehicles.append(vehicle_data)
         
         return jsonify({
             'isSuccess': True,
             'data': available_vehicles,
             'count': len(available_vehicles),
-            'city': city
+            'city': city,
+            'warehouse_id': warehouse_id
         })
         
     except Exception as e:
@@ -1409,7 +1431,8 @@ def assign_orders_to_trip():
         planning_mode = data.get('mode', 'brand')
         planning_date = data.get('planning_date')
         city = data.get('city')
-        
+        warehouse = operating_warehouses.get(operating_warehouses.arg(data))
+
         print(f"📋 Parsed request: vehicle_id={vehicle_id}, orders={orders}, mode={planning_mode}, city={city}")
         
         if not vehicle_id or not orders:
@@ -1455,11 +1478,14 @@ def assign_orders_to_trip():
             max_trip_id = db.session.query(db.func.max(Trip.trip_id)).scalar() or 0
             next_trip_id = max_trip_id + 1
             
-            # Create new trip
+            # Create new trip: from the planning warehouse (else the vehicle's home); city text = that warehouse's city
+            if not warehouse and vehicle.home_warehouse_id:
+                warehouse = operating_warehouses.get(vehicle.home_warehouse_id)
             trip = Trip(
                 trip_id=next_trip_id,
                 trip_date=tomorrow,
-                trip_city=city or vehicle.city,
+                warehouse_id=warehouse['warehouse_id'] if warehouse else None,
+                trip_city=(warehouse or {}).get('city_name') or city or vehicle.city,
                 trip_type='Secondary Order Delivery',
                 trip_vehicle_id=vehicle_id,
                 assigned_driver=None,  # Driver will be assigned later
@@ -1477,14 +1503,17 @@ def assign_orders_to_trip():
             for group_key in orders:
                 try:
                     print(f"📋 Processing group_key: '{group_key}'")
-                    brand_id, group_city = group_key.split('_', 1)
+                    brand_id, group_place = group_key.split('_', 1)
                     brand_id = int(brand_id)
-                    print(f"🎯 Parsed: brand_id={brand_id}, group_city='{group_city}'")
-                    
-                    # Find all pending orders for this brand in this city (relaxed filters for debugging)
+                    print(f"🎯 Parsed: brand_id={brand_id}, group='{group_place}'")
+
+                    # All pending orders of this brand shipping from this warehouse (key "brand_warehouse";
+                    # an older "brand_city" key still works)
+                    place_filter = (SecondaryOrder.origin_warehouse_id == int(group_place)) if group_place.isdigit() \
+                        else (SecondaryOrder.order_city == group_place)
                     brand_orders = db.session.query(SecondaryOrder).filter(
                         SecondaryOrder.order_brand == brand_id,
-                        SecondaryOrder.order_city == group_city,
+                        place_filter,
                         SecondaryOrder.trip_assigned.is_(None),  # Only check if not already assigned
                         SecondaryOrder.status_id.in_(statuses.PLANNABLE)  # Accepted only (Uploaded needs Accept first)
                     ).all()
@@ -2014,8 +2043,8 @@ def get_all_stores():
         salesman_name = request.args.get('salesman_name', '', type=str)
         search = request.args.get('search', '', type=str)
         
-        # Build query
-        query = db.session.query(Store)
+        # Build query (stores only; warehouses / addresses are other location types)
+        query = db.session.query(Store).filter(Store.location_type_id == Store.STORE_TYPE)
         
         # Apply filters
         if status:
@@ -2394,10 +2423,10 @@ def get_geocoding_status():
                        AND NOT (latitude = 0 AND longitude = 0)
                        AND NOT (latitude BETWEEN -0.001 AND 0.001 AND longitude BETWEEN -0.001 AND 0.001)
                   THEN 1 END) as geocoded,
-            (SELECT COUNT(*) FROM inventory.stores) as total_stores_in_db,
-            (SELECT COUNT(*) FROM inventory.stores WHERE address IS NULL OR TRIM(address) = '') as stores_without_address
+            (SELECT COUNT(*) FROM inventory.stores WHERE location_type_id = 3) as total_stores_in_db,
+            (SELECT COUNT(*) FROM inventory.stores WHERE location_type_id = 3 AND (address IS NULL OR TRIM(address) = '')) as stores_without_address
         FROM inventory.stores
-        WHERE (address IS NOT NULL AND TRIM(address) != '')
+        WHERE location_type_id = 3 AND (address IS NOT NULL AND TRIM(address) != '')
         """
         
         result = db.session.execute(text(query)).fetchone()

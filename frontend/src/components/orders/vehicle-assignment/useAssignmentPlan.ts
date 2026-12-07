@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   tripPlanningService,
+  PlanningWarehouse,
   PendingOrder,
   BrandGroup,
   Vehicle,
@@ -74,9 +75,10 @@ const tomorrowIso = () => {
  */
 export function useAssignmentPlan() {
   const [mode, setMode] = useState<Mode>('brand');
-  const [city, setCity] = useState('');
+  const [warehouse, setWarehouse] = useState('');   // warehouse_id being planned (city derived from it)
   const [planningDate] = useState(tomorrowIso);
-  const [cities, setCities] = useState<string[]>([]);
+  const [warehouses, setWarehouses] = useState<PlanningWarehouse[]>([]);
+  const warehouseLabel = warehouses.find((w) => String(w.warehouse_id) === warehouse)?.label || '';
   const [rawOrders, setRawOrders] = useState<(PendingOrder | BrandGroup)[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [loading, setLoading] = useState(false);
@@ -100,13 +102,13 @@ export function useAssignmentPlan() {
 
   useEffect(() => {
     tripPlanningService
-      .getCities()
-      .then(setCities)
-      .catch((e: any) => setError(`Failed to load cities: ${e.message}`));
+      .getWarehouses()
+      .then(setWarehouses)
+      .catch((e: any) => setError(`Failed to load warehouses: ${e.message}`));
   }, []);
 
   const load = useCallback(async () => {
-    if (!city) {
+    if (!warehouse) {
       setRawOrders([]);
       setVehicles([]);
       return;
@@ -115,8 +117,8 @@ export function useAssignmentPlan() {
     setError(null);
     try {
       const [o, v] = await Promise.all([
-        tripPlanningService.getPendingOrders(city, undefined, mode),
-        tripPlanningService.getAvailableVehicles(city, undefined),
+        tripPlanningService.getPendingOrders(warehouse, undefined, mode),
+        tripPlanningService.getAvailableVehicles(warehouse, undefined),
       ]);
       setRawOrders(
         o.orders.map((x: any) => ('order_numbers' in x ? { ...x, order_numbers: x.order_numbers || [], stores: x.stores || [] } : x))
@@ -128,18 +130,18 @@ export function useAssignmentPlan() {
     } finally {
       setLoading(false);
     }
-  }, [city, mode]);
+  }, [warehouse, mode]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  // Staged keys belong to one mode and one city: start clean when either changes
+  // Staged keys belong to one mode and one warehouse: start clean when either changes
   useEffect(() => {
     setStaged(new Map());
     setSuggestions(new Map());
     setSuggestSummary(null);
-  }, [city]);
+  }, [warehouse]);
   useEffect(() => {
     if (!pendingSuggest) setStaged(new Map());
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -217,7 +219,7 @@ export function useAssignmentPlan() {
       const { total, by_rule, by_history, needs_you } = result.summary;
       setSuggestSummary(
         total === 0
-          ? 'No unassigned orders to suggest for in this city.'
+          ? 'No unassigned orders to suggest for at this warehouse.'
           : `Suggested vehicles for ${by_rule + by_history} of ${total} orders ` +
               `(${by_rule} by rules, ${by_history} from past trips)` +
               (needs_you ? `; ${needs_you} need${needs_you === 1 ? 's' : ''} you` : '') +
@@ -228,11 +230,11 @@ export function useAssignmentPlan() {
   );
 
   const suggest = useCallback(async () => {
-    if (!city) return;
+    if (!warehouse) return;
     setSuggesting(true);
     setError(null);
     try {
-      const result = await planningService.suggest(city, planningDate);
+      const result = await planningService.suggest(warehouse, planningDate);
       if (mode !== 'invoice') {
         // Suggestions are per order: switch to invoice level, then stage once those orders are loaded
         setPendingSuggest(result);
@@ -245,7 +247,7 @@ export function useAssignmentPlan() {
     } finally {
       setSuggesting(false);
     }
-  }, [city, planningDate, mode, applySuggestions]);
+  }, [warehouse, planningDate, mode, applySuggestions]);
 
   useEffect(() => {
     if (pendingSuggest && mode === 'invoice' && loadedMode === 'invoice' && !loading) {
@@ -267,7 +269,7 @@ export function useAssignmentPlan() {
     try {
       // One vehicle at a time, so each trip and warehouse order gets its own id
       for (const [vehicleId, orders] of Array.from(byVehicle.entries())) {
-        const request: TripAssignmentRequest = { vehicle_id: vehicleId, orders, mode, planning_date: planningDate, city };
+        const request: TripAssignmentRequest = { vehicle_id: vehicleId, orders, mode, planning_date: planningDate, warehouse_id: warehouse };
         try {
           const r = await tripPlanningService.assignOrdersToTrip(request);
           if (!r.isSuccess) {
@@ -299,7 +301,7 @@ export function useAssignmentPlan() {
     } finally {
       setCommitting(false);
     }
-  }, [staged, mode, planningDate, city, load]);
+  }, [staged, mode, planningDate, warehouse, load]);
 
   const removeTrip = useCallback(
     async (tripId: number) => {
@@ -320,7 +322,7 @@ export function useAssignmentPlan() {
   );
 
   return {
-    mode, setMode, city, setCity, planningDate, cities,
+    mode, setMode, warehouse, setWarehouse, warehouseLabel, planningDate, warehouses,
     items, itemByKey, vehicles, loading, error, setError, warning, setWarning, notice, setNotice,
     staged, stage, unstage, clearStaging, stagedCharges, committing, commit,
     removeTrip, removingTrip, reload: load,

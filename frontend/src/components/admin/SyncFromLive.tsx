@@ -77,6 +77,22 @@ interface TotalSyncResult {
   total_records_synced: number;
 }
 
+interface EtlStep { code: string; transform: string; changed: { [col: string]: number }; rows: number; note: string | null }
+
+/** CoLo's corrections to live's master data (backend/services/master_etl.py), run at the end of every sync. */
+const EtlSummary: React.FC<{ steps?: EtlStep[] }> = ({ steps }) => !steps || steps.length === 0 ? null : (
+  <Box sx={{ mt: 2 }}>
+    <Typography variant="subtitle1" sx={{ mb: 0.5 }}>Master-data ETL</Typography>
+    {steps.map((e) => (
+      <Typography key={e.code} variant="body2" color={e.rows ? 'text.primary' : 'text.secondary'}>
+        <strong>{e.code}</strong> {e.transform}:{' '}
+        {e.rows ? Object.entries(e.changed).map(([k, n]) => `${k} ${n.toLocaleString()}`).join(', ') : 'nothing to change'}
+        {e.note && e.note.startsWith('skipped') ? ` (${e.note})` : ''}
+      </Typography>
+    ))}
+  </Box>
+);
+
 interface ReplayCopyResult {
   from_live: number;
   inserted: number;
@@ -100,6 +116,7 @@ interface ReplayResult {
   replayed: { [table: string]: ReplayCopyResult };
   earlier_orders_on_kept_trips: number;
   orphan_references?: Array<{ table: string; column: string; references: string; missing_rows: number }>;
+  master_etl?: EtlStep[];
 }
 
 interface CatchUpResult {
@@ -120,6 +137,7 @@ interface CatchUpResult {
   copied: { [table: string]: number };
   state_tables: { [table: string]: { from_live: number; removed: number } };
   orphan_references?: Array<{ table: string; column: string; references: string; missing_rows: number }>;
+  master_etl?: EtlStep[];
 }
 
 const statusText = (s: { [k: string]: number }) =>
@@ -189,6 +207,7 @@ const CatchUpSummary: React.FC<{ r: CatchUpResult }> = ({ r }) => {
           {r.orphan_references.map((o) => `${o.table}.${o.column} (${o.missing_rows})`).join(', ')}
         </Alert>
       )}
+      <EtlSummary steps={r.master_etl} />
     </Box>
   );
 };
@@ -281,6 +300,7 @@ const ReplaySummary: React.FC<{ r: ReplayResult }> = ({ r }) => {
           {r.orphan_references.map((o) => `${o.table}.${o.column} (${o.missing_rows})`).join(', ')}
         </Alert>
       )}
+      <EtlSummary steps={r.master_etl} />
     </Box>
   );
 };
@@ -350,10 +370,10 @@ const SyncFromLive: React.FC = () => {
       if (response.isSuccess) {
         setCatchUpPreview(response.data);
       } else {
-        setError(response.message || 'Catch-up preview failed');
+        setError(response.message || 'Roll back and refresh preview failed');
       }
     } catch (error: any) {
-      setError(error.response?.data?.message || error.message || 'Catch-up preview failed');
+      setError(error.response?.data?.message || error.message || 'Roll back and refresh preview failed');
     } finally {
       setIsLoadingCatchUp(false);
     }
@@ -371,10 +391,10 @@ const SyncFromLive: React.FC = () => {
         loadSyncStatus();
         setShowSuccess(true);
       } else {
-        setError(response.message || 'Catch-up failed');
+        setError(response.message || 'Roll back and refresh failed');
       }
     } catch (error: any) {
-      setError(error.response?.data?.message || error.message || 'Catch-up failed');
+      setError(error.response?.data?.message || error.message || 'Roll back and refresh failed');
     } finally {
       setIsCatchingUp(false);
     }
@@ -544,7 +564,7 @@ const SyncFromLive: React.FC = () => {
               <strong>Practice in progress since {fmtDate(activeReplay.from_date)}.</strong> Orders from{' '}
               {fmtDate(activeReplay.from_date)} to {fmtDate(activeReplay.to_date)} were replayed on{' '}
               {fmtDateTime(activeReplay.run_at)}
-              {activeReplay.run_by ? ` by ${activeReplay.run_by}` : ''}. When you're done, run Catch-up from{' '}
+              {activeReplay.run_by ? ` by ${activeReplay.run_by}` : ''}. When you're done, run Roll back and refresh from{' '}
               {fmtDate(activeReplay.from_date)} (pre-filled below) to bring local back in line with live.
             </Alert>
           )}
@@ -618,12 +638,14 @@ const SyncFromLive: React.FC = () => {
         <CardContent>
           <Typography variant="h6" sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
             <CatchUpIcon color="success" />
-            3. Catch up to live from date
+            3. Roll back and refresh from live
           </Typography>
           <Typography variant="body2" sx={{ mb: 3, color: 'text.secondary' }}>
-            Makes everything from the <strong>From</strong> date onward exactly what live has now: orders keep their
-            real live status, trips, vehicles and quantities; stock is set to live's. Includes older orders that were
-            worked on from that date. Your practice from that date is discarded; data before it is left alone.
+            Wipes your practice from the <strong>From</strong> date and makes everything from then on exactly what live
+            has now: orders keep their real live status, trips, vehicles and quantities; stock is set to live's. Includes
+            older orders that were worked on from that date. Use it to finish practice, or to clear out orders a Replay
+            pulled in half-processed. (Replay = practice orders for you to work; this = live's state, no practice.)
+            Data before the date is left alone.
           </Typography>
           {activeReplay && catchUpFrom === activeReplay.from_date && (
             <Alert severity="info" sx={{ mb: 2 }}>
@@ -632,7 +654,7 @@ const SyncFromLive: React.FC = () => {
           )}
           {activeReplay?.from_date && catchUpFrom > activeReplay.from_date && (
             <Alert severity="warning" sx={{ mb: 2 }}>
-              The practice replay started on {fmtDate(activeReplay.from_date)}. Catching up from a later date leaves
+              The practice replay started on {fmtDate(activeReplay.from_date)}. Rolling back from a later date leaves
               practice data from {fmtDate(activeReplay.from_date)} until then in place.
             </Alert>
           )}
@@ -653,11 +675,11 @@ const SyncFromLive: React.FC = () => {
               startIcon={isLoadingCatchUp ? <CircularProgress size={20} /> : <PreviewIcon />}
               size="large"
             >
-              {isLoadingCatchUp ? 'Loading Preview...' : 'Preview Catch-up'}
+              {isLoadingCatchUp ? 'Loading Preview...' : 'Preview Roll back and refresh'}
             </Button>
             {(isLoadingCatchUp || isCatchingUp) && (
               <Typography variant="caption" color="text.secondary">
-                {isLoadingCatchUp ? 'Working out what would change...' : 'Catch-up in progress...'}
+                {isLoadingCatchUp ? 'Working out what would change...' : 'Roll back and refresh in progress...'}
               </Typography>
             )}
           </Box>
@@ -669,7 +691,7 @@ const SyncFromLive: React.FC = () => {
           <CardContent>
             <Typography variant="h6" sx={{ mb: 2, display: 'flex', alignItems: 'center', gap: 1 }}>
               <SuccessIcon color="success" />
-              Catch-up Results
+              Roll back and refresh: results
             </Typography>
             <CatchUpSummary r={catchUpResult} />
           </CardContent>
@@ -679,7 +701,7 @@ const SyncFromLive: React.FC = () => {
       <Dialog open={!!catchUpPreview} onClose={() => setCatchUpPreview(null)} maxWidth="md" fullWidth>
         <DialogTitle sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
           <WarningIcon color="warning" />
-          Confirm Catch-up from {catchUpPreview?.from_date}
+          Confirm Roll back and refresh from {catchUpPreview?.from_date}
         </DialogTitle>
         <DialogContent>
           {catchUpPreview && (
@@ -703,7 +725,7 @@ const SyncFromLive: React.FC = () => {
             disabled={isCatchingUp}
             startIcon={isCatchingUp ? <CircularProgress size={20} /> : <CatchUpIcon />}
           >
-            {isCatchingUp ? 'Catching up...' : 'Confirm Catch-up'}
+            {isCatchingUp ? 'Rolling back and refreshing...' : 'Confirm Roll back and refresh'}
           </Button>
         </DialogActions>
       </Dialog>

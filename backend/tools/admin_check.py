@@ -1,0 +1,207 @@
+"""Check the Admin › Price Book API (backend/admin_api.py) end to end without changing data.
+
+    backend\\venv\\Scripts\\python.exe -X utf8 backend\\tools\\admin_check.py [screen ...]
+
+Runs the Flask app in-process with a test client; every write goes into one transaction that is rolled back at the end
+(db.session.commit is replaced by flush). Screens: cities customers categories transport warehouse rates agreements vehicles.
+"""
+import os
+import sys
+
+BACKEND = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+sys.path.insert(0, BACKEND)
+os.chdir(BACKEND)
+import app as appmod  # noqa: E402
+from flask_jwt_extended import create_access_token  # noqa: E402
+from models import db  # noqa: E402
+
+app = appmod.app
+FAILS = []
+
+
+def run(screens):
+    with app.app_context():
+        real_commit = db.session.commit
+        db.session.commit = db.session.flush
+        try:
+            c = app.test_client()
+            h = {'Authorization': 'Bearer ' + create_access_token(identity='2')}
+
+            def call(method, path, body=None, expect=200):
+                r = getattr(c, method)('/api/v1/admin' + path, json=body, headers=h)
+                ok = r.status_code == expect
+                j = r.get_json(silent=True) or {}
+                msg = j.get('message', '')
+                n = len(j['data']) if isinstance(j.get('data'), (list, dict)) else ''
+                print(f"{'ok  ' if ok else 'FAIL'} {r.status_code} {method.upper():4} {path:55} {n} {msg[:90]}")
+                if not ok:
+                    FAILS.append(f'{method} {path}')
+                return j.get('data')
+
+            call('get', '/options')
+            for s in screens:
+                print(f'--- {s}')
+                try:
+                    CHECKS[s](call)
+                except AssertionError as e:
+                    print('FAIL assertion', e)
+                    FAILS.append(f'{s}: assertion {e}')
+                    db.session.rollback()
+        finally:
+            db.session.rollback()
+            db.session.commit = real_commit
+    print('\nALL OK' if not FAILS else f'\n{len(FAILS)} FAILED: {FAILS}')
+    return not FAILS
+
+
+def cities(call):
+    call('get', '/t/cities')
+    ws = call('get', '/t/warehouses')
+    assert all(x.get('wh_type') == 'own' for x in ws)
+    new = call('post', '/t/cities', {'city_name': 'Testpur', 'state': 'X'})
+    call('put', f"/t/cities/{new['city_id']}", {'state': 'Y'})
+    w = call('post', '/t/warehouses', {'warehouse_name': 'WH_Tst 01', 'warehouse_parent_city_id': new['city_id']})
+    call('put', f"/t/warehouses/{w['warehouse_id']}", {'warehouse_name': 'WH_Tst 02'})
+    call('post', '/t/warehouses', {'warehouse_name': 'no city'}, 400)
+
+
+def customers(call):
+    rs = call('get', '/t/customers')
+    new = call('post', '/t/customers', {'brand_name': 'Test Foods', 'billing_accounts': 'Acc 1, Acc 2'})
+    assert new['customer_code'].startswith('C') and new['billing_accounts'] == ['Acc 1', 'Acc 2'], new
+    call('put', f"/t/customers/{new['brand_id']}", {'billing_gstin': '27AAAAA0000A1Z5'})
+    call('put', f"/t/customers/{new['brand_id']}", {'brand_name': ''}, 400)
+    call('post', '/t/customers', {'brand_name': 'Dup', 'customer_code': rs[0]['customer_code']}, 400)
+
+
+def categories(call):
+    rs = call('get', '/t/categories')
+    call('put', f"/t/categories/{rs[0]['service_cat_id']}", {'description': 'test'})
+    call('post', '/t/categories', {'service_cat_name': 'Train', 'code': 'TR'})
+
+
+def transport(call):
+    for t in ('lookups', 'transport_resources', 'transport_addons', 'service_terms'):
+        call('get', f'/t/{t}')
+    call('get', '/bundles/transport')
+    lk = call('post', '/t/lookups', {'kind': 'included_km', 'name': '7500', 'value': 7500, 'per': 'month', 'applies_to': ['T']})
+    assert lk['code'].startswith('KM'), lk
+    r = call('post', '/t/transport_resources', {'name': '40 FT', 'per_km': 80, 'durations': ['P1', 'P4']})
+    assert r['code'].startswith('B'), r
+    call('put', f"/t/transport_resources/{r['resource_id']}", {'per_hour': 400})
+    a = call('post', '/t/transport_addons', {'name': 'Test add-on', 'unit': 'trips'})
+    call('put', f"/t/transport_addons/{a['addon_id']}", {'note': 'x'})
+    st = call('get', '/t/service_terms')
+    call('put', f"/t/service_terms/{st[0]['service_term_id']}", {'note': st[0]['note']})
+    b = call('post', '/bundles/transport', {'service': 'inter', 'duration': 'P4', 'resource': r['code'], 'temperature': 'TF'})
+    assert b['code'] == 'Inter-T-40-F', b
+    call('post', '/bundles/transport', {'service': 'intra', 'duration': 'P4', 'resource': 'B02', 'temperature': 'TC'}, 400)   # exists
+    bs = call('get', '/bundles/transport')
+    call('put', f"/bundles/transport/{bs[0]['bundle_id']}", {'note': 'n'})
+
+
+def warehouse(call):
+    for t in ('warehouse_resources', 'warehouse_addons'):
+        call('get', f'/t/{t}')
+    call('get', '/bundles/warehouse')
+    r = call('post', '/t/warehouse_resources', {'name': 'Rack', 'counted_in': 'racks', 'durations': ['P1']})
+    b = call('post', '/bundles/warehouse', {'duration': 'P1', 'resource': r['code'], 'temperature': 'TC'})
+    assert b['code'] == 'WH-M-Rack-C', b
+
+
+def rates(call):
+    tr = call('get', '/city-rates/transport')
+    call('get', '/city-rates/warehouse')
+    call('get', '/capacity')
+    rc = tr[0]['rate_code']
+    city = next(iter(tr[0]['cities']))
+    call('put', f'/city-rates/transport/{rc}/{city}', {'amount': 99, 'from_date': '2027-01-01'})
+    after = {r['rate_code']: r for r in call('get', '/city-rates/transport?on=2027-01-02')}
+    assert after[rc]['cities'][city]['amount'] == 99, after[rc]
+    before = {r['rate_code']: r for r in call('get', '/city-rates/transport')}
+    assert before[rc]['cities'][city]['amount'] != 99 and before[rc]['cities'][city]['scheduled'], before[rc]
+    call('put', f'/city-rates/transport/{rc}', {'note': 'checked'})
+    new = call('post', '/city-rates/warehouse', {'duration': 'P1', 'resource_code': 'B09', 'temperature': 'TF',
+                                               'unit': 'per Sq Ft per month', 'amounts': {'1': 60}})
+    assert new['rate_code'].startswith('R')
+    call('post', '/city-rates/transport', {'unit': 'x', 'amounts': {}}, 400)
+    call('put', '/capacity', {'warehouse_id': 1, 'resource_code': 'B10', 'temperature': 'TF', 'amount': 500})
+    cap = call('get', '/capacity')
+    assert any(x['amount'] == 500 for x in cap)
+    call('put', '/capacity', {'warehouse_id': 1, 'resource_code': 'B10', 'temperature': 'TF', 'amount': ''})
+
+
+def agreements(call):
+    for m in ('transport', 'warehouse'):
+        hs = call('get', f'/agreements/{m}')
+        h = hs[0]
+        call('put', f"/agreements/{m}/{h['agreement_id']}", {'penalty': '1 month', 'start_date': '2026-11-01'})
+        bundle = 'Intra-T-8-C' if m == 'transport' else 'WH-M-CFT-F'
+        ln = call('post', f"/agreements/{m}/{h['agreement_id']}/lines",
+                  {'line_type': 'bundle', 'kind': 'contract', 'bundle_code': bundle, 'rate': 1000, 'commit_qty': 1})
+        assert ln['agreement_no'].startswith('C'), ln
+        addon = 'A01' if m == 'transport' else 'A07'
+        call('post', f"/agreements/{m}/{h['agreement_id']}/lines",
+             {'line_type': 'addon', 'addon_code': addon, 'parent_line_id': ln['line_id'], 'rate': 100})
+        call('put', f"/agreement-lines/{m}/{ln['line_id']}", {'rate': 1100, 'note': 'x'})
+        call('put', f"/agreement-lines/{m}/{ln['line_id']}", {'is_active': False})
+        call('post', f"/agreements/{m}/{hs[1]['agreement_id']}/lines",
+             {'line_type': 'addon', 'addon_code': addon, 'parent_line_id': ln['line_id']}, 400)
+    call('post', '/agreements/transport', {'brand_id': 38, 'warehouse_id': 1}, 400)   # customer × warehouse exists (TH004)
+
+
+def vehicles(call):
+    vs = call('get', '/fleet/vehicles')
+    assert any(v['vehicleid'] == 'VH-0009' and v['regn_no'] == 'MH48CB3164' for v in vs)
+    call('get', '/fleet/registrations')
+    call('get', '/fleet/vendors')
+    hit = call('get', '/fleet/search?q=3164')
+    assert hit and hit[0]['regn_no'] == 'MH48CB3164', hit
+    assert call('get', '/fleet/search?q=desi%20farm%2014')
+    ven = call('post', '/fleet/vendors', {'name': 'Test Transport', 'kind': 'transporter', 'pan': 'abcde1234f'})
+    assert ven['vendor_code'].startswith('V') and ven['vendor_code'] != 'V999', ven
+    call('put', f"/fleet/vendors/{ven['vendor_id']}/gps-password", {'password': 's3cret'})
+    assert call('get', f"/fleet/vendors/{ven['vendor_id']}/gps-password")['password'] == 's3cret'
+    call('post', '/fleet/registrations', {'regn_no': 'mh 12 ab 1234', 'owner_vendor_id': ven['vendor_id'], 'size': 'B02', 'temperature': 'TC'})
+    call('post', '/fleet/registrations', {'regn_no': 'MH12AB1235', 'owner_vendor_id': ven['vendor_id'], 'size': 'B04', 'temperature': 'TC'})
+    v = call('post', '/fleet/vehicles', {'vehicle_name': 'Test 8ft', 'home_warehouse_id': 1, 'use_type': 'dedicated', 'agreement_line_id': 66,
+                                         'regn_no': 'MH12AB1234', 'from_date': '2026-11-01'})
+    assert v['regn_no'] == 'MH12AB1234' and v['brand_id'] == 38 and v['vehicleid'].startswith('VH-'), v
+    vid = v['vehicleid']
+    v = call('post', f'/fleet/vehicles/{vid}/swap', {'regn_no': 'MH12AB1235', 'from_date': '2026-12-01'})
+    assert v['regn_no'] == 'MH12AB1235'
+    ps = call('get', f'/fleet/vehicles/{vid}/periods')
+    assert len(ps) == 2 and ps[1]['to_date'] == '2026-11-30', ps
+    call('put', f'/fleet/vehicles/{vid}', {'vehicle_name': 'Test 14ft'})
+    call('post', f'/fleet/vehicles/{vid}/release', {'to_date': '2026-12-31'})
+    h = call('post', '/fleet/vehicles/hire', {'regn_no': 'KA01AB0001', 'owner_vendor_id': ven['vendor_id'], 'size': 'B02', 'home_warehouse_id': 3})
+    assert h['use_type'] == 'ad-hoc' and h['regn_no'] == 'KA01AB0001', h
+    call('put', '/fleet/vehicles/MUM-01', {'use_type': 'pool'})
+    # refusals last (each failed call rolls the check's earlier writes back)
+    call('post', f'/fleet/vehicles/{vid}/swap', {'regn_no': 'MH12AB1234', 'from_date': '2026-11-15'}, 400)   # vehicle had a truck then
+    call('post', '/fleet/registrations', {'regn_no': 'mh48 cb 3164', 'owner_vendor_id': 1}, 400)               # exists
+    call('post', '/fleet/vehicles/VH-0001/swap', {'regn_no': 'MH48CB3164', 'from_date': '2026-12-01'}, 400)   # on VH-0009
+    call('post', '/fleet/vehicles/VH-0001/swap', {'regn_no': 'MH00XX0000', 'from_date': '2026-12-01'}, 400)   # unknown truck
+    call('put', '/fleet/vendors/1', {'gstin': 'bad'}, 400)
+
+
+def distribution(call):
+    ps = call('get', '/t/partner_warehouses')
+    assert ps and all(x['wh_type'] == 'partner' for x in ps)
+    live = next(x for x in ps if not x['colo_created'])
+    call('put', f"/t/partner_warehouses/{live['warehouse_id']}", {'address': 'Test road', 'latitude': 19.1, 'longitude': 72.9})
+    call('put', f"/t/partner_warehouses/{live['warehouse_id']}", {'warehouse_name': 'renamed'}, 400)   # comes from live
+    call('put', f"/t/partner_warehouses/{live['warehouse_id']}", {'active': True}, 400)              # live: active = used (ETL05)
+    call('put', '/t/partner_warehouses/1', {'address': 'x'}, 404)                                      # 1 is an own warehouse
+    n = call('post', '/t/partner_warehouses', {'warehouse_name': 'Test-WH-Pune', 'brand_id': 40, 'warehouse_parent_city_id': 3})
+    assert n['colo_created'] and n['wh_type'] == 'partner', n
+    call('put', f"/t/partner_warehouses/{n['warehouse_id']}", {'warehouse_name': 'Test-WH-Pune 2'})
+    vs = call('get', '/t/vehicle_warehouses')
+    assert vs and all(x['wh_type'] == 'vehicle' for x in vs)
+    call('put', f"/t/vehicle_warehouses/{vs[0]['warehouse_id']}", {'active': False})
+
+
+CHECKS = {f.__name__: f for f in (cities, customers, categories, transport, warehouse, rates, agreements, vehicles, distribution)}
+
+if __name__ == '__main__':
+    sys.exit(0 if run(sys.argv[1:] or list(CHECKS)) else 1)

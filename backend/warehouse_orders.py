@@ -268,8 +268,8 @@ def get_trip_orders_aggregated(trip_id: int) -> Tuple[List[Dict], Dict]:
         
         # Get trip information
         trip_sql = """
-            SELECT trip_id, trip_date, trip_city, trip_vehicle_id
-            FROM inventory.trips 
+            SELECT trip_id, trip_date, COALESCE((SELECT c.city_name FROM inventory.warehouses tw JOIN inventory.cities c ON c.city_id = tw.warehouse_parent_city_id WHERE tw.warehouse_id = t.warehouse_id), t.trip_city), trip_vehicle_id
+            FROM inventory.trips t
             WHERE trip_id = %s
         """
         cursor.execute(trip_sql, (trip_id,))

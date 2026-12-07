@@ -63,11 +63,18 @@ def generate_sequential_order_number():
 def get_warehouse_mapping(brand_id, city_name):
     """Get origin and destination warehouse IDs based on brand and city"""
     try:
-        # Get brand's warehouse (origin) - partner warehouse for the brand
-        origin_warehouse = Warehouse.query.filter_by(
-            brand_id=brand_id,
-            wh_type='partner'
-        ).first()
+        # Brand's (partner) warehouse = origin: the brand's warehouse in the order's city (an active = already used one
+        # first), else its active one elsewhere. A pickup makes it used, so it is marked active (sync rule ETL05 agrees).
+        origin_row = db.session.execute(db.text("""
+            SELECT w.warehouse_id, w.active FROM inventory.warehouses w
+              LEFT JOIN inventory.cities c ON c.city_id = w.warehouse_parent_city_id
+             WHERE w.brand_id = :b AND w.wh_type = 'partner'
+             ORDER BY COALESCE(c.city_name = :city, false) DESC, w.active DESC, w.warehouse_id
+             LIMIT 1"""), {'b': brand_id, 'city': city_name}).first()
+        origin_warehouse = Warehouse.query.get(origin_row[0]) if origin_row else None
+        if origin_row and not origin_row[1]:
+            db.session.execute(db.text('UPDATE inventory.warehouses SET active = true WHERE warehouse_id = :w'),
+                               {'w': origin_row[0]})
         
         # Get our own warehouse in the city (destination) - own warehouse in the city
         destination_warehouse = Warehouse.query.join(

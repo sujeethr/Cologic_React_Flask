@@ -19,13 +19,19 @@ from sqlalchemy import text
 
 from models import db, user_label
 from services import statuses
+from services import operating_warehouses
 
 trips_bp = Blueprint('trips', __name__)
 
 _SEARCH_MATCH = '''(
     t.trip_id = :tid
     OR t.trip_vehicle_id ILIKE :like
-    OR COALESCE(NULLIF(t.trip_city, ''), v.city) ILIKE :like
+    OR v.vehicle_name ILIKE :like
+    OR EXISTS (SELECT 1 FROM inventory.vehicle_regn_periods rp WHERE rp.vehicleid = t.trip_vehicle_id
+               AND rp.regn_no ILIKE replace(upper(:like), ' ', '')
+               AND t.trip_date::date BETWEEN rp.from_date AND COALESCE(rp.to_date, '9999-12-31'))
+    OR COALESCE(wc.city_name, NULLIF(t.trip_city, ''), v.city) ILIKE :like
+    OR tw.warehouse_name ILIKE :like
     OR u.name ILIKE :like
     OR EXISTS (SELECT 1 FROM inventory.secondaryorders o
                LEFT JOIN inventory.stores s ON s.store_id = o.store_id
@@ -42,6 +48,8 @@ SELECT t.trip_id,
   CASE
     WHEN t.trip_id = :tid THEN 'Trip number'
     WHEN t.trip_vehicle_id ILIKE :like THEN 'Vehicle ' || t.trip_vehicle_id
+    WHEN v.vehicle_name ILIKE :like THEN 'Vehicle ' || v.vehicle_name
+    WHEN (SELECT p.regn_no FROM inventory.vehicle_regn_periods p WHERE p.vehicleid = t.trip_vehicle_id AND t.trip_date::date BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31') LIMIT 1) ILIKE replace(upper(:like), ' ', '') THEN 'Truck ' || (SELECT p.regn_no FROM inventory.vehicle_regn_periods p WHERE p.vehicleid = t.trip_vehicle_id AND t.trip_date::date BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31') LIMIT 1)
     WHEN u.name ILIKE :like THEN 'Driver ' || u.name
     ELSE (SELECT CASE
                    WHEN o.order_number ILIKE :like THEN 'Order ' || o.order_number
@@ -71,10 +79,13 @@ DATE_GAP_DAYS = 30        # trip date this far from its orders' booking dates
 _LIST_SQL = '''
 WITH t AS (
     SELECT t.trip_id, t.trip_date, t.trip_city, t.trip_type, t.trip_vehicle_id, t.status_id AS trip_status, t.assigned_driver,
-           COALESCE(NULLIF(t.trip_city, ''), v.city) AS city, u.name AS driver_name
+           COALESCE(wc.city_name, NULLIF(t.trip_city, ''), v.city) AS city, u.name AS driver_name, t.warehouse_id, tw.warehouse_name,
+           v.vehicle_name, (SELECT p.regn_no FROM inventory.vehicle_regn_periods p WHERE p.vehicleid = t.trip_vehicle_id AND t.trip_date::date BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31') LIMIT 1) AS regn_no
     FROM inventory.trips t
     LEFT JOIN inventory.vehicles v ON v.vehicleid = t.trip_vehicle_id
     LEFT JOIN inventory.appusers u ON u.user_id = t.assigned_driver
+    LEFT JOIN inventory.warehouses tw ON tw.warehouse_id = t.warehouse_id      -- the trip's Cologic warehouse (026)
+    LEFT JOIN inventory.cities wc ON wc.city_id = tw.warehouse_parent_city_id  -- city derived from it
     WHERE {where}
 ),
 so AS (
@@ -100,7 +111,8 @@ wo AS (
 SELECT t.trip_id, t.trip_date, t.city, t.trip_type, t.trip_vehicle_id, t.trip_status, t.driver_name,
        COALESCE(so.n, 0), COALESCE(so.qty, 0), COALESCE(so.completed, 0), COALESCE(so.delivered, 0),
        so.first_booked, so.last_booked, COALESCE(so.brands, 0), COALESCE(so.stores, 0),
-       COALESCE(po.n, 0), COALESCE(po.qty, 0), COALESCE(wo.n, 0), COALESCE(wo.loaded, 0)
+       COALESCE(po.n, 0), COALESCE(po.qty, 0), COALESCE(wo.n, 0), COALESCE(wo.loaded, 0), t.vehicle_name, t.regn_no,
+       t.warehouse_id, t.warehouse_name
 FROM t
 LEFT JOIN so ON so.trip_id = t.trip_id
 LEFT JOIN po ON po.trip_id = t.trip_id
@@ -167,8 +179,12 @@ def list_trips():
             return jsonify({'isSuccess': False, 'message': 'Dates must be YYYY-MM-DD'}), 400
         where.append('t.trip_date >= :start AND t.trip_date < :end_excl')
         params.update(start=start, end_excl=end + timedelta(days=1))
-    if not search and a.get('city') and a.get('city') != 'All':
-        where.append('COALESCE(NULLIF(t.trip_city, \'\'), v.city) = :city')
+    wh = operating_warehouses.arg(a)
+    if not search and wh:
+        where.append('t.warehouse_id = :wh')
+        params['wh'] = wh
+    elif not search and a.get('city') and a.get('city') != 'All':
+        where.append("COALESCE(wc.city_name, NULLIF(t.trip_city, ''), v.city) = :city")
         params['city'] = a['city']
     try:
         rows = db.session.execute(text(_LIST_SQL.format(where=' AND '.join(where) or 'TRUE')), params).fetchall()
@@ -179,12 +195,14 @@ def list_trips():
     trips = []
     for r in rows:
         (trip_id, tdate, city, ttype, vehicle, tstatus, driver, so_n, so_qty, completed, delivered,
-         first_b, last_b, brands, stores, po_n, po_qty, wo_n, wo_loaded) = r
+         first_b, last_b, brands, stores, po_n, po_qty, wo_n, wo_loaded, vehicle_name, regn_no, wh_id, wh_name) = r
         state = _state(so_n, completed, delivered, po_n, wo_loaded, tstatus)
         flags = _attention(tdate, city, so_n, po_n, wo_n, first_b, last_b)
         trips.append({
             'trip_id': trip_id, 'trip_date': tdate.isoformat() if tdate else None, 'city': city,
-            'trip_type': ttype, 'vehicle_id': vehicle, 'status_id': tstatus, 'driver': driver,
+            'warehouse_id': wh_id, 'warehouse_name': wh_name,
+            'trip_type': ttype, 'vehicle_id': vehicle, 'vehicle_name': vehicle_name, 'regn_no': regn_no,
+            'status_id': tstatus, 'driver': driver,
             'state': state, 'secondary_orders': so_n, 'secondary_qty': int(so_qty), 'completed': completed,
             'delivered': delivered, 'brands': brands, 'stores': stores, 'primary_orders': po_n,
             'primary_qty': int(po_qty), 'warehouse_orders': wo_n, 'warehouse_loaded': wo_loaded,
@@ -210,11 +228,15 @@ def list_trips():
 @jwt_required()
 def trip_detail(trip_id):
     q = lambda sql, **p: db.session.execute(text(sql), {'t': trip_id, **p}).fetchall()  # noqa: E731
-    head = q('''SELECT t.trip_id, t.trip_date, COALESCE(NULLIF(t.trip_city, ''), v.city), t.trip_type, t.trip_vehicle_id,
-                       v.vehiclename, v.vehicletype, v.vehiclecapacity, t.status_id, u.name, u.phone
+    head = q('''SELECT t.trip_id, t.trip_date, COALESCE(wc.city_name, NULLIF(t.trip_city, ''), v.city), t.trip_type, t.trip_vehicle_id,
+                       COALESCE(v.vehicle_name, v.vehiclename), v.vehicletype, v.vehiclecapacity, t.status_id, u.name, u.phone,
+                       (SELECT p.regn_no FROM inventory.vehicle_regn_periods p WHERE p.vehicleid = t.trip_vehicle_id AND t.trip_date::date BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31') LIMIT 1),
+                       t.warehouse_id, tw.warehouse_name
                 FROM inventory.trips t
                 LEFT JOIN inventory.vehicles v ON v.vehicleid = t.trip_vehicle_id
                 LEFT JOIN inventory.appusers u ON u.user_id = t.assigned_driver
+                LEFT JOIN inventory.warehouses tw ON tw.warehouse_id = t.warehouse_id
+                LEFT JOIN inventory.cities wc ON wc.city_id = tw.warehouse_parent_city_id
                 WHERE t.trip_id = :t''')
     if not head:
         return jsonify({'isSuccess': False, 'message': f'Trip {trip_id} not found'}), 404
@@ -286,7 +308,8 @@ def trip_detail(trip_id):
                     row[k] = float(v) if v is not None and type(v).__name__ == 'Decimal' else iso(v)
     return jsonify({'isSuccess': True, 'data': {
         'trip_id': h[0], 'trip_date': iso(h[1]), 'city': h[2], 'trip_type': h[3], 'vehicle_id': h[4],
-        'vehicle_name': h[5], 'vehicle_type': h[6], 'vehicle_capacity': h[7], 'status_id': h[8],
+        'vehicle_name': h[5], 'vehicle_type': h[6], 'vehicle_capacity': h[7], 'status_id': h[8], 'regn_no': h[11],
+        'warehouse_id': h[12], 'warehouse_name': h[13],
         'can_complete': h[8] not in (statuses.COMPLETED, statuses.CANCELLED) and so_n > 0
                         and all((o['status_id'] or 0) >= statuses.DELIVERED for o in secondary
                                 if o['status_id'] != statuses.CANCELLED),

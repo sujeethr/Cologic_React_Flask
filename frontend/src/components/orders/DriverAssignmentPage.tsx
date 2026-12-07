@@ -46,6 +46,7 @@ import {
 import { Switch, FormControlLabel } from '@mui/material';
 
 import { beatManagementService } from '../../services/beatManagementService';
+import { tripPlanningService, PlanningWarehouse } from '../../services/tripPlanningService';
 import RouteOptimizationModal from './RouteOptimizationModal';
 
 const DriverAssignmentPage: React.FC = () => {
@@ -64,6 +65,10 @@ const DriverAssignmentPage: React.FC = () => {
   });
   const [availableCities, setAvailableCities] = useState<string[]>([]);
   const [citiesDropdown, setCitiesDropdown] = useState<Array<{city_id: number, city_name: string}>>([]);
+  const [planningWarehouses, setPlanningWarehouses] = useState<PlanningWarehouse[]>([]);
+  useEffect(() => {
+    tripPlanningService.getWarehouses().then(setPlanningWarehouses).catch(() => undefined);
+  }, []);
   
   // State for beat assignments
   const [beats, setBeats] = useState<any[]>([]);
@@ -85,7 +90,7 @@ const DriverAssignmentPage: React.FC = () => {
   const [beatFilters, setBeatFilters] = useState({
     search: '',
     status: 'All',
-    city: 'All',
+    warehouse_id: 'All',   // the trip's Cologic warehouse (city derived from it)
     dateFrom: todayStr,
     dateTo: tomorrowStr
   });
@@ -464,14 +469,14 @@ const DriverAssignmentPage: React.FC = () => {
               />
               <FormControl size="small" sx={{ minWidth: 150 }}>
                 <Select
-                  value={beatFilters.city}
-                  onChange={(e) => setBeatFilters({...beatFilters, city: e.target.value})}
+                  value={beatFilters.warehouse_id}
+                  onChange={(e) => setBeatFilters({...beatFilters, warehouse_id: e.target.value})}
                   displayEmpty
                 >
-                  <MenuItem value="All">All Cities</MenuItem>
-                  {citiesDropdown.map((city) => (
-                    <MenuItem key={city.city_id} value={city.city_name}>
-                      {city.city_name}
+                  <MenuItem value="All">All warehouses</MenuItem>
+                  {planningWarehouses.map((w) => (
+                    <MenuItem key={w.warehouse_id} value={String(w.warehouse_id)}>
+                      {w.label}
                     </MenuItem>
                   ))}
                 </Select>
@@ -525,7 +530,7 @@ const DriverAssignmentPage: React.FC = () => {
                   <TableRow>
                     <TableCell>Trip ID</TableCell>
                     <TableCell>Trip Date</TableCell>
-                    <TableCell>City</TableCell>
+                    <TableCell>Warehouse</TableCell>
                     <TableCell>Type</TableCell>
                     <TableCell>Status</TableCell>
                     <TableCell>Assigned Driver</TableCell>
@@ -565,7 +570,10 @@ const DriverAssignmentPage: React.FC = () => {
                           <TableCell>
                             {beat.trip_date ? new Date(beat.trip_date).toLocaleDateString() : '-'}
                           </TableCell>
-                          <TableCell>{beat.trip_city || '-'}</TableCell>
+                          <TableCell>
+                            {beat.warehouse_name || '-'}
+                            {beat.trip_city && <Typography variant="caption" color="text.secondary" display="block">{beat.trip_city}</Typography>}
+                          </TableCell>
                           <TableCell>{beat.trip_type || '-'}</TableCell>
                           <TableCell>
                             <Chip 

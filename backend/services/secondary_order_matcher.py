@@ -12,6 +12,10 @@ logger = logging.getLogger(__name__)
 
 # Matching threshold (70% from C# implementation)
 MATCH_THRESHOLD = 70
+# Brand names closer than this to the best one are "close": the invoice's items decide between them (user, 2026-12-06)
+BRAND_CLOSE_GAP = 15
+# Brands scoring at least this on the name are still considered when their products match the items
+BRAND_CONSIDER_MIN = 50
 
 
 class MatchResult:
@@ -22,12 +26,16 @@ class MatchResult:
         matched_id: Optional[int],
         matched_name: str,
         confidence: int,
-        is_exact: bool = False
+        is_exact: bool = False,
+        matched_by: str = 'name',
+        item_hits: Optional[int] = None
     ):
         self.matched_id = matched_id
         self.matched_name = matched_name
         self.confidence = confidence
         self.is_exact = is_exact
+        self.matched_by = matched_by      # brand only: 'name', 'name+items' or 'items'
+        self.item_hits = item_hits        # brand only: invoice items found among the brand's products
     
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary"""
@@ -36,6 +44,8 @@ class MatchResult:
             'matched_name': self.matched_name,
             'confidence': self.confidence,
             'is_exact': self.is_exact,
+            'matched_by': self.matched_by,
+            'item_hits': self.item_hits,
             'match_type': 'exact' if self.is_exact else (
                 'high' if self.confidence >= 90 else
                 'medium' if self.confidence >= MATCH_THRESHOLD else
@@ -120,6 +130,99 @@ class SecondaryOrderMatcher:
             return None
     
     @staticmethod
+    def _name_score(name: str, brand) -> int:
+        n = name.strip().lower()
+        if (brand.brand_name or '').strip().lower() == n or (brand.legal_entity or '').strip().lower() == n:
+            return 100
+        return max(fuzz.ratio(n, (brand.brand_name or '').lower()),
+                   fuzz.ratio(n, brand.legal_entity.lower()) if brand.legal_entity else 0)
+
+    @staticmethod
+    def _product_score(item_name: str, product_name: str) -> int:
+        a, b = item_name.strip().lower(), product_name.strip().lower()
+        if a == b:
+            return 100
+        return max(fuzz.token_sort_ratio(a, b), fuzz.ratio(a, b), fuzz.token_set_ratio(a, b))
+
+    @staticmethod
+    def resolve_brand(brand_name: Optional[str], item_names: List[str]) -> Optional[MatchResult]:
+        """Find the invoice's brand from its biller name AND its items.
+
+        1. An exact name (brand or legal entity) wins.
+        2. A clear fuzzy name (>= threshold, no other brand within BRAND_CLOSE_GAP) wins, unless the items clearly belong
+           to another brand (they match its products and none of this brand's).
+        3. Otherwise the items decide: every brand that is close on the name, or whose products match the items, is
+           scored by how many items match its products; the most hits win (name score breaks ties). A brand found by items
+           alone needs at least half the items to match.
+        4. The items don't decide: the best name (>= threshold) still wins.
+        5. Nothing found (or an exact tie): None (the user picks the brand).
+        """
+        items = [i for i in (item_names or []) if i and i.strip()]
+        try:
+            brands = [b for b in Brand.query.all() if b.brand_name]
+        except Exception as e:
+            logger.error(f"Brand matching error: {str(e)}")
+            return None
+        name_scores = {b.brand_id: SecondaryOrderMatcher._name_score(brand_name, b) for b in brands} if brand_name and brand_name.strip() else {}
+        by_id = {b.brand_id: b for b in brands}
+        exact = [bid for bid, sc in name_scores.items() if sc == 100]
+        if len(exact) == 1:
+            b = by_id[exact[0]]
+            return MatchResult(b.brand_id, b.brand_name, 100, is_exact=True)
+
+        # items: best product score per brand, per item
+        hits, avg = {}, {}
+        if items:
+            products = Product.query.all()
+            for it in items:
+                best = {}
+                for pr in products:
+                    if not pr.product_name or pr.brand_id is None:
+                        continue
+                    sc = SecondaryOrderMatcher._product_score(it, pr.product_name)
+                    if sc > best.get(pr.brand_id, 0):
+                        best[pr.brand_id] = sc
+                for bid, sc in best.items():
+                    if sc >= MATCH_THRESHOLD:
+                        hits[bid] = hits.get(bid, 0) + 1
+                        avg[bid] = avg.get(bid, 0) + sc
+            for bid in avg:
+                avg[bid] = int(avg[bid] / hits[bid])
+
+        ranked = sorted(name_scores.items(), key=lambda x: -x[1])
+        top_id, top = ranked[0] if ranked else (None, 0)
+        second = ranked[1][1] if len(ranked) > 1 else 0
+        best_items = max(hits.values()) if hits else 0
+        if top >= MATCH_THRESHOLD and top - second >= BRAND_CLOSE_GAP:
+            rival = [bid for bid, h in hits.items() if bid != top_id and h == best_items]
+            if not (best_items and hits.get(top_id, 0) == 0 and rival):
+                b = by_id[top_id]
+                return MatchResult(b.brand_id, b.brand_name, top, matched_by='name+items' if hits.get(top_id) else 'name',
+                                   item_hits=hits.get(top_id, 0) if items else None)
+
+        cands = {bid for bid, sc in name_scores.items() if sc >= max(BRAND_CONSIDER_MIN, top - BRAND_CLOSE_GAP)} | set(hits)
+        need_alone = max(1, -(-len(items) // 2))
+        ok = [bid for bid in cands
+              if (hits.get(bid, 0) and (name_scores.get(bid, 0) >= BRAND_CONSIDER_MIN or hits[bid] >= need_alone))
+              or (not best_items and name_scores.get(bid, 0) >= MATCH_THRESHOLD and name_scores[bid] == top and top - second >= BRAND_CLOSE_GAP)]
+        if not ok and top >= MATCH_THRESHOLD and top > second:   # the items don't decide: the best name still counts
+            b = by_id[top_id]
+            return MatchResult(b.brand_id, b.brand_name, top, item_hits=0 if items else None)
+        if not ok:
+            logger.warning(f"No brand match for '{brand_name}' (best name {top}%, items matched {best_items}/{len(items)})")
+            return None
+        pick = max(ok, key=lambda bid: (hits.get(bid, 0), name_scores.get(bid, 0), avg.get(bid, 0)))
+        tied = [bid for bid in ok if (hits.get(bid, 0), name_scores.get(bid, 0)) == (hits.get(pick, 0), name_scores.get(pick, 0))]
+        if len(tied) > 1:
+            logger.warning(f"Brand for '{brand_name}' is a tie between {[by_id[t].brand_name for t in tied]}: left for the user")
+            return None
+        b = by_id[pick]; ns = name_scores.get(pick, 0)
+        conf = max(ns, avg.get(pick, 0)) if hits.get(pick) else ns
+        logger.info(f"🏷️ Brand '{brand_name}' -> {b.brand_name} (name {ns}%, items {hits.get(pick, 0)}/{len(items)})")
+        return MatchResult(b.brand_id, b.brand_name, conf, matched_by='name+items' if ns >= BRAND_CONSIDER_MIN and hits.get(pick) else 'items',
+                           item_hits=hits.get(pick, 0))
+
+    @staticmethod
     def match_store(
         store_name: str,
         brand_id: Optional[int] = None,
@@ -147,7 +250,7 @@ class SecondaryOrderMatcher:
         
         try:
             # Build query with filters
-            query = Store.query
+            query = Store.query.filter(Store.location_type_id == Store.STORE_TYPE)
             
             # Filter by brand if provided
             if brand_id:
@@ -321,7 +424,8 @@ class SecondaryOrderMatcher:
         
         # Match brand (Biller)
         biller = invoice_data.get('header', {}).get('biller')
-        brand_match = SecondaryOrderMatcher.match_brand(biller) if biller else None
+        item_names = [i.get('product_name') for i in invoice_data.get('line_items', []) if i.get('product_name')]
+        brand_match = SecondaryOrderMatcher.resolve_brand(biller, item_names) if (biller or item_names) else None
         
         if brand_match:
             result['header']['matched']['brand'] = brand_match.to_dict()

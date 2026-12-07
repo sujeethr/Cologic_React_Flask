@@ -1,12 +1,12 @@
 """
 Trip planning assistant API (phase A).
 
-GET    /api/v1/planning/rules?city=        list rules (all cities when city is empty)
+GET    /api/v1/planning/rules?warehouse_id=  list rules (all warehouses when empty)
 POST   /api/v1/planning/rules              create a rule
 PUT    /api/v1/planning/rules/<id>         update a rule
 DELETE /api/v1/planning/rules/<id>         delete a rule
 GET    /api/v1/planning/rule-types         rule types and their labels
-POST   /api/v1/planning/suggest            {city, planning_date?} -> suggested vehicle per order (nothing saved)
+POST   /api/v1/planning/suggest            {warehouse_id, planning_date?} -> suggested vehicle per order (nothing saved)
 
 Rules live in the local-only table inventory.planning_rules (syncs never touch it).
 """
@@ -16,10 +16,11 @@ from sqlalchemy import text
 
 from models import db, user_label
 from services.planning import suggest as engine
+from services import operating_warehouses
 
 planning_bp = Blueprint('planning', __name__)
 
-_FIELDS = ['rule_type', 'city', 'vehicle_id', 'brand_id', 'store_id', 'locality', 'value_int', 'value_list',
+_FIELDS = ['rule_type', 'warehouse_id', 'vehicle_id', 'brand_id', 'store_id', 'locality', 'value_int', 'value_list',
            'on_date', 'priority', 'active', 'note']
 
 
@@ -28,8 +29,9 @@ def _ready():
 
 
 def _rule_dict(r):
-    keys = ['rule_id', 'rule_type', 'city', 'vehicle_id', 'brand_id', 'store_id', 'locality', 'value_int',
-            'value_list', 'on_date', 'priority', 'active', 'note', 'created_by', 'brand_name', 'store_name']
+    keys = ['rule_id', 'rule_type', 'warehouse_id', 'vehicle_id', 'brand_id', 'store_id', 'locality', 'value_int',
+            'value_list', 'on_date', 'priority', 'active', 'note', 'created_by', 'brand_name', 'store_name',
+            'warehouse_name', 'city']
     d = dict(zip(keys, r))
     d['on_date'] = d['on_date'].isoformat() if d['on_date'] else None
     d['type_label'] = engine.RULE_TYPES.get(d['rule_type'], d['rule_type'])
@@ -44,7 +46,7 @@ def _clean(data):
         v = data[f]
         if v == '':
             v = None
-        if f in ('brand_id', 'store_id', 'value_int', 'priority') and v is not None:
+        if f in ('brand_id', 'store_id', 'value_int', 'priority', 'warehouse_id') and v is not None:
             v = int(v)
         if f == 'value_list' and v is not None:
             v = [str(x).strip() for x in (v if isinstance(v, list) else str(v).split(',')) if str(x).strip()]
@@ -66,15 +68,18 @@ def rule_types():
 @jwt_required()
 def list_rules():
     _ready()
-    city = request.args.get('city') or None
+    wh = operating_warehouses.arg(request.args)
     rows = db.session.execute(text('''
-        SELECT r.rule_id, r.rule_type, r.city, r.vehicle_id, r.brand_id, r.store_id, r.locality, r.value_int,
-               r.value_list, r.on_date, r.priority, r.active, r.note, r.created_by, b.brand_name, s.store_name
+        SELECT r.rule_id, r.rule_type, r.warehouse_id, r.vehicle_id, r.brand_id, r.store_id, r.locality, r.value_int,
+               r.value_list, r.on_date, r.priority, r.active, r.note, r.created_by, b.brand_name, s.store_name,
+               w.warehouse_name, c.city_name
         FROM inventory.planning_rules r
         LEFT JOIN inventory.brands b ON b.brand_id = r.brand_id
         LEFT JOIN inventory.stores s ON s.store_id = r.store_id
-        WHERE (CAST(:city AS TEXT) IS NULL OR r.city = :city OR r.city IS NULL)
-        ORDER BY r.city NULLS FIRST, r.priority, r.rule_id'''), {'city': city}).fetchall()
+        LEFT JOIN inventory.warehouses w ON w.warehouse_id = r.warehouse_id
+        LEFT JOIN inventory.cities c ON c.city_id = w.warehouse_parent_city_id
+        WHERE (CAST(:wh AS INTEGER) IS NULL OR r.warehouse_id = :wh OR r.warehouse_id IS NULL)
+        ORDER BY r.warehouse_id NULLS FIRST, r.priority, r.rule_id'''), {'wh': wh}).fetchall()
     return jsonify({'isSuccess': True, 'data': [_rule_dict(r) for r in rows]})
 
 
@@ -87,6 +92,7 @@ def create_rule():
         if not data.get('rule_type'):
             return jsonify({'isSuccess': False, 'message': 'rule_type is required'}), 400
         data['created_by'] = user_label(get_jwt_identity())
+        data['city'] = (operating_warehouses.get(data.get('warehouse_id')) or {}).get('city_name')
         cols = ', '.join(data)
         vals = ', '.join(f':{k}' for k in data)
         rid = db.session.execute(text(f'INSERT INTO inventory.planning_rules ({cols}) VALUES ({vals}) RETURNING rule_id'),
@@ -106,6 +112,8 @@ def update_rule(rule_id):
         data = _clean(request.get_json() or {})
         if not data:
             return jsonify({'isSuccess': False, 'message': 'Nothing to update'}), 400
+        if 'warehouse_id' in data:
+            data['city'] = (operating_warehouses.get(data['warehouse_id']) or {}).get('city_name')
         sets = ', '.join(f'{k} = :{k}' for k in data)
         data['rule_id'] = rule_id
         n = db.session.execute(text(f'UPDATE inventory.planning_rules SET {sets}, updated_at = now() WHERE rule_id = :rule_id'),
@@ -133,11 +141,11 @@ def delete_rule(rule_id):
 def suggest_assignments():
     _ready()
     data = request.get_json() or {}
-    city = data.get('city')
-    if not city:
-        return jsonify({'isSuccess': False, 'message': 'city is required'}), 400
+    wh = operating_warehouses.arg(data)
+    if not wh:
+        return jsonify({'isSuccess': False, 'message': 'warehouse_id is required'}), 400
     try:
-        result = engine.suggest(city, data.get('planning_date'))
+        result = engine.suggest(wh, data.get('planning_date'))
         db.session.rollback()  # read-only: nothing to keep
         return jsonify({'isSuccess': True, 'data': result})
     except Exception as e:

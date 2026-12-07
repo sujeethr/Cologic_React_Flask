@@ -2,7 +2,7 @@
  * Warehouse Loadout Page
  * 
  * Provides interface for warehouse loadout operations:
- * - City selection with auto-warehouse detection (default) or manual warehouse selection
+ * - Warehouse selection (Cologic warehouses; the city comes from the warehouse)
  * - Warehouse order listing in card format with detailed view
  * - Inline batch allocation and loadout execution
  * - Toggle between auto-detection and manual warehouse selection modes
@@ -39,19 +39,19 @@ import {
   LocalShipping as TruckIcon,
   Inventory as InventoryIcon,
   CheckCircle as CheckIcon,
-  AutoFixHigh as AutoIcon
 } from '@mui/icons-material';
 import { SelectChangeEvent } from '@mui/material/Select';
-import loadoutService, { 
-  City, 
-  Warehouse, 
+import { tripPlanningService, PlanningWarehouse } from '../../services/tripPlanningService';
+import loadoutService, {
+  Warehouse,  
   WarehouseOrder,
   WarehouseOrderDetails
 } from '../../services/loadoutService';
 
 const WarehouseLoadoutPage: React.FC = () => {
   // State management
-  const [cities, setCities] = useState<City[]>([]);
+  // The Cologic warehouse picked (planning warehouses: the city comes from the warehouse)
+  const [cities, setCities] = useState<PlanningWarehouse[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [warehouseOrders, setWarehouseOrders] = useState<WarehouseOrder[]>([]);
   
@@ -63,7 +63,8 @@ const WarehouseLoadoutPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [autoWarehouseSelection, setAutoWarehouseSelection] = useState(true);
+  const warehouseLabel = cities.find((w) => String(w.warehouse_id) === selectedCity)?.label || '';
+  const autoWarehouseSelection = true;   // the warehouse is picked directly now (was: city → auto-detected warehouse)
   const [successModalOpen, setSuccessModalOpen] = useState(false);
   const [loadoutResult, setLoadoutResult] = useState<any>(null);
 
@@ -75,8 +76,7 @@ const WarehouseLoadoutPage: React.FC = () => {
   useEffect(() => {
     if (selectedCity) {
       if (autoWarehouseSelection) {
-        // Auto-load warehouse orders directly from city selection
-        loadWarehouseOrdersByCity(selectedCity);
+        loadWarehouseOrders(Number(selectedCity));
       } else {
         // Load warehouses for manual selection
         loadWarehouses(selectedCity);
@@ -100,10 +100,9 @@ const WarehouseLoadoutPage: React.FC = () => {
   const loadCities = async () => {
     try {
       setLoading(true);
-      const cityData = await loadoutService.getCities();
-      setCities(cityData);
+      setCities(await tripPlanningService.getWarehouses());
     } catch (err) {
-      setError('Failed to load cities');
+      setError('Failed to load warehouses');
       console.error(err);
     } finally {
       setLoading(false);
@@ -127,19 +126,6 @@ const WarehouseLoadoutPage: React.FC = () => {
     try {
       setLoading(true);
       const orderData = await loadoutService.getWarehouseOrders(warehouseId, 'planned');
-      setWarehouseOrders(orderData);
-    } catch (err) {
-      setError('Failed to load warehouse orders');
-      console.error(err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const loadWarehouseOrdersByCity = async (city: string) => {
-    try {
-      setLoading(true);
-      const orderData = await loadoutService.getWarehouseOrdersByCity(city, 'planned');
       setWarehouseOrders(orderData);
     } catch (err) {
       setError('Failed to load warehouse orders');
@@ -343,17 +329,17 @@ const WarehouseLoadoutPage: React.FC = () => {
         <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'center' }}>
           <Box sx={{ flex: 1, minWidth: 200 }}>
             <FormControl fullWidth>
-              <InputLabel>City</InputLabel>
+              <InputLabel>Warehouse</InputLabel>
               <Select
                 value={selectedCity}
                 onChange={handleCityChange}
-                label="City"
+                label="Warehouse"
                 disabled={loading}
               >
-                <MenuItem value="">Select City</MenuItem>
-                {cities.map((city) => (
-                  <MenuItem key={city.city_name} value={city.city_name}>
-                    {city.city_name}
+                <MenuItem value="">Select warehouse</MenuItem>
+                {cities.map((w) => (
+                  <MenuItem key={w.warehouse_id} value={String(w.warehouse_id)}>
+                    {w.label}
                   </MenuItem>
                 ))}
               </Select>
@@ -394,20 +380,11 @@ const WarehouseLoadoutPage: React.FC = () => {
             }}>
               <CheckIcon sx={{ color: 'success.dark' }} />
               <Typography variant="body2" color="success.dark">
-                Auto-detected warehouse for {selectedCity}
+                {warehouseLabel}
               </Typography>
             </Box>
           )}
 
-          <Button
-            onClick={() => setAutoWarehouseSelection(!autoWarehouseSelection)}
-            variant="outlined"
-            size="small"
-            startIcon={<AutoIcon />}
-            sx={{ minWidth: 160 }}
-          >
-            {autoWarehouseSelection ? 'Manual Select' : 'Auto Detect'}
-          </Button>
         </Box>
       </Paper>
 
@@ -486,7 +463,7 @@ const WarehouseLoadoutPage: React.FC = () => {
             No Warehouse Orders Found
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            No planned warehouse orders found for <strong>{selectedCity}</strong>.
+            No planned warehouse orders found for <strong>{warehouseLabel}</strong>.
             Orders may already be completed or no trips are scheduled for this location.
           </Typography>
         </Paper>
@@ -498,7 +475,7 @@ const WarehouseLoadoutPage: React.FC = () => {
             No Warehouses Found
           </Typography>
           <Typography variant="body2" color="text.secondary">
-            No warehouses found for <strong>{selectedCity}</strong>.
+            No warehouses found for <strong>{warehouseLabel}</strong>.
           </Typography>
         </Paper>
       )}

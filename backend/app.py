@@ -81,6 +81,9 @@ from sync_api import sync_bp
 from assistant_api import assistant_bp
 from planning_api import planning_bp
 from trips_api import trips_bp
+from admin_api import admin_bp
+from vehicles_api import fleet_bp
+from transport_api import transport_bp
 from primary_orders import primary_orders_bp
 from inventory_movement import inventory_bp
 from beat_management import beat_management_bp
@@ -95,6 +98,9 @@ app.register_blueprint(sync_bp, url_prefix='/api/v1/sync')
 app.register_blueprint(assistant_bp, url_prefix='/api/v1/assistant')
 app.register_blueprint(planning_bp, url_prefix='/api/v1/planning')
 app.register_blueprint(trips_bp, url_prefix='/api/v1/trips')
+app.register_blueprint(admin_bp, url_prefix='/api/v1/admin')
+app.register_blueprint(fleet_bp, url_prefix='/api/v1/admin/fleet')
+app.register_blueprint(transport_bp, url_prefix='/api/v1/transport')
 app.register_blueprint(inventory_bp, url_prefix='/api/v1/inventory')
 app.register_blueprint(beat_management_bp, url_prefix='/api/v1/beat-management')
 app.register_blueprint(invoice_upload_bp, url_prefix='/api/v1/invoice')

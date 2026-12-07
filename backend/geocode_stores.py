@@ -48,7 +48,7 @@ ORDERED = "EXISTS (SELECT 1 FROM inventory.secondaryorders o WHERE o.store_id = 
 
 
 def pick_stores(cur, args):
-    where = []
+    where = ["s.location_type_id = 3"]   # stores only, not warehouse locations (027)
     if args.store:
         where.append('s.store_id = ANY(%(ids)s)')
     elif args.check:

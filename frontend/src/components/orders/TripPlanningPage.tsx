@@ -36,6 +36,7 @@ import {
   BrandGroup, 
   Vehicle,
   TripAssignmentRequest,
+  PlanningWarehouse,
   ChargeTotal,
 } from '../../services/tripPlanningService';
 import apiService from '../../services/api';
@@ -90,11 +91,12 @@ const NewUiCallout: React.FC<{ onOpen: () => void }> = ({ onOpen }) => {
 const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi }) => {
   // State management
   const [planningMode, setPlanningMode] = useState<'brand' | 'invoice'>('brand');
-  const [selectedCity, setSelectedCity] = useState<string>('');
+  const [selectedWarehouse, setSelectedWarehouse] = useState<string>('');
   const [planningDate, setPlanningDate] = useState<string>('');
   const [pendingOrders, setPendingOrders] = useState<(PendingOrder | BrandGroup)[]>([]);
   const [availableVehicles, setAvailableVehicles] = useState<Vehicle[]>([]);
-  const [cities, setCities] = useState<string[]>([]);
+  const [warehouses, setWarehouses] = useState<PlanningWarehouse[]>([]);
+  const warehouseLabel = warehouses.find((w) => String(w.warehouse_id) === selectedWarehouse)?.label || '';
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [warning, setWarning] = useState<string | null>(null);
@@ -153,8 +155,8 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
 
   // Load initial data
   const loadData = useCallback(async () => {
-    // Only load data if a specific city is selected
-    if (!selectedCity || selectedCity === '') {
+    // Only load data once a warehouse is selected
+    if (!selectedWarehouse || selectedWarehouse === '') {
       setPendingOrders([]);
       setAvailableVehicles([]);
       setLoading(false);
@@ -165,10 +167,10 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
     setError(null);
 
     try {
-      // Load pending orders and vehicles in parallel for the selected city
+      // Load pending orders and vehicles of the selected warehouse in parallel
       const [ordersResult, vehiclesResult] = await Promise.all([
-        tripPlanningService.getPendingOrders(selectedCity, undefined, planningMode), // No date filter
-        tripPlanningService.getAvailableVehicles(selectedCity, undefined) // No date filter
+        tripPlanningService.getPendingOrders(selectedWarehouse, undefined, planningMode), // No date filter
+        tripPlanningService.getAvailableVehicles(selectedWarehouse, undefined) // No date filter
       ]);
 
       // Ensure brand groups have proper array initialization
@@ -192,23 +194,14 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
     } finally {
       setLoading(false);
     }
-  }, [selectedCity, planningMode]);
+  }, [selectedWarehouse, planningMode]);
 
-  // Load cities on component mount
+  // Cologic warehouses trips are planned from (the city is derived from the warehouse)
   useEffect(() => {
-    const loadCities = async () => {
-      try {
-        const citiesResult = await tripPlanningService.getCities();
-        setCities(citiesResult);
-      } catch (err: any) {
-        console.error('Error loading cities:', err);
-        setError(`Failed to load cities: ${err.message}`);
-      }
-    };
-    loadCities();
+    tripPlanningService.getWarehouses().then(setWarehouses).catch((err: any) => setError(`Failed to load warehouses: ${err.message}`));
   }, []);
 
-  // Load data when city or mode changes
+  // Load data when warehouse or mode changes
   useEffect(() => {
     loadData();
   }, [loadData]);
@@ -231,7 +224,7 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
         orders: orderIds,
         mode: planningMode,
         planning_date: planningDate,
-        city: selectedCity
+        warehouse_id: selectedWarehouse
       };
 
       const result = await tripPlanningService.assignOrdersToTrip(request);
@@ -358,7 +351,7 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
     const { total, by_rule, by_history, needs_you } = result.summary;
     setSuggestSummary(
       total === 0
-        ? 'No unassigned orders to suggest for in this city.'
+        ? 'No unassigned orders to suggest for at this warehouse.'
         : `Suggested vehicles for ${by_rule + by_history} of ${total} unassigned orders ` +
           `(${by_rule} by rules, ${by_history} from past trips)` +
           (needs_you ? `; ${needs_you} need${needs_you === 1 ? 's' : ''} you` : '') +
@@ -367,11 +360,11 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
   }, [pendingOrders, availableVehicles, stagedAssignments]);
 
   const handleSuggest = async () => {
-    if (!selectedCity) return;
+    if (!selectedWarehouse) return;
     setSuggestLoading(true);
     setError(null);
     try {
-      const result = await planningService.suggest(selectedCity, planningDate);
+      const result = await planningService.suggest(selectedWarehouse, planningDate);
       if (planningMode !== 'invoice') {
         // Suggestions are per order: switch to Invoice Level, then stage once those orders are loaded
         setPendingSuggest(result);
@@ -393,11 +386,11 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
     }
   }, [pendingSuggest, planningMode, loadedMode, loading, applySuggestions]);
 
-  // A different city or mode starts from a clean slate
+  // A different warehouse or mode starts from a clean slate
   useEffect(() => {
     setSuggestions(new Map());
     setSuggestSummary(null);
-  }, [selectedCity]);
+  }, [selectedWarehouse]);
 
   // Handle committing all staged assignments to backend
   const handleCommitChanges = async () => {
@@ -430,7 +423,7 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
             orders: orderIds,
             mode: planningMode,
             planning_date: planningDate,
-            city: selectedCity
+            warehouse_id: selectedWarehouse
           };
 
           const result = await tripPlanningService.assignOrdersToTrip(request);
@@ -519,8 +512,8 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
     );
   }
 
-  // Show city selection prompt when no city is selected
-  const showCitySelectionPrompt = !selectedCity || selectedCity === '';
+  // Ask for a warehouse until one is picked
+  const showWarehousePrompt = !selectedWarehouse || selectedWarehouse === '';
 
   return (
     <DndContext
@@ -563,28 +556,28 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
                 }
               />
 
-              {/* City Selection */}
-              <Box sx={{ minWidth: 150 }}>
+              {/* Warehouse selection (the city comes from the warehouse) */}
+              <Box sx={{ minWidth: 220 }}>
                 <FormControl fullWidth size="small">
-                  <InputLabel>City</InputLabel>
+                  <InputLabel>Warehouse</InputLabel>
                   <Select
-                    value={selectedCity}
-                    onChange={(e) => setSelectedCity(e.target.value)}
-                    label="City"
+                    value={selectedWarehouse}
+                    onChange={(e) => setSelectedWarehouse(e.target.value)}
+                    label="Warehouse"
                     displayEmpty
                   >
-                    <MenuItem value="">Select City</MenuItem>
-                    {cities.map((city) => (
-                      <MenuItem key={city} value={city}>
-                        {city}
+                    <MenuItem value="">Select warehouse</MenuItem>
+                    {warehouses.map((w) => (
+                      <MenuItem key={w.warehouse_id} value={String(w.warehouse_id)}>
+                        {w.label}
                       </MenuItem>
                     ))}
                   </Select>
                 </FormControl>
               </Box>
 
-              {/* Status Chips - Only show when city is selected */}
-              {!showCitySelectionPrompt && (
+              {/* Status Chips - Only show when a warehouse is selected */}
+              {!showWarehousePrompt && (
                 <Box display="flex" gap={1} alignItems="center">
                   <Chip
                     label={`${getOrdersCount()} Orders`}
@@ -615,8 +608,8 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
                 </Box>
               )}
 
-              {/* Staging Controls - Only show when city is selected */}
-              {!showCitySelectionPrompt && hasChanges && (
+              {/* Staging Controls - Only show when a warehouse is selected */}
+              {!showWarehousePrompt && hasChanges && (
                 <>
                   <Button
                     variant="outlined"
@@ -640,7 +633,7 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
               )}
 
               {/* Planning assistant */}
-              {!showCitySelectionPrompt && (
+              {!showWarehousePrompt && (
                 <>
                   <Button
                     variant="contained"
@@ -696,21 +689,23 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
         <PlanningRulesDialog
           open={rulesOpen}
           onClose={() => setRulesOpen(false)}
-          city={selectedCity}
+          warehouseId={selectedWarehouse}
+          warehouseLabel={warehouseLabel}
           vehicles={availableVehicles.map((v) => v.vehicleid)}
+          labels={Object.fromEntries(availableVehicles.map((v) => [v.vehicleid, v.display_name || v.vehicleid]))}
         />
 
         {/* Main Content */}
-        {showCitySelectionPrompt ? (
+        {showWarehousePrompt ? (
           <Paper sx={{ p: 6, textAlign: 'center', minHeight: 400, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
             <Typography variant="h5" color="textSecondary" gutterBottom>
-              🏙️ Select a City to Start Trip Planning
+              🏭 Select a Warehouse to Start Trip Planning
             </Typography>
             <Typography variant="body1" color="textSecondary" sx={{ mb: 3 }}>
-              Trip planning must be done at city level. Please select a city from the dropdown above to view orders and vehicles.
+              Trips are planned per Cologic warehouse: pick one above to see the orders shipping from it and the vehicles working from it.
             </Typography>
             <Typography variant="body2" color="textSecondary">
-              Available cities: {cities.length > 0 ? cities.join(', ') : 'Loading...'}
+              Warehouses: {warehouses.length > 0 ? warehouses.map((w) => w.label).join(', ') : 'Loading...'}
             </Typography>
           </Paper>
         ) : (
@@ -730,7 +725,7 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
                 orders={pendingOrders}
                 planningMode={planningMode}
                 loading={loading}
-                selectedCity={selectedCity}
+                selectedCity={selectedWarehouse}
                 stagedAssignments={stagedAssignments}
                 onRemoveStaging={handleRemoveStaging}
                 suggestions={suggestions}
@@ -754,7 +749,7 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
                 onTripUnassignment={handleTripUnassignment}
                 assignmentLoading={assignmentLoading}
                 loading={loading}
-                selectedCity={selectedCity}
+                selectedCity={selectedWarehouse}
                 stagedAssignments={stagedAssignments}
                 stagedCharges={stagedCharges}
               />

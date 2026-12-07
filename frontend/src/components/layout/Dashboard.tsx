@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Box,
   Card,
@@ -36,9 +36,18 @@ import {
   People,
   AccountTree,
   Logout,
-  Description,
   CloudSync,
   AutoAwesome,
+  LocationCity,
+  MenuBook,
+  Handshake,
+  Moving,
+  RequestQuote,
+  ViewKanban,
+  FactCheck,
+  ReceiptLong,
+  Insights,
+  Tune,
 } from '@mui/icons-material';
 import AssistantPanel from '../assistant/AssistantPanel';
 import TripsPage from '../orders/TripsPage';
@@ -49,15 +58,50 @@ import WarehouseOrders from '../orders/WarehouseOrders';
 import TripPlanningPage from '../orders/TripPlanningPage';
 import DriverAssignmentPage from '../orders/DriverAssignmentPage';
 import VehicleAssignmentPage from '../orders/vehicle-assignment/VehicleAssignmentPage';
-import ContractsDashboard from '../contracts/ContractsDashboard';
+import CitiesWarehousesPage from '../admin/pricebook/CitiesWarehousesPage';
+import DistributionWarehousesPage from '../admin/pricebook/DistributionWarehousesPage';
+import VehiclesPage from '../admin/pricebook/VehiclesPage';
+import AgreementsPage from '../admin/pricebook/AgreementsPage';
+import PriceBookPage from '../admin/pricebook/PriceBookPage';
+import CustomersPage from '../admin/pricebook/CustomersPage';
 import WarehouseLoadoutPage from '../warehouse/WarehouseLoadoutPage';
 import SyncFromLive from '../admin/SyncFromLive';
 import UserManagement from '../admin/UserManagement';
 import InwardStock from '../inventory/InwardStock';
 import StoresManagement from '../stores/StoresManagement';
+import QuotesPage from '../transport/QuotesPage';
+import TripBoardPage from '../transport/TripBoardPage';
+import RateApprovalsPage from '../transport/RateApprovalsPage';
+import TransportBillingPage from '../transport/TransportBillingPage';
+import SalesDashboardPage from '../transport/SalesDashboardPage';
+import TransportSettingsPage from '../transport/TransportSettingsPage';
 
 const drawerWidth = 280;
 const collapsedDrawerWidth = 72;
+
+/** Admin Operations menu: the price book form's tabs (rebuilt in CoLo) plus stores, users and sync. */
+const ADMIN_ITEMS: { view: string; label: string; Icon: React.ElementType }[] = [
+  { view: 'admin-customers', label: 'Customers', Icon: Business },
+  { view: 'admin-cities', label: 'Cities & Warehouses', Icon: LocationCity },
+  { view: 'admin-pricebook', label: 'Price Book', Icon: MenuBook },
+  { view: 'admin-agreements', label: 'Agreements', Icon: Handshake },
+  { view: 'admin-vehicles', label: 'Vehicles', Icon: LocalShipping },
+  { view: 'stores-management', label: 'Distribution – Stores', Icon: AccountTree },
+  { view: 'distribution-warehouses', label: 'Distribution – Warehouses', Icon: Warehouse },
+  { view: 'user-management', label: 'Users', Icon: People },
+  { view: 'sync-from-live', label: 'Sync from Live', Icon: CloudSync },
+];
+
+/** Transport menu: point-to-point trucks for customers, quote -> trip -> bill (backend/transport_api.py). Separate from
+ * Trip Planning, which plans multi-drop distribution trips for secondary orders. */
+const TRANSPORT_ITEMS: { view: string; label: string; Icon: React.ElementType }[] = [
+  { view: 'transport-dashboard', label: 'Sales Dashboard', Icon: Insights },
+  { view: 'transport-quotes', label: 'Quotes', Icon: RequestQuote },
+  { view: 'transport-trips', label: 'Trip Board', Icon: ViewKanban },
+  { view: 'transport-approvals', label: 'Rate Approvals', Icon: FactCheck },
+  { view: 'transport-billing', label: 'Transport Billing', Icon: ReceiptLong },
+  { view: 'transport-settings', label: 'Transport Settings', Icon: Tune },
+];
 
 interface DashboardProps {
   user: User;
@@ -67,6 +111,7 @@ interface DashboardProps {
 type MenuState = {
   orderCapture: boolean;
   tripPlanning: boolean;
+  transport: boolean;
   inventoryOperations: boolean;
   contractManagement: boolean;
   adminOperations: boolean;
@@ -78,10 +123,21 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
-  const [activeView, setActiveView] = useState('secondary-orders');
+  // the open screen is in the address (#trips, #admin-agreements …) so it survives a reload and can be linked
+  const [activeView, setActiveViewState] = useState(() => window.location.hash.replace(/^#/, '') || 'secondary-orders');
+  const setActiveView = (view: string) => {
+    setActiveViewState(view);
+    if (window.location.hash.replace(/^#/, '') !== view) window.history.replaceState(null, '', '#' + view);
+  };
+  useEffect(() => {
+    const onHash = () => setActiveViewState(window.location.hash.replace(/^#/, '') || 'secondary-orders');
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
   const [menuState, setMenuState] = useState<MenuState>({
     orderCapture: true,
     tripPlanning: false,
+    transport: window.location.hash.startsWith('#transport-'),
     inventoryOperations: false,
     contractManagement: false,
     adminOperations: false,
@@ -116,7 +172,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
   const currentDrawerWidth = sidebarExpanded ? drawerWidth : collapsedDrawerWidth;
 
   const renderContent = () => {
-    switch (activeView) {
+    switch (activeView.split(':')[0]) {
       case 'secondary-orders':
         return <SecondaryOrders />;
       case 'primary-orders':
@@ -144,10 +200,32 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
             </Typography>
           </Box>
         );
-      case 'contracts':
-        return <ContractsDashboard />;
+      case 'transport-dashboard':
+        return <Box sx={{ p: 3 }}><SalesDashboardPage /></Box>;
+      case 'transport-quotes':
+        return <Box sx={{ p: 3 }}><QuotesPage /></Box>;
+      case 'transport-trips':
+        return <Box sx={{ p: 3 }}><TripBoardPage /></Box>;
+      case 'transport-approvals':
+        return <Box sx={{ p: 3 }}><RateApprovalsPage /></Box>;
+      case 'transport-billing':
+        return <Box sx={{ p: 3 }}><TransportBillingPage /></Box>;
+      case 'transport-settings':
+        return <Box sx={{ p: 3 }}><TransportSettingsPage /></Box>;
+      case 'admin-customers':
+        return <Box sx={{ p: 3 }}><CustomersPage /></Box>;
+      case 'admin-pricebook':
+        return <Box sx={{ p: 3 }}><PriceBookPage /></Box>;
+      case 'admin-agreements':
+        return <Box sx={{ p: 3 }}><AgreementsPage /></Box>;
+      case 'admin-vehicles':
+        return <Box sx={{ p: 3 }}><VehiclesPage /></Box>;
+      case 'admin-cities':
+        return <Box sx={{ p: 3 }}><CitiesWarehousesPage /></Box>;
       case 'stores-management':
         return <StoresManagement />;
+      case 'distribution-warehouses':
+        return <Box sx={{ p: 3 }}><DistributionWarehousesPage /></Box>;
       case 'user-management':
         return <UserManagement />;
       case 'sync-from-live':
@@ -192,12 +270,18 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
     }
   };
 
+  // The open screen is built only when the screen changes, not when the sidebar opens or closes on hover
+  // (re-rendering a big screen such as Agreements froze the page for ~0.8 s on every hover).
+  const content = useMemo(() => renderContent(), [activeView]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The narrow-window menu (☰) is always shown in full; the wide sidebar only while hovered
+  const expanded = sidebarExpanded || mobileOpen;
   const drawer = (
     <div>
       <Toolbar sx={{ backgroundColor: 'rgba(255,255,255,0.1)', minHeight: '64px !important' }}>
-        <Box sx={{ display: 'flex', alignItems: 'center', width: '100%', justifyContent: sidebarExpanded ? 'flex-start' : 'center' }}>
-          <DashboardIcon sx={{ mr: sidebarExpanded ? 2 : 0, color: 'white' }} />
-          {sidebarExpanded && (
+        <Box sx={{ display: 'flex', alignItems: 'center', width: '100%', justifyContent: expanded ? 'flex-start' : 'center' }}>
+          <DashboardIcon sx={{ mr: expanded ? 2 : 0, color: 'white' }} />
+          {expanded && (
             <Typography variant="h6" noWrap component="div" sx={{ fontWeight: 600, color: 'white' }}>
               Cologic ERP
             </Typography>
@@ -208,12 +292,12 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
       <List>
         {/* Order Capture Section */}
         <ListItem disablePadding>
-          <Tooltip title={!sidebarExpanded ? "Order Capture" : ""} placement="right">
-            <ListItemButton onClick={() => sidebarExpanded && handleMenuToggle('orderCapture')}>
-              <ListItemIcon sx={{ minWidth: sidebarExpanded ? 56 : 'auto', justifyContent: 'center' }}>
+          <Tooltip title={!expanded ? "Order Capture" : ""} placement="right">
+            <ListItemButton onClick={() => expanded && handleMenuToggle('orderCapture')}>
+              <ListItemIcon sx={{ minWidth: expanded ? 56 : 'auto', justifyContent: 'center' }}>
                 <ShoppingCart />
               </ListItemIcon>
-              {sidebarExpanded && (
+              {expanded && (
                 <>
                   <ListItemText 
                     primary="Order Capture" 
@@ -227,7 +311,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
             </ListItemButton>
           </Tooltip>
         </ListItem>
-        <Collapse in={menuState.orderCapture && sidebarExpanded} timeout="auto" unmountOnExit>
+        <Collapse in={menuState.orderCapture && expanded} timeout="auto" unmountOnExit>
           <List component="div" disablePadding>
             <ListItemButton 
               sx={{ 
@@ -302,12 +386,12 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
 
         {/* Trip Planning Section */}
         <ListItem disablePadding>
-          <Tooltip title={!sidebarExpanded ? "Trip Planning" : ""} placement="right">
-            <ListItemButton onClick={() => sidebarExpanded && handleMenuToggle('tripPlanning')}>
-              <ListItemIcon sx={{ minWidth: sidebarExpanded ? 56 : 'auto', justifyContent: 'center' }}>
+          <Tooltip title={!expanded ? "Trip Planning" : ""} placement="right">
+            <ListItemButton onClick={() => expanded && handleMenuToggle('tripPlanning')}>
+              <ListItemIcon sx={{ minWidth: expanded ? 56 : 'auto', justifyContent: 'center' }}>
                 <Route />
               </ListItemIcon>
-              {sidebarExpanded && (
+              {expanded && (
                 <>
                   <ListItemText 
                     primary="Trip Planning" 
@@ -321,7 +405,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
             </ListItemButton>
           </Tooltip>
         </ListItem>
-        <Collapse in={menuState.tripPlanning && sidebarExpanded} timeout="auto" unmountOnExit>
+        <Collapse in={menuState.tripPlanning && expanded} timeout="auto" unmountOnExit>
           <List component="div" disablePadding>
             <ListItemButton 
               sx={{ 
@@ -422,14 +506,57 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
           </List>
         </Collapse>
 
+        {/* Transport Section (customers' point-to-point trucks: quote -> trip -> bill) */}
+        <ListItem disablePadding>
+          <Tooltip title={!expanded ? "Transport" : ""} placement="right">
+            <ListItemButton onClick={() => expanded && handleMenuToggle('transport')}>
+              <ListItemIcon sx={{ minWidth: expanded ? 56 : 'auto', justifyContent: 'center' }}>
+                <Moving />
+              </ListItemIcon>
+              {expanded && (
+                <>
+                  <ListItemText primary="Transport" primaryTypographyProps={{ fontWeight: 'bold' }} />
+                  {menuState.transport ? <ExpandLess /> : <ExpandMore />}
+                </>
+              )}
+            </ListItemButton>
+          </Tooltip>
+        </ListItem>
+        <Collapse in={menuState.transport && expanded} timeout="auto" unmountOnExit>
+          <List component="div" disablePadding>
+            {TRANSPORT_ITEMS.map(({ view, label, Icon }) => (
+              <ListItemButton
+                key={view}
+                sx={{
+                  pl: 5,
+                  backgroundColor: 'rgba(255,255,255,0.05)',
+                  '&:hover': { backgroundColor: 'rgba(255,255,255,0.15)' },
+                  '&.Mui-selected': {
+                    backgroundColor: 'rgba(255,255,255,0.25)',
+                    borderLeft: '3px solid white',
+                    '&:hover': { backgroundColor: 'rgba(255,255,255,0.3)' },
+                  },
+                }}
+                onClick={() => handleMenuItemClick(view)}
+                selected={activeView.split(':')[0] === view}
+              >
+                <ListItemIcon sx={{ minWidth: 40 }}>
+                  <Icon sx={{ fontSize: 20, color: '#FFB74D' }} />
+                </ListItemIcon>
+                <ListItemText primary={label} primaryTypographyProps={{ fontSize: '14px', color: activeView === view ? 'white' : 'rgba(255,255,255,0.9)' }} />
+              </ListItemButton>
+            ))}
+          </List>
+        </Collapse>
+
         {/* Inventory Operations Section */}
         <ListItem disablePadding>
-          <Tooltip title={!sidebarExpanded ? "Inventory Operations" : ""} placement="right">
-            <ListItemButton onClick={() => sidebarExpanded && handleMenuToggle('inventoryOperations')}>
-              <ListItemIcon sx={{ minWidth: sidebarExpanded ? 56 : 'auto', justifyContent: 'center' }}>
+          <Tooltip title={!expanded ? "Inventory Operations" : ""} placement="right">
+            <ListItemButton onClick={() => expanded && handleMenuToggle('inventoryOperations')}>
+              <ListItemIcon sx={{ minWidth: expanded ? 56 : 'auto', justifyContent: 'center' }}>
                 <Inventory2 />
               </ListItemIcon>
-              {sidebarExpanded && (
+              {expanded && (
                 <>
                   <ListItemText 
                     primary="Inventory Operations" 
@@ -443,7 +570,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
             </ListItemButton>
           </Tooltip>
         </ListItem>
-        <Collapse in={menuState.inventoryOperations && sidebarExpanded} timeout="auto" unmountOnExit>
+        <Collapse in={menuState.inventoryOperations && expanded} timeout="auto" unmountOnExit>
           <List component="div" disablePadding>
             <ListItemButton 
               sx={{ 
@@ -550,175 +677,49 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
           </List>
         </Collapse>
 
-        {/* Contract Management Section */}
+        {/* Admin Operations Section (the price book form's tabs live here now) */}
         <ListItem disablePadding>
-          <Tooltip title={!sidebarExpanded ? "Contract Management" : ""} placement="right">
-            <ListItemButton onClick={() => handleMenuItemClick('contracts')}>
-              <ListItemIcon sx={{ minWidth: sidebarExpanded ? 56 : 'auto', justifyContent: 'center' }}>
-                <Description />
-              </ListItemIcon>
-              {sidebarExpanded && (
-                <ListItemText 
-                  primary="Contract Management" 
-                  primaryTypographyProps={{ 
-                    fontWeight: 'bold' 
-                  }} 
-                />
-              )}
-            </ListItemButton>
-          </Tooltip>
-        </ListItem>
-
-        {/* Admin Operations Section */}
-        <ListItem disablePadding>
-          <Tooltip title={!sidebarExpanded ? "Admin Operations" : ""} placement="right">
-            <ListItemButton onClick={() => sidebarExpanded && handleMenuToggle('adminOperations')}>
-              <ListItemIcon sx={{ minWidth: sidebarExpanded ? 56 : 'auto', justifyContent: 'center' }}>
+          <Tooltip title={!expanded ? "Admin Operations" : ""} placement="right">
+            <ListItemButton onClick={() => expanded && handleMenuToggle('adminOperations')}>
+              <ListItemIcon sx={{ minWidth: expanded ? 56 : 'auto', justifyContent: 'center' }}>
                 <AdminPanelSettings />
               </ListItemIcon>
-              {sidebarExpanded && (
+              {expanded && (
                 <>
-                  <ListItemText 
-                    primary="Admin Operations" 
-                    primaryTypographyProps={{ 
-                      fontWeight: 'bold' 
-                    }} 
-                  />
+                  <ListItemText primary="Admin Operations" primaryTypographyProps={{ fontWeight: 'bold' }} />
                   {menuState.adminOperations ? <ExpandLess /> : <ExpandMore />}
                 </>
               )}
             </ListItemButton>
           </Tooltip>
         </ListItem>
-        <Collapse in={menuState.adminOperations && sidebarExpanded} timeout="auto" unmountOnExit>
+        <Collapse in={menuState.adminOperations && expanded} timeout="auto" unmountOnExit>
           <List component="div" disablePadding>
-            <ListItemButton 
-              sx={{ 
-                pl: 5, 
-                backgroundColor: 'rgba(255,255,255,0.05)',
-                '&:hover': {
-                  backgroundColor: 'rgba(255,255,255,0.15)',
-                },
-              }}
-            >
-              <ListItemIcon sx={{ minWidth: 40 }}>
-                <Business sx={{ fontSize: 20 }} />
-              </ListItemIcon>
-              <ListItemText 
-                primary="Brands" 
-                primaryTypographyProps={{ 
-                  variant: 'body2', 
-                  sx: { 
-                    fontSize: '0.875rem', 
-                    fontWeight: 400, 
-                    fontStyle: 'italic',
-                    color: '#FFD700' // Yellow color
-                  } 
-                }} 
-              />
-            </ListItemButton>
-            <ListItemButton 
-              sx={{ 
-                pl: 5, 
-                backgroundColor: 'rgba(255,255,255,0.05)',
-                '&:hover': {
-                  backgroundColor: 'rgba(255,255,255,0.15)',
-                },
-                '&.Mui-selected': {
-                  backgroundColor: 'rgba(255,255,255,0.25)',
-                  borderLeft: '3px solid white',
-                  '&:hover': {
-                    backgroundColor: 'rgba(255,255,255,0.3)',
+            {ADMIN_ITEMS.map(({ view, label, Icon }) => (
+              <ListItemButton
+                key={view}
+                sx={{
+                  pl: 5,
+                  backgroundColor: 'rgba(255,255,255,0.05)',
+                  '&:hover': { backgroundColor: 'rgba(255,255,255,0.15)' },
+                  '&.Mui-selected': {
+                    backgroundColor: 'rgba(255,255,255,0.25)',
+                    borderLeft: '3px solid white',
+                    '&:hover': { backgroundColor: 'rgba(255,255,255,0.3)' },
                   },
-                },
-              }}
-              onClick={() => handleMenuItemClick('stores-management')}
-              selected={activeView === 'stores-management'}
-            >
-              <ListItemIcon sx={{ minWidth: 40 }}>
-                <AccountTree sx={{ fontSize: 20 }} />
-              </ListItemIcon>
-              <ListItemText 
-                primary="Distribution Network" 
-                primaryTypographyProps={{ 
-                  variant: 'body2', 
-                  sx: { 
-                    fontSize: '0.875rem', 
-                    fontWeight: 400, 
-                    fontStyle: 'italic',
-                    color: '#FFD700' // Yellow color
-                  } 
-                }} 
-              />
-            </ListItemButton>
-            <ListItemButton 
-              sx={{ 
-                pl: 5, 
-                backgroundColor: 'rgba(255,255,255,0.05)',
-                '&:hover': {
-                  backgroundColor: 'rgba(255,255,255,0.15)',
-                },
-                '&.Mui-selected': {
-                  backgroundColor: 'rgba(255,255,255,0.25)',
-                  borderLeft: '3px solid white',
-                  '&:hover': {
-                    backgroundColor: 'rgba(255,255,255,0.3)',
-                  },
-                },
-              }}
-              onClick={() => handleMenuItemClick('user-management')}
-              selected={activeView === 'user-management'}
-            >
-              <ListItemIcon sx={{ minWidth: 40 }}>
-                <People sx={{ fontSize: 20 }} />
-              </ListItemIcon>
-              <ListItemText 
-                primary="Users" 
-                primaryTypographyProps={{ 
-                  variant: 'body2', 
-                  sx: { 
-                    fontSize: '0.875rem', 
-                    fontWeight: 400, 
-                    fontStyle: 'italic',
-                    color: '#FFD700' // Yellow color
-                  } 
-                }} 
-              />
-            </ListItemButton>
-            <ListItemButton 
-              sx={{ 
-                pl: 5, 
-                backgroundColor: 'rgba(255,255,255,0.05)',
-                '&:hover': {
-                  backgroundColor: 'rgba(255,255,255,0.15)',
-                },
-                '&.Mui-selected': {
-                  backgroundColor: 'rgba(255,255,255,0.25)',
-                  borderLeft: '3px solid white',
-                  '&:hover': {
-                    backgroundColor: 'rgba(255,255,255,0.3)',
-                  },
-                },
-              }} 
-              onClick={() => handleMenuItemClick('sync-from-live')}
-              selected={activeView === 'sync-from-live'}
-            >
-              <ListItemIcon sx={{ minWidth: 40 }}>
-                <CloudSync sx={{ fontSize: 20 }} />
-              </ListItemIcon>
-              <ListItemText 
-                primary="Sync from Live" 
-                primaryTypographyProps={{ 
-                  variant: 'body2', 
-                  sx: { 
-                    fontSize: '0.875rem', 
-                    fontWeight: 400, 
-                    fontStyle: 'italic',
-                    color: '#FFD700' // Yellow color
-                  } 
-                }} 
-              />
-            </ListItemButton>
+                }}
+                onClick={() => handleMenuItemClick(view)}
+                selected={activeView.split(':')[0] === view}
+              >
+                <ListItemIcon sx={{ minWidth: 40 }}>
+                  <Icon sx={{ fontSize: 20 }} />
+                </ListItemIcon>
+                <ListItemText
+                  primary={label}
+                  primaryTypographyProps={{ variant: 'body2', sx: { fontSize: '0.875rem', fontWeight: 400, fontStyle: 'italic', color: '#FFD700' } }}
+                />
+              </ListItemButton>
+            ))}
           </List>
         </Collapse>
       </List>
@@ -730,12 +731,9 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
       <AppBar
         position="fixed"
         sx={{
-          width: { md: `calc(100% - ${currentDrawerWidth}px)` },
-          ml: { md: `${currentDrawerWidth}px` },
-          transition: theme.transitions.create(['width', 'margin'], {
-            easing: theme.transitions.easing.sharp,
-            duration: theme.transitions.duration.standard,
-          }),
+          // fixed width: the sidebar opens over the page, so hovering it never re-lays out the page
+          width: { md: `calc(100% - ${collapsedDrawerWidth}px)` },
+          ml: { md: `${collapsedDrawerWidth}px` },
         }}
       >
         <Toolbar sx={{ minHeight: '64px !important' }}>
@@ -788,7 +786,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
       </AppBar>
       <Box
         component="nav"
-        sx={{ width: { md: currentDrawerWidth }, flexShrink: { md: 0 } }}
+        sx={{ width: { md: collapsedDrawerWidth }, flexShrink: { md: 0 } }}
         aria-label="mailbox folders"
         onMouseEnter={handleSidebarEnter}
         onMouseLeave={handleSidebarLeave}
@@ -830,6 +828,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                 duration: theme.transitions.duration.standard,
               }),
               overflowX: 'hidden',
+              boxShadow: sidebarExpanded ? '4px 0 16px rgba(0,0,0,0.25)' : 'none',
               backgroundImage: `linear-gradient(rgba(0,0,0,0.6), rgba(0,0,0,0.6)), url('/assets/sidebar-bg.png')`,
               backgroundSize: 'cover',
               backgroundRepeat: 'no-repeat',
@@ -861,15 +860,11 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         sx={{
           flexGrow: 1,
           p: 3,
-          width: { md: `calc(100% - ${currentDrawerWidth}px)` },
-          transition: theme.transitions.create(['width', 'margin'], {
-            easing: theme.transitions.easing.sharp,
-            duration: theme.transitions.duration.standard,
-          }),
+          width: { md: `calc(100% - ${collapsedDrawerWidth}px)` },
         }}
       >
         <Toolbar />
-        {renderContent()}
+        {content}
       </Box>
       <AssistantPanel open={assistantOpen} onClose={() => setAssistantOpen(false)} />
     </Box>

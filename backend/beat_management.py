@@ -234,6 +234,7 @@ def get_beat_assignments():
         search = request.args.get('search', '', type=str)
         status = request.args.get('status', 'All', type=str)
         city = request.args.get('city', 'All', type=str)
+        warehouse_id = request.args.get('warehouse_id', type=int)
         date_from = request.args.get('dateFrom', '', type=str)
         date_to = request.args.get('dateTo', '', type=str)
         
@@ -248,10 +249,12 @@ def get_beat_assignments():
         if date_to:
             query = query.filter(func.date(Trip.trip_date) <= date_to)
         
-        # Filter by city
-        if city and city != 'All':
-            query = query.filter(Trip.trip_city == city)
-        
+        # Filter by warehouse (or by city, derived from the trip's warehouse)
+        if warehouse_id:
+            query = query.filter(Trip.warehouse_id == warehouse_id)
+        elif city and city != 'All':
+            query = query.filter(_in_city(city))
+
         # Filter by status
         if status and status != 'All':
             query = query.filter(Trip.trip_status == status)
@@ -263,6 +266,7 @@ def get_beat_assignments():
                 or_(
                     AppUser.name.ilike(f'%{search}%'),
                     Trip.trip_city.ilike(f'%{search}%'),
+                    Trip.warehouse_id.in_(db.session.query(Warehouse.warehouse_id).filter(Warehouse.warehouse_name.ilike(f'%{search}%'))),
                     Trip.trip_type.ilike(f'%{search}%'),
                     Trip.trip_vehicle_id.ilike(f'%{search}%')
                 )
@@ -293,21 +297,31 @@ def get_beat_assignments():
         return jsonify({'success': False, 'error': str(e)}), 500
 
 
+def _in_city(city):
+    """Trips in a city: their warehouse is in it (026), or (no warehouse) the old trip_city text says so."""
+    wh_ids = db.session.execute(text('''SELECT w.warehouse_id FROM inventory.warehouses w
+                                          JOIN inventory.cities c ON c.city_id = w.warehouse_parent_city_id
+                                         WHERE c.city_name = :c'''), {'c': city}).scalars().all()
+    return or_(Trip.warehouse_id.in_(wh_ids), and_(Trip.warehouse_id.is_(None), Trip.trip_city == city))
+
+
 @beat_management_bp.route('/trips', methods=['GET'])
 @jwt_required()
 def get_trips():
     """Get trips filtered by city (for dropdown selection)"""
     try:
         city = request.args.get('city', '', type=str)
-        
-        logger.info(f"🔍 Get trips - city='{city}'")
-        
+        warehouse_id = request.args.get('warehouse_id', type=int)
+
+        logger.info(f"🔍 Get trips - warehouse={warehouse_id} city='{city}'")
+
         # Build query
         query = db.session.query(Trip)
-        
-        # Filter by city if provided
-        if city and city != 'All':
-            query = query.filter(Trip.trip_city == city)
+
+        if warehouse_id:
+            query = query.filter(Trip.warehouse_id == warehouse_id)
+        elif city and city != 'All':
+            query = query.filter(_in_city(city))
         
         # Order by most recent
         query = query.order_by(Trip.trip_date.desc()).limit(100)

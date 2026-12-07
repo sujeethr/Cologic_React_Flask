@@ -18,7 +18,7 @@ export interface Suggestion {
 }
 
 export interface SuggestResult {
-  city: string;
+  warehouse_id: number;
   orders: Suggestion[];
   vehicles: Array<{
     vehicle_id: string;
@@ -36,7 +36,9 @@ export interface PlanningRule {
   rule_id?: number;
   rule_type: string;
   type_label?: string;
-  city: string | null;
+  warehouse_id: number | null;   // blank = every warehouse
+  warehouse_name?: string | null;
+  city?: string | null;          // derived from the warehouse
   vehicle_id: string | null;
   brand_id: number | null;
   brand_name?: string | null;
@@ -65,9 +67,9 @@ const unwrap = (response: any) => {
 const errorMessage = (e: any) => e?.response?.data?.message || e?.message || 'Request failed';
 
 export const planningService = {
-  async suggest(city: string, planningDate?: string): Promise<SuggestResult> {
+  async suggest(warehouseId: string, planningDate?: string): Promise<SuggestResult> {
     try {
-      return unwrap(await axios.post(`${API_BASE_URL}/planning/suggest`, { city, planning_date: planningDate }, { headers: headers() }));
+      return unwrap(await axios.post(`${API_BASE_URL}/planning/suggest`, { warehouse_id: warehouseId, planning_date: planningDate }, { headers: headers() }));
     } catch (e) {
       throw new Error(errorMessage(e));
     }
@@ -75,8 +77,8 @@ export const planningService = {
   async ruleTypes(): Promise<Array<{ type: string; label: string }>> {
     return unwrap(await axios.get(`${API_BASE_URL}/planning/rule-types`, { headers: headers() }));
   },
-  async listRules(city?: string): Promise<PlanningRule[]> {
-    const q = city ? `?city=${encodeURIComponent(city)}` : '';
+  async listRules(warehouseId?: string): Promise<PlanningRule[]> {
+    const q = warehouseId ? `?warehouse_id=${encodeURIComponent(warehouseId)}` : '';
     return unwrap(await axios.get(`${API_BASE_URL}/planning/rules${q}`, { headers: headers() }));
   },
   async createRule(rule: Partial<PlanningRule>) {

@@ -40,7 +40,7 @@ import {
   ArrowBack,
   AutoAwesome,
   CheckCircleOutline,
-  LocationCity,
+  Warehouse,
   RefreshOutlined,
   Rule as RuleIcon,
   Search,
@@ -97,7 +97,7 @@ const VehicleAssignmentPage: React.FC<Props> = ({ onOpenClassic }) => {
   const [confirmTrip, setConfirmTrip] = useState<{ tripId: number; vehicleId: string; orders: number } | null>(null);
 
   // Selection only makes sense for what is on screen
-  useEffect(() => setSelected(new Set()), [p.city, p.mode, p.items]);
+  useEffect(() => setSelected(new Set()), [p.warehouse, p.mode, p.items]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setSelected(new Set());
@@ -147,7 +147,7 @@ const VehicleAssignmentPage: React.FC<Props> = ({ onOpenClassic }) => {
         if (vehicleFilter === 'trip' && !v.is_assigned) return false;
         if (vehicleFilter === 'plan' && !stagedByVehicle.has(v.vehicleid)) return false;
         if (!q) return true;
-        return [v.vehicleid, v.vehiclename, v.vehicletype, v.vehicleownership].filter(Boolean).some((x) => String(x).toLowerCase().includes(q));
+        return [v.vehicleid, v.vehicle_name, v.regn_no, v.brand_name, v.vendor_name, v.size_name, v.vehiclename, v.vehicletype, v.vehicleownership].filter(Boolean).some((x) => String(x).toLowerCase().includes(q));
       })
       .sort((a, b) => rank(a) - rank(b));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -237,17 +237,17 @@ const VehicleAssignmentPage: React.FC<Props> = ({ onOpenClassic }) => {
 
   const toolbar = (
     <Paper variant="outlined" sx={{ p: 1.5, mb: 2, borderRadius: 2, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
-      <FormControl size="small" sx={{ minWidth: 180 }}>
+      <FormControl size="small" sx={{ minWidth: 240 }}>
         <Select
-          value={p.city}
+          value={p.warehouse}
           displayEmpty
-          onChange={(e) => p.setCity(e.target.value)}
-          startAdornment={<LocationCity fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} />}
-          renderValue={(v) => (v ? v : <Typography color="text.secondary" variant="body2">Choose a city</Typography>)}
+          onChange={(e) => p.setWarehouse(e.target.value)}
+          startAdornment={<Warehouse fontSize="small" sx={{ mr: 1, color: 'text.secondary' }} />}
+          renderValue={(v) => (v ? p.warehouseLabel : <Typography color="text.secondary" variant="body2">Choose a warehouse</Typography>)}
         >
-          {p.cities.map((c) => (
-            <MenuItem key={c} value={c}>
-              {c}
+          {p.warehouses.map((w) => (
+            <MenuItem key={w.warehouse_id} value={String(w.warehouse_id)}>
+              {w.label}
             </MenuItem>
           ))}
         </Select>
@@ -262,7 +262,7 @@ const VehicleAssignmentPage: React.FC<Props> = ({ onOpenClassic }) => {
           if (p.staged.size && !window.confirm('Switching between brand and invoice level clears the plan you have not committed. Continue?')) return;
           p.setMode(v);
         }}
-        disabled={!p.city}
+        disabled={!p.warehouse}
       >
         <ToggleButton value="brand" sx={{ textTransform: 'none', px: 1.5 }}>
           By brand
@@ -283,23 +283,23 @@ const VehicleAssignmentPage: React.FC<Props> = ({ onOpenClassic }) => {
             disableElevation
             startIcon={p.suggesting ? <CircularProgress size={14} color="inherit" /> : <AutoAwesome />}
             onClick={p.suggest}
-            disabled={!p.city || p.suggesting || p.committing}
+            disabled={!p.warehouse || p.suggesting || p.committing}
             sx={{ textTransform: 'none' }}
           >
             {p.suggesting ? 'Suggesting…' : 'Suggest a plan'}
           </Button>
         </span>
       </Tooltip>
-      <Button size="small" variant="outlined" startIcon={<RuleIcon />} onClick={() => setRulesOpen(true)} disabled={!p.city} sx={{ textTransform: 'none' }}>
+      <Button size="small" variant="outlined" startIcon={<RuleIcon />} onClick={() => setRulesOpen(true)} disabled={!p.warehouse} sx={{ textTransform: 'none' }}>
         Rules
       </Button>
-      <Button size="small" variant="outlined" startIcon={<RefreshOutlined />} onClick={p.reload} disabled={!p.city || p.loading || p.committing} sx={{ textTransform: 'none' }}>
+      <Button size="small" variant="outlined" startIcon={<RefreshOutlined />} onClick={p.reload} disabled={!p.warehouse || p.loading || p.committing} sx={{ textTransform: 'none' }}>
         Refresh
       </Button>
     </Paper>
   );
 
-  if (!p.city) {
+  if (!p.warehouse) {
     return (
       <Box>
         {header}
@@ -308,15 +308,15 @@ const VehicleAssignmentPage: React.FC<Props> = ({ onOpenClassic }) => {
         <Paper variant="outlined" sx={{ p: { xs: 3, md: 6 }, borderRadius: 3, textAlign: 'center' }}>
           <LocalShipping sx={{ fontSize: 48, color: 'primary.light', mb: 1 }} />
           <Typography variant="h6" gutterBottom>
-            Which city are you planning?
+            Which warehouse are you planning?
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
-            Trips are planned one city at a time.
+            Trips are planned one warehouse at a time: its orders and the vehicles working from it.
           </Typography>
           <Stack direction="row" spacing={1} justifyContent="center" flexWrap="wrap" useFlexGap>
-            {p.cities.length === 0 && <CircularProgress size={20} />}
-            {p.cities.map((c) => (
-              <Chip key={c} label={c} clickable onClick={() => p.setCity(c)} variant="outlined" color="primary" sx={{ fontSize: '0.9rem', px: 1 }} />
+            {p.warehouses.length === 0 && <CircularProgress size={20} />}
+            {p.warehouses.map((w) => (
+              <Chip key={w.warehouse_id} label={w.label} clickable onClick={() => p.setWarehouse(String(w.warehouse_id))} variant="outlined" color="primary" sx={{ fontSize: '0.9rem', px: 1 }} />
             ))}
           </Stack>
         </Paper>
@@ -333,7 +333,7 @@ const VehicleAssignmentPage: React.FC<Props> = ({ onOpenClassic }) => {
         <Stack direction="row" spacing={1.5} sx={{ mb: 2, flexWrap: 'wrap', rowGap: 1.5 }} useFlexGap>
           <Stat icon={<Inventory2Outlined />} label="To assign" value={totalOrders - stagedOrders} hint={`${totalOrders} orders waiting for a trip`} />
           <Stat icon={<CheckCircleOutline />} label="In your plan" value={stagedOrders} hint={`on ${stagedByVehicle.size} vehicle${stagedByVehicle.size === 1 ? '' : 's'} · not saved yet`} tone="secondary.main" />
-          <Stat icon={<LocalShipping />} label="Vehicles" value={`${freeVehicles} free`} hint={`${onTrip} already on a trip · ${p.vehicles.length} in ${p.city}`} tone="success.main" />
+          <Stat icon={<LocalShipping />} label="Vehicles" value={`${freeVehicles} free`} hint={`${onTrip} already on a trip · ${p.vehicles.length} at ${p.warehouseLabel}`} tone="success.main" />
           <Stat
             icon={<CurrencyRupee />}
             label="Plan charges (estimate)"
@@ -428,7 +428,7 @@ const VehicleAssignmentPage: React.FC<Props> = ({ onOpenClassic }) => {
                   <CheckCircleOutline sx={{ fontSize: 40, color: 'success.light' }} />
                   <Typography variant="body2" color="text.secondary">
                     {p.items.length === 0
-                      ? `No orders waiting for a trip in ${p.city}.`
+                      ? `No orders waiting for a trip at ${p.warehouseLabel}.`
                       : orderFilter === 'todo' && !orderQuery
                       ? 'Everything is in your plan. Review the vehicles and commit.'
                       : 'Nothing matches.'}
@@ -476,7 +476,7 @@ const VehicleAssignmentPage: React.FC<Props> = ({ onOpenClassic }) => {
                 <Box sx={{ display: 'grid', placeItems: 'center', height: '100%', minHeight: 200 }}><CircularProgress /></Box>
               ) : visibleVehicles.length === 0 ? (
                 <Typography variant="body2" color="text.secondary" sx={{ p: 4, textAlign: 'center' }}>
-                  {p.vehicles.length === 0 ? `No vehicles found for ${p.city}.` : 'No vehicles match.'}
+                  {p.vehicles.length === 0 ? `No vehicles work from ${p.warehouseLabel}. Set a vehicle's home warehouse in Admin › Vehicles.` : 'No vehicles match.'}
                 </Typography>
               ) : (
                 <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(230px, 1fr))', gap: 1.5, alignItems: 'start' }}>
@@ -561,7 +561,8 @@ const VehicleAssignmentPage: React.FC<Props> = ({ onOpenClassic }) => {
           )}
         </DragOverlay>
 
-        <PlanningRulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} city={p.city} vehicles={p.vehicles.map((v) => v.vehicleid)} />
+        <PlanningRulesDialog open={rulesOpen} onClose={() => setRulesOpen(false)} warehouseId={p.warehouse} warehouseLabel={p.warehouseLabel} vehicles={p.vehicles.map((v) => v.vehicleid)}
+          labels={Object.fromEntries(p.vehicles.map((v) => [v.vehicleid, v.display_name || v.vehicleid]))} />
 
         <Dialog open={!!confirmTrip} onClose={() => setConfirmTrip(null)}>
           <DialogTitle>Remove trip {confirmTrip?.tripId}?</DialogTitle>

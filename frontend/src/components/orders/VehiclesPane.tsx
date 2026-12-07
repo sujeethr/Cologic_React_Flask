@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Box,
   Card,
@@ -10,7 +10,8 @@ import {
   Tooltip,
   Chip,
   Button,
-  Stack
+  Stack,
+  TextField
 } from '@mui/material';
 import { useDroppable } from '@dnd-kit/core';
 import { Vehicle, ChargeTotal } from '../../services/tripPlanningService';
@@ -123,9 +124,14 @@ const DroppableVehicleCard: React.FC<DroppableVehicleCardProps> = ({
             <Box display="flex" justifyContent="space-between" alignItems="center">
               <Box display="flex" alignItems="center" gap={1}>
                 <LocalShippingIcon sx={{ fontSize: 18, color: 'primary.main' }} />
-                <Typography variant="subtitle2" fontWeight="bold">
-                  {vehicle.vehicleid}
-                </Typography>
+                <Box>
+                  <Typography variant="subtitle2" fontWeight="bold">
+                    {vehicle.vehicle_name || vehicle.vehicleid}
+                  </Typography>
+                  <Typography variant="caption" color="text.secondary">
+                    {[vehicle.regn_no || 'no truck', vehicle.size_name, vehicle.brand_name].filter(Boolean).join(' · ')}
+                  </Typography>
+                </Box>
               </Box>
               
               {isAssigned ? (
@@ -219,6 +225,7 @@ const VehiclesPane: React.FC<VehiclesPaneProps> = ({
   stagedAssignments,
   stagedCharges,
 }) => {
+  const [search, setSearch] = useState('');
   if (loading) {
     return (
       <Box display="flex" justifyContent="center" alignItems="center" flex={1}>
@@ -244,7 +251,12 @@ const VehiclesPane: React.FC<VehiclesPaneProps> = ({
   }
 
   // Sort vehicles: assigned trips first, then available vehicles
-  const sortedVehicles = [...vehicles].sort((a, b) => {
+  const q = search.trim().toLowerCase();
+  const qNoSpace = q.replace(/[\s.-]/g, '');
+  const shown = !q ? vehicles : vehicles.filter((v) =>
+    [v.vehicleid, v.vehicle_name, v.brand_name, v.vendor_name, v.size_name].some((x) => x && String(x).toLowerCase().includes(q))
+    || (v.regn_no && v.regn_no.toLowerCase().includes(qNoSpace)));
+  const sortedVehicles = [...shown].sort((a, b) => {
     if (a.is_assigned && !b.is_assigned) return -1;
     if (!a.is_assigned && b.is_assigned) return 1;
     return 0;
@@ -259,6 +271,8 @@ const VehiclesPane: React.FC<VehiclesPaneProps> = ({
         <Typography variant="body2" color="text.secondary">
           {assignedCount} vehicles with trips • {availableCount} available
         </Typography>
+        <TextField size="small" fullWidth sx={{ mt: 1 }} value={search} onChange={(e) => setSearch(e.target.value)}
+          placeholder="Find a vehicle: name, registration or last digits" />
       </Box>
 
       <List sx={{ p: 0 }}>

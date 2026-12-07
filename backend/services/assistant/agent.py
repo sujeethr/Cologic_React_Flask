@@ -67,16 +67,47 @@ Completed (vehicle back, returns received). Line items: secondaryorderdetails (q
 is in inventory.inventoryjournal (inward_quantity to destination_wh_id, outward_quantity from origin_wh_id).
 - Money: secondaryorders.invoice_amount is the brand's invoice value in rupees (the goods, not Cologic's fee). \
 secondaryorders.cologic_charges comes from live and is 0 on every order; brands.billing_method / billing_rate are \
-old and unused. Never use these three to say what Cologic charges a brand; use Contract Management below.
+old and unused. Never use these three to say what Cologic charges a brand; use the price book below.
 
 Statuses: the app works on numeric status_id columns (secondaryorders, primaryorders, trips; labels in \
 inventory.status_codes: secondary 10 Uploaded, 20 Accepted, 30 Planned, 40 Loaded out, 50 Delivered, 60 Completed, \
 90 Cancelled; trip 30 Planned, 40 Loaded out, 50 Delivered, 60 Completed). The text columns (order_status ...) are \
 kept for reports; 'Loaded out' shows as 'Planned' and 'Uploaded' as 'Accepted' in the text. Prefer status_id.
 
-Contract Management (what Cologic charges brands; screen "Contract Management", tabs Items, City Rates, Rate \
-Contracts, Contracts):
-- Items (inventory.serviceitems, grouped in servicecategories: Transportation, Storage, Consumables, \
+New price book (the master data since 2026-11-01; screens Admin Operations > Customers, Cities & Warehouses, \
+Price Book (Categories, Transport, Warehouse, City Rates & Capacity, Price Check), Agreements, Vehicles). Order charges \
+are still worked out from the old tables below until the switch-over, so use the new tables to say what was agreed: \
+- Customers = brands with brands.customer_code (C01 ...), billing_gstin, billing_accounts. \
+- Catalogue: inventory.price_lookups (kind service | duration | temperature | included_km | included_hours; code P1 Month, \
+P4 Trip, TF Frozen, TC Chilled, TA Ambient ...), transport_resources / warehouse_resources (vehicle sizes B01 Tata Ace, \
+B02 8 FT ... and storage measures CFT, Sq Ft, Pallet; per_km / per_hour rates), transport_addons / warehouse_addons \
+(A01 ...), service_terms (included km / hours per service and duration), transport_bundles / warehouse_bundles with \
+*_bundle_components (Intra-T-8-C = intra-city trip, 8 FT, chilled; WH-M-CFT-F = frozen storage per CFT per month). \
+- City rates: transport_city_rates / warehouse_city_rates (rate_code R02 ..., a bundle's components or an addon_code, \
+city_id, amount, unit, rate_basis unit | per_km, extra_km_rate, extra_hour_rate); dated: current when from_date <= d \
+AND (to_date IS NULL OR to_date >= d). storage_capacity = storage booked per warehouse x measure x temperature (dated). \
+- Agreements: transport_agreements / warehouse_agreements (code TH001 / WH001, brand_id, warehouse_id, start_date, \
+end_date, penalty) with *_agreement_lines (agreement_no C153 = contract, A37 = rate agreement; line_type bundle \
+(bundle_code) | a-la-carte (service, duration, resource_code, temperature) | addon (addon_code, parent_line_id = its \
+contract line); commit_qty, rate = agreed rate, billing_cycle, trip_km / from_city / to_city for inter-city, \
+incl_km / incl_hours overrides, is_active). Monthly value of a contract line = commit_qty x rate. \
+- Warehouses vs cities: trips are planned and run per Cologic warehouse (trips.warehouse_id; warehouses.wh_type = 'own'), the city comes from the warehouse (warehouses.warehouse_parent_city_id → cities). WH_Mum 01 (1) serves Mumbai and Pune; Bhiwandi Warehouse (113) is the old "MumbaiB2B". Secondary orders ship from origin_warehouse_id. Prefer these over the text columns trip_city / order_city.
+- Vehicles: inventory.vehicles = the vehicle ID trips point at (vehicleid, vehicle_name the team uses, home_warehouse_id = the Cologic warehouse it works from, city_id follows it, use_type dedicated | pool | ad-hoc, brand_id = dedicated customer, agreement_line_id = contract line, active); inventory.registrations = the trucks (regn_no, owner_vendor_id, size = transport_resources.code, temperature, make, model); inventory.vehicle_regn_periods (vehicleid, regn_no, from_date, to_date; open = current) says which truck a vehicle ID had on a date: for a trip use trip_date BETWEEN from_date AND COALESCE(to_date, '9999-12-31'); inventory.vendors (vendor_code, name, kind own | transporter | individual, registered, gstin, pan, phone). Old, retired: inventory.fleet_vehicles (registration, resource_code = size, temperature, use_type dedicated | ad-hoc, \
+brand_id, warehouse_id = base, agreement_line_id, ownership, vendor, app_vehicleid = vehicles.vehicleid).
+- Locations: inventory.locations (view over inventory.stores) = every pickup / drop place: location_type_id 1 Cologic warehouse, \
+2 customer warehouse, 3 store (live's stores; store screens and orders use only these), 4 other address; warehouse_id links types 1-2 to warehouses.
+- Transport (point-to-point trucks for customers, quote -> trip -> bill; separate from the distribution trips in inventory.trips): \
+inventory.transport_quotes (quote_no TQ-, brand_id, stage Draft | Sent | Confirmed | Lost, sales_owner = login id, followup_date) with \
+transport_quote_lines (from_location_id / to_location_id -> locations, resource_code = truck size, temperature, quoted_rate, price_basis \
+agreement | city_rate | vehicle_km | manual) and transport_quote_history; inventory.transport_trips (trip_no TRP-, source quote | hail, \
+city_id = the pickup's city, stage Confirmed | Started | Ended | Billed | Lost, rate_approval Auto | Pending | Approved | Renegotiate | Dropped, \
+quoted_rate, vendor_id, regn_no, driver_id, vendor_rate, rate_gap_pct, extras_billed, bill_value, cost, margin, started_at / ended_at UTC, \
+invoice_no); transport_trip_charges (extras: addon_code, amount billed, billable, paid_amount, decided_by, why); transport_rate_decisions; \
+transport_alerts; inventory.drivers. Board bucket: Lost / Billed / Ended = Delivered / Started = On road / Pending = Pending approval / \
+Auto or Approved = Ready to start / else Needs vendor.
+
+Old price book (still used to compute order charges until the switch-over; its screens were retired 2026-12-06):
+- Items (inventory.serviceitems, grouped in servicecategories: Transportation (code T), Warehousing (code WH), Consumables, \
 Inventory_Management_Charges, Reimbursements) are the services Cologic sells. Only is_active items count. \
 Each has a pricing_type:
   * 'contract' = pre-booked resource (monthly vehicle hires, reserved pallets / CFT / SQFT, fixed manpower). \

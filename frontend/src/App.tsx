@@ -1,12 +1,14 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { ThemeProvider, createTheme } from '@mui/material/styles';
 import { CssBaseline, Box, CircularProgress, Typography } from '@mui/material';
 import LoginForm from './components/auth/LoginForm';
 import Dashboard from './components/layout/Dashboard';
-import MobileApp from './mobile/MobileApp';
 import { User } from './types/auth';
 import { apiService } from './services/api';
+
+// The mobile app (and Firebase, ~2 MB) loads only when /mobile is opened, not on every desktop page load
+const MobileApp = lazy(() => import('./mobile/MobileApp'));
 
 const theme = createTheme({
   palette: {
@@ -231,7 +233,11 @@ function App() {
       <Router>
         <Routes>
           {/* Mobile App Routes */}
-          <Route path="/mobile/*" element={<MobileApp />} />
+          <Route path="/mobile/*" element={
+            <Suspense fallback={<Box display="flex" justifyContent="center" mt={10}><CircularProgress /></Box>}>
+              <MobileApp />
+            </Suspense>
+          } />
           
           {/* Web App Routes (Default) */}
           <Route path="/*" element={

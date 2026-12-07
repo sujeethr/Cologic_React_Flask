@@ -31,7 +31,7 @@ import {
   Search as SearchIcon,
   WarningAmber as WarningIcon,
 } from '@mui/icons-material';
-import { tripPlanningService } from '../../services/tripPlanningService';
+import { tripPlanningService, PlanningWarehouse } from '../../services/tripPlanningService';
 import TripDetailDialog, { STATE_COLORS, fmtTripDate } from './TripDetailDialog';
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api/v1';
@@ -49,6 +49,10 @@ interface TripRow {
   city: string | null;
   trip_type: string | null;
   vehicle_id: string | null;
+  warehouse_id?: number | null;
+  warehouse_name?: string | null;
+  vehicle_name?: string | null;
+  regn_no?: string | null;
   driver: string | null;
   state: string;
   secondary_orders: number;
@@ -68,19 +72,19 @@ interface TripRow {
 const TripsPage: React.FC = () => {
   const [from, setFrom] = useState(localDate(-7));
   const [to, setTo] = useState(localDate(7));
-  const [city, setCity] = useState('All');
+  const [warehouse, setWarehouse] = useState('All');   // warehouse_id, or All
   const [stateFilter, setStateFilter] = useState('All');
   const [attentionOnly, setAttentionOnly] = useState(false);
   const [searchText, setSearchText] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
-  const [cities, setCities] = useState<string[]>([]);
+  const [warehouses, setWarehouses] = useState<PlanningWarehouse[]>([]);
   const [trips, setTrips] = useState<TripRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [openTrip, setOpenTrip] = useState<number | null>(null);
 
   useEffect(() => {
-    tripPlanningService.getCities().then(setCities).catch(() => undefined);
+    tripPlanningService.getWarehouses().then(setWarehouses).catch(() => undefined);
   }, []);
 
   const load = useCallback(async () => {
@@ -89,7 +93,7 @@ const TripsPage: React.FC = () => {
     try {
       const params: Record<string, string> = activeSearch
         ? { search: activeSearch }
-        : { start_date: from, end_date: to, city, state: stateFilter, attention: attentionOnly ? '1' : '0' };
+        : { start_date: from, end_date: to, warehouse_id: warehouse, state: stateFilter, attention: attentionOnly ? '1' : '0' };
       const r = await axios.get(`${API_BASE_URL}/trips`, {
         params,
         headers: { Authorization: `Bearer ${localStorage.getItem('access_token') || ''}` },
@@ -101,7 +105,7 @@ const TripsPage: React.FC = () => {
     } finally {
       setLoading(false);
     }
-  }, [from, to, city, stateFilter, attentionOnly, activeSearch]);
+  }, [from, to, warehouse, stateFilter, attentionOnly, activeSearch]);
 
   useEffect(() => {
     load();
@@ -157,20 +161,20 @@ const TripsPage: React.FC = () => {
             }}
             inputProps={{
               'aria-label':
-                'Search all trips by trip number, vehicle, driver, city, order number, invoice number, store, brand or locality',
+                'Search all trips by trip number, vehicle name or registration, driver, warehouse, city, order number, invoice number, store, brand or locality',
             }}
           />
         </Box>
         <Stack direction="row" spacing={2} alignItems="center" flexWrap="wrap" useFlexGap>
           <TextField size="small" type="date" label="From" value={from} onChange={(e) => setFrom(e.target.value)} InputLabelProps={{ shrink: true }} disabled={!!activeSearch} />
           <TextField size="small" type="date" label="To" value={to} onChange={(e) => setTo(e.target.value)} InputLabelProps={{ shrink: true }} disabled={!!activeSearch} />
-          <FormControl size="small" sx={{ minWidth: 150 }} disabled={!!activeSearch}>
-            <InputLabel>City</InputLabel>
-            <Select label="City" value={city} onChange={(e) => setCity(e.target.value)}>
-              <MenuItem value="All">All cities</MenuItem>
-              {cities.map((c) => (
-                <MenuItem key={c} value={c}>
-                  {c}
+          <FormControl size="small" sx={{ minWidth: 200 }} disabled={!!activeSearch}>
+            <InputLabel>Warehouse</InputLabel>
+            <Select label="Warehouse" value={warehouse} onChange={(e) => setWarehouse(e.target.value)}>
+              <MenuItem value="All">All warehouses</MenuItem>
+              {warehouses.map((w) => (
+                <MenuItem key={w.warehouse_id} value={String(w.warehouse_id)}>
+                  {w.label}
                 </MenuItem>
               ))}
             </Select>
@@ -214,7 +218,7 @@ const TripsPage: React.FC = () => {
             <TableRow>
               <TableCell>Trip</TableCell>
               <TableCell>Date</TableCell>
-              <TableCell>City</TableCell>
+              <TableCell>Warehouse</TableCell>
               <TableCell>Vehicle</TableCell>
               <TableCell>Driver</TableCell>
               <TableCell>State</TableCell>
@@ -245,8 +249,18 @@ const TripsPage: React.FC = () => {
                 <TableRow key={t.trip_id} hover sx={{ cursor: 'pointer' }} onClick={() => setOpenTrip(t.trip_id)}>
                   <TableCell sx={{ fontWeight: 600, color: 'primary.main' }}>{t.trip_id}</TableCell>
                   <TableCell sx={{ whiteSpace: 'nowrap' }}>{fmtTripDate(t.trip_date)}</TableCell>
-                  <TableCell>{t.city || '-'}</TableCell>
-                  <TableCell>{t.vehicle_id || '-'}</TableCell>
+                  <TableCell>
+                    {t.warehouse_name || '-'}
+                    {t.city && <Typography variant="caption" color="text.secondary" display="block">{t.city}</Typography>}
+                  </TableCell>
+                  <TableCell>
+                    {t.vehicle_id ? (
+                      <>
+                        {t.vehicle_name || t.vehicle_id}
+                        {t.regn_no && <Typography variant="caption" color="text.secondary" display="block">{t.regn_no}</Typography>}
+                      </>
+                    ) : '-'}
+                  </TableCell>
                   <TableCell sx={{ color: t.driver ? 'text.primary' : 'text.secondary' }}>{t.driver || '-'}</TableCell>
                   <TableCell>
                     <Chip size="small" color={STATE_COLORS[t.state] || 'default'} label={t.state} />

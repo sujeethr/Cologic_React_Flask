@@ -124,8 +124,9 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
             )}
             {trip && (
               <Typography variant="body2" color="text.secondary">
-                {fmtTripDate(trip.trip_date)} · {trip.city || 'no city'} · {trip.vehicle_id}
-                {trip.vehicle_type ? ` (${trip.vehicle_type})` : ''} · {trip.trip_type || ''} trip
+                {fmtTripDate(trip.trip_date)} · {trip.warehouse_name ? `${trip.warehouse_name} (${trip.city || 'no city'})` : trip.city || 'no warehouse'} · {trip.vehicle_name || trip.vehicle_id}
+                {trip.regn_no ? ` · ${trip.regn_no}` : ' · no truck on record'}
+                {trip.vehicle_name && trip.vehicle_name !== trip.vehicle_id ? ` (${trip.vehicle_id})` : ''} · {trip.trip_type || ''} trip
                 {trip.driver ? ` · Driver: ${trip.driver}${trip.driver_phone ? ' ' + trip.driver_phone : ''}` : ' · No driver assigned'}
               </Typography>
             )}

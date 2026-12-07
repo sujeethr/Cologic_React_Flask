@@ -1,7 +1,7 @@
 """
 Trip planning suggestions (phase A): rules first, past trips for the gaps.
 
-For each Accepted secondary order with no trip in a city, pick a vehicle:
+For each Accepted secondary order with no trip at a warehouse, pick a vehicle:
   1. Rules (inventory.planning_rules, active, by priority):
        vehicle_unavailable       - vehicle can't be used (optionally only on a date)
        vehicle_brands_only       - vehicle only carries these brands
@@ -40,7 +40,8 @@ def ensure_rules_table():
         CREATE TABLE IF NOT EXISTS inventory.planning_rules (
             rule_id     SERIAL PRIMARY KEY,
             rule_type   TEXT NOT NULL,
-            city        TEXT,
+            city        TEXT,          -- kept in step: the city of warehouse_id
+            warehouse_id INTEGER,      -- migration 026
             vehicle_id  TEXT,
             brand_id    INTEGER,
             store_id    INTEGER,
@@ -62,7 +63,7 @@ def norm(s):
     return ' '.join(str(s or '').strip().lower().split())
 
 
-def _load(city, planning_date):
+def _load(wh, planning_date):
     orders = db.session.execute(text('''
         SELECT o.order_no, o.order_number, o.order_brand, b.brand_name, o.store_id, s.store_name,
                COALESCE(NULLIF(TRIM(s.store_locality), ''), NULLIF(TRIM(o.order_locality), '')) AS locality,
@@ -70,30 +71,32 @@ def _load(city, planning_date):
         FROM inventory.secondaryorders o
         LEFT JOIN inventory.brands b ON b.brand_id = o.order_brand
         LEFT JOIN inventory.stores s ON s.store_id = o.store_id
-        WHERE o.order_city = :city AND o.trip_assigned IS NULL AND o.status_id = 20  -- services/statuses.py ACCEPTED
-        ORDER BY o.order_no'''), {'city': city}).fetchall()
+        WHERE o.origin_warehouse_id = :wh AND o.trip_assigned IS NULL AND o.status_id = 20  -- services/statuses.py ACCEPTED
+        ORDER BY o.order_no'''), {'wh': wh}).fetchall()
     vehicles = [r[0] for r in db.session.execute(text(
-        'SELECT vehicleid FROM inventory.vehicles WHERE city = :city ORDER BY vehicleid'), {'city': city})]
+        'SELECT vehicleid FROM inventory.vehicles WHERE home_warehouse_id = :wh AND COALESCE(active, true) ORDER BY vehicleid'),
+        {'wh': wh})]
     rules = db.session.execute(text('''
         SELECT rule_id, rule_type, vehicle_id, brand_id, store_id, locality, value_int, value_list, on_date, priority, note
         FROM inventory.planning_rules
-        WHERE active AND (city = :city OR city IS NULL OR vehicle_id = ANY(:vehicles))
+        WHERE active AND (warehouse_id = :wh OR warehouse_id IS NULL OR vehicle_id = ANY(:vehicles))
           AND (on_date IS NULL OR on_date = CAST(:d AS DATE))
-        ORDER BY priority, rule_id'''), {'city': city, 'vehicles': vehicles, 'd': planning_date}).fetchall()
+        ORDER BY priority, rule_id'''), {'wh': wh, 'vehicles': vehicles, 'd': planning_date}).fetchall()
     history = db.session.execute(text('''
         SELECT t.trip_vehicle_id, o.store_id, o.order_brand,
                COALESCE(NULLIF(TRIM(s.store_locality), ''), NULLIF(TRIM(o.order_locality), '')), t.trip_date::date
         FROM inventory.secondaryorders o
         JOIN inventory.trips t ON t.trip_id = o.trip_assigned
         LEFT JOIN inventory.stores s ON s.store_id = o.store_id
-        WHERE o.order_city = :city AND t.trip_vehicle_id IS NOT NULL
+        WHERE o.origin_warehouse_id = :wh AND t.trip_vehicle_id IS NOT NULL
           AND o.booking_date >= now() - make_interval(days => :days)'''),
-        {'city': city, 'days': HISTORY_DAYS}).fetchall()
+        {'wh': wh, 'days': HISTORY_DAYS}).fetchall()
     return orders, vehicles, rules, history
 
 
-def suggest(city, planning_date=None):
-    orders, vehicles, rules, history = _load(city, planning_date)
+def suggest(warehouse_id, planning_date=None):
+    """Suggested vehicle per Accepted order shipping from a Cologic warehouse (orders.origin_warehouse_id)."""
+    orders, vehicles, rules, history = _load(warehouse_id, planning_date)
     vehicle_set = set(vehicles)
 
     # --- rules, grouped
@@ -178,7 +181,7 @@ def suggest(city, planning_date=None):
                 what = {'pin_store': 'this store', 'pin_brand': 'this brand', 'pin_locality': 'this locality'}[rtype]
                 candidates.append((veh, 'rule', f'Rule: {what} always goes on {veh} ({label})', 1.0))
             else:
-                res['warnings'].append(f'{label} says {veh}, but {veh} is {why_not.get(veh, "not in this city")}')
+                res['warnings'].append(f'{label} says {veh}, but {veh} is {why_not.get(veh, "not at this warehouse")}')
 
         if not candidates:
             level, ranked, total = history_choice(o, ok)
@@ -207,7 +210,7 @@ def suggest(city, planning_date=None):
 
         if not res['vehicle_id']:
             if not ok:
-                res['reason'] = 'Needs you: no vehicle in this city can take it under the rules'
+                res['reason'] = 'Needs you: no vehicle at this warehouse can take it under the rules'
             elif candidates:
                 res['reason'] = (f'Needs you: its usual vehicle{"s" if len(candidates) > 1 else ""} '
                                  f'({", ".join(c[0] for c in candidates)}) would go over a limit')
@@ -222,7 +225,7 @@ def suggest(city, planning_date=None):
                         'max_stops': max_stops.get(v, (None,))[0], 'max_units': max_units.get(v, (None,))[0],
                         'unavailable': v in unavailable} for v in vehicles]
     counts = Counter(r['source'] for r in results)
-    return {'city': city, 'orders': results, 'vehicles': vehicle_summary,
+    return {'warehouse_id': warehouse_id, 'orders': results, 'vehicles': vehicle_summary,
             'summary': {'total': len(results), 'by_rule': counts.get('rule', 0),
                         'by_history': counts.get('history', 0), 'needs_you': counts.get('none', 0),
                         'rules_used': len(rules), 'history_orders': len(history)}}

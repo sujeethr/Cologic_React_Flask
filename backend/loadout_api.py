@@ -158,7 +158,7 @@ class LoadoutService:
                     
                     -- Trip details
                     t.trip_date,
-                    t.trip_city,
+                    COALESCE((SELECT c.city_name FROM inventory.warehouses tw JOIN inventory.cities c ON c.city_id = tw.warehouse_parent_city_id WHERE tw.warehouse_id = t.warehouse_id), t.trip_city) AS trip_city,  -- city from the trip's warehouse (026)
                     t.trip_vehicle_id,
                     
                     -- Vehicle details  
@@ -301,7 +301,7 @@ class LoadoutService:
 
                     -- Trip details (vehicle details not needed for order details)
                     t.trip_date,
-                    t.trip_city
+                    COALESCE((SELECT c.city_name FROM inventory.warehouses tw JOIN inventory.cities c ON c.city_id = tw.warehouse_parent_city_id WHERE tw.warehouse_id = t.warehouse_id), t.trip_city) AS trip_city
                     
                 FROM inventory.warehouseorders wo
                 LEFT JOIN inventory.warehouses wh ON wo.origin_wh_id = wh.warehouse_id
@@ -626,8 +626,8 @@ def get_warehouse_orders():
         status = request.args.get('status', 'planned')
         print(f"🚀 DEBUG: Parsed parameters - city={city}, warehouse_id={warehouse_id}, status={status}")
         
-        # If city is provided, automatically determine warehouse_id
-        if city and city != 'All':
+        # A warehouse picked on the screen wins; a city alone picks its first warehouse (older callers)
+        if not warehouse_id and city and city != "All":
             try:
                 warehouses = LoadoutService.get_warehouses_by_city(city)
                 if warehouses:
