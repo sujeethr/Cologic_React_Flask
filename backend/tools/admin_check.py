@@ -68,7 +68,7 @@ def cities(call):
 def customers(call):
     rs = call('get', '/t/customers')
     new = call('post', '/t/customers', {'brand_name': 'Test Foods', 'billing_accounts': 'Acc 1, Acc 2'})
-    assert new['customer_code'].startswith('C') and new['billing_accounts'] == ['Acc 1', 'Acc 2'], new
+    assert new['customer_code'].startswith('BR') and new['billing_accounts'] == ['Acc 1', 'Acc 2'], new
     call('put', f"/t/customers/{new['brand_id']}", {'billing_gstin': '27AAAAA0000A1Z5'})
     call('put', f"/t/customers/{new['brand_id']}", {'brand_name': ''}, 400)
     call('post', '/t/customers', {'brand_name': 'Dup', 'customer_code': rs[0]['customer_code']}, 400)

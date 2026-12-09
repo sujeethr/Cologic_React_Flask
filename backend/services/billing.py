@@ -128,7 +128,7 @@ def agreement_for(kind, brand_id, warehouse_id=None, city_id=None, user=None):
 
 def create_standard_agreement(kind, brand_id, warehouse_id, user=None):
     _h, _l, _p, ag, _al = _t(kind)
-    prefix = 'TH' if kind == 'transport' else 'WH'
+    prefix = 'TH' if kind == 'transport' else 'ST'
     q('SELECT pg_advisory_xact_lock(hashtext(:k))', k=f'inventory.{ag}.code')
     best = 0
     for (c,) in q(f'SELECT code FROM inventory.{ag} WHERE code ~ :rx', rx=f'^{prefix}[0-9]+$'):
@@ -237,6 +237,7 @@ def pallet_day_rate(brand_id, warehouse_id, city_id):
     r = one("""SELECT l.line_id, l.rate, l.duration FROM inventory.warehouse_agreement_lines l
                JOIN inventory.warehouse_agreements a ON a.agreement_id = l.agreement_id
                WHERE a.brand_id = :b AND l.resource_code = 'B10' AND l.is_active AND l.rate IS NOT NULL
+                 AND CURRENT_DATE BETWEEN COALESCE(l.from_date, '1900-01-01') AND COALESCE(l.to_date, '9999-12-31')
                ORDER BY (l.duration = 'P3') DESC, (a.warehouse_id = :w) DESC LIMIT 1""", b=brand_id, w=warehouse_id or 0)
     if r:
         rate = D(r['rate']) if r['duration'] == 'P3' else D(r['rate']) / (7 if r['duration'] == 'P2' else DAYS_IN_STORAGE_MONTH)
@@ -252,6 +253,55 @@ def pallet_day_rate(brand_id, warehouse_id, city_id):
 
 
 # ------------------------------------------------------------------ 1. contract months
+# A contract line's month is ONE transaction per line number (all its versions): each contract version in force in the month gets
+# its share of the month (committed quantity x share, at its own rate; its committed add-ons the same). The share follows the
+# billing cycle when the change falls on a cycle boundary (10-day bills: 1-10, 11-20, 21-end = thirds), else the days in force.
+CYCLE_STARTS = {'every 10 days': (1, 11, 21), '10 days': (1, 11, 21), 'every 15 days': (1, 16), '15 days': (1, 16)}
+
+
+def line_versions(kind, line_id):
+    """Every version (same line number, same agreement) of an agreement line, oldest first."""
+    al = _t(kind)[4]
+    ln = one(f'SELECT line_no, agreement_id FROM inventory.{al} WHERE line_id = :i', i=line_id)
+    if not ln:
+        return []
+    return rows(f"""SELECT * FROM inventory.{al} WHERE line_no = :n AND agreement_id = :a
+                    ORDER BY COALESCE(from_date, '1900-01-01'), line_id""", n=ln['line_no'], a=ln['agreement_id'])
+
+
+def month_share(ln, m, head=None):
+    """(share of the month as a Decimal, first day, last day, label) for a line version in month m; None when not in force."""
+    first, last = m, month_end(m)
+    for lo in (ln.get('from_date'), head and head.get('start_date')):
+        if lo and lo > first:
+            first = lo
+    for hi in (ln.get('to_date'), head and head.get('end_date')):
+        if hi and hi < last:
+            last = hi
+    if first > last:
+        return None
+    if first == m and last == month_end(m):
+        return Decimal(1), first, last, ''
+    starts = CYCLE_STARTS.get(str(ln.get('billing_cycle') or '').strip().lower())
+    if starts:
+        bounds = [m.replace(day=d) for d in starts] + [month_end(m) + timedelta(days=1)]
+        if first in bounds and (last + timedelta(days=1)) in bounds:
+            n = bounds.index(last + timedelta(days=1)) - bounds.index(first)
+            share = Decimal(n) / Decimal(len(starts))
+            return share, first, last, f"{first.day}–{last.day} {m:%b} ({n}/{len(starts)} of the month)"
+    days = (last - first).days + 1
+    total = (month_end(m) - m).days + 1
+    return Decimal(days) / Decimal(total), first, last, f"{first.day}–{last.day} {m:%b} ({days}/{total} days)"
+
+
+def month_contract_txn(kind, line_id, m):
+    """The seeded month transaction of this line number (any version), or None."""
+    head = _t(kind)[0]
+    ids = [v['line_id'] for v in line_versions(kind, line_id)] or [line_id]
+    return one(f"""SELECT txn_id, txn_no, status FROM inventory.{head} WHERE source = 'contract_month' AND period_month = :m
+                   AND agreement_line_id = ANY(:ids) ORDER BY txn_id LIMIT 1""", m=m, ids=ids)
+
+
 def seed_candidates(month):
     """Every active contract line (not add-ons) with whether its month is already seeded."""
     m = month_start(month)
@@ -262,17 +312,16 @@ def seed_candidates(month):
         for r in rows(f"""
             SELECT l.line_id, l.agreement_no, l.line_type, l.bundle_code, {svc} l.resource_code, l.temperature, l.duration,
                    l.commit_qty, l.rate, l.billing_cycle, a.agreement_id, a.code AS agreement_code, a.brand_id, a.warehouse_id,
-                   a.start_date, a.end_date, b.brand_name, b.customer_code, w.warehouse_name, c.city_name,
+                   a.start_date, a.end_date, l.from_date, l.to_date, b.brand_name, b.customer_code, w.warehouse_name, c.city_name,
                    w.warehouse_parent_city_id AS city_id,
-                   (SELECT t.txn_id FROM inventory.{head} t WHERE t.source = 'contract_month' AND t.agreement_line_id = l.line_id
-                     AND t.period_month = :m) AS txn_id,
-                   (SELECT t.txn_no FROM inventory.{head} t WHERE t.source = 'contract_month' AND t.agreement_line_id = l.line_id
-                     AND t.period_month = :m) AS txn_no,
-                   (SELECT t.status FROM inventory.{head} t WHERE t.source = 'contract_month' AND t.agreement_line_id = l.line_id
-                     AND t.period_month = :m) AS txn_status,
-                   (SELECT t.amount FROM inventory.{head} t WHERE t.source = 'contract_month' AND t.agreement_line_id = l.line_id
-                     AND t.period_month = :m) AS txn_amount,
-                   (SELECT count(*) FROM inventory.{al} x WHERE x.parent_line_id = l.line_id AND x.is_active AND x.commit_qty IS NOT NULL) AS addons
+                   l.line_no,
+                   (SELECT count(*) FROM inventory.{al} x WHERE x.parent_line_id = l.line_id AND x.is_active AND x.commit_qty IS NOT NULL) AS addons,
+                   (SELECT COALESCE(sum(u.covered_qty), 0) FROM inventory.{_l} u JOIN inventory.{_l} c ON c.line_id = u.covered_by_line_id
+                      JOIN inventory.{head} t ON t.txn_id = c.txn_id
+                     WHERE t.source = 'contract_month' AND t.period_month = :m AND c.agreement_line_id = l.line_id) AS used_qty,
+                   (SELECT count(*) FROM inventory.{_l} u JOIN inventory.{_l} c ON c.line_id = u.covered_by_line_id
+                      JOIN inventory.{head} t ON t.txn_id = c.txn_id
+                     WHERE t.source = 'contract_month' AND t.period_month = :m AND c.agreement_line_id = l.line_id) AS used_lines
               FROM inventory.{al} l JOIN inventory.{ag} a ON a.agreement_id = l.agreement_id
               JOIN inventory.brands b ON b.brand_id = a.brand_id
               JOIN inventory.warehouses w ON w.warehouse_id = a.warehouse_id
@@ -281,9 +330,17 @@ def seed_candidates(month):
              ORDER BY b.brand_name, l.agreement_no""", m=m):
             r['type'] = kind
             r['description'] = describe_agreement_line(kind, r)
-            r['month_value'] = float(money(D(r['rate']) * D(r['commit_qty'] or 0))) if r['rate'] is not None else None
+            t = month_contract_txn(kind, r['line_id'], m)
+            full = one(f"SELECT amount FROM inventory.{head} WHERE txn_id = :t", t=t['txn_id']) if t else None
+            r.update(txn_id=t and t['txn_id'], txn_no=t and t['txn_no'], txn_status=t and t['status'], txn_amount=full and full['amount'])
+            sh = month_share(r, m, {'start_date': r['start_date'], 'end_date': r['end_date']})
+            r['share'] = float(sh[0]) if sh else 0
+            r['share_label'] = sh[3] if sh else ''
+            r['month_value'] = (float(money(D(r['rate']) * D(r['commit_qty'] or 0) * sh[0])) if r['rate'] is not None and sh else None)
             ends_before = r['end_date'] and r['end_date'] < m
             starts_after = r['start_date'] and r['start_date'] > month_end(m)
+            ends_before = ends_before or (r['to_date'] and r['to_date'] < m)
+            starts_after = starts_after or (r['from_date'] and r['from_date'] > month_end(m))
             r['in_force'] = not (ends_before or starts_after)
             out.append(r)
     return out
@@ -296,9 +353,7 @@ def seed_month(month, picks, user=None, refresh=False):
     made = []
     for p in picks:
         kind, line_id = p['type'], int(p['line_id'])
-        head, *_ = _t(kind)
-        cur = one(f"""SELECT txn_id, txn_no, status FROM inventory.{head} WHERE source = 'contract_month' AND agreement_line_id = :l
-                      AND period_month = :m""", l=line_id, m=m)
+        cur = month_contract_txn(kind, line_id, m)
         if cur:
             if not refresh:
                 continue
@@ -308,6 +363,20 @@ def seed_month(month, picks, user=None, refresh=False):
             continue
         made.append(seed_line(kind, line_id, m, user))
     return made
+
+
+def _month_versions(kind, line_id, m):
+    """The contract versions of this line number in force in month m, with their share: [(version, share, label)]."""
+    ag = _t(kind)[3]
+    out = []
+    for v in line_versions(kind, line_id):
+        if v['kind'] != 'contract' or v['line_type'] == 'addon' or not v['is_active']:
+            continue
+        head = one(f'SELECT start_date, end_date FROM inventory.{ag} WHERE agreement_id = :a', a=v['agreement_id'])
+        sh = month_share(v, m, head)
+        if sh:
+            out.append((v, sh[0], sh[3]))
+    return out
 
 
 def _contract_line(kind, line_id, m):
@@ -320,10 +389,16 @@ def _contract_line(kind, line_id, m):
     if a and ((a['end_date'] and a['end_date'] < m) or (a['start_date'] and a['start_date'] > month_end(m))):
         raise BillingError(f"{ln['agreement_no']} is not running in {m:%B %Y} (agreement dates "
                            f"{a['start_date'] or '…'} to {a['end_date'] or '…'}).")
+    if (ln.get('to_date') and ln['to_date'] < m) or (ln.get('from_date') and ln['from_date'] > month_end(m)):
+        raise BillingError(f"{ln['agreement_no']} is not in force in {m:%B %Y} (line dates "
+                           f"{ln.get('from_date') or '…'} to {ln.get('to_date') or '…'}).")
     return ln
 
 
 def seed_line(kind, line_id, m, user=None):
+    vs = _month_versions(kind, line_id, m)
+    if vs:
+        line_id = vs[0][0]['line_id']
     ln = _contract_line(kind, line_id, m)
     tid = create_txn(kind, source='contract_month', brand_id=ln['brand_id'], agreement_id=ln['agreement_id'], agreement_line_id=line_id,
                      city_id=ln['city_id'], warehouse_id=ln['warehouse_id'], period_month=m,
@@ -334,38 +409,205 @@ def seed_line(kind, line_id, m, user=None):
 
 
 def reseed_line(kind, txn_id, line_id, m, user=None):
-    """Rebuild a seeded month from the agreement as it is now (rate, committed, add-ons); trips and other lines stay."""
-    ln = _contract_line(kind, line_id, m)
+    """Rebuild a seeded month from the agreement as it is now (its versions in the month, rates, committed, add-ons); trips and
+    other lines stay and are charged against it again (each by its own date)."""
+    vs = _month_versions(kind, line_id, m)
+    if not vs:
+        raise BillingError(f'No contract version of this line is in force in {m:%B %Y}.')
+    ln = vs[0][0]
     head, lines, *_ = _t(kind)
+    users = [r[0] for r in q(f"""SELECT x.line_id FROM inventory.{lines} x JOIN inventory.{lines} c ON c.line_id = x.covered_by_line_id
+                                 WHERE c.txn_id = :t AND c.rate_source = 'contract' ORDER BY x.line_id""", t=txn_id).fetchall()]
     q(f"DELETE FROM inventory.{lines} WHERE txn_id = :t AND rate_source = 'contract'", t=txn_id)
-    q(f"UPDATE inventory.{head} SET status = 'draft', completed_at = NULL, updated_at = now() WHERE txn_id = :t", t=txn_id)
+    if users:
+        q(f"UPDATE inventory.{lines} SET covered_by_line_id = NULL, covered_qty = NULL WHERE line_id = ANY(:u)", u=users)
+    q(f"UPDATE inventory.{head} SET status = 'draft', completed_at = NULL, agreement_line_id = :l, updated_at = now() WHERE txn_id = :t",
+      t=txn_id, l=ln['line_id'])
     _seed_lines(kind, txn_id, ln, m, user)
     retotal(kind, txn_id)
+    for x in users:
+        cover_line(kind, x, user)
     return {'type': kind, 'txn_id': txn_id, 'txn_no': one(f'SELECT txn_no FROM inventory.{head} WHERE txn_id = :t', t=txn_id)['txn_no'],
             'refreshed': True}
 
 
 def _seed_lines(kind, tid, ln, m, user):
-    line_id = ln['line_id']
+    """The month's allowance: for each contract version in force in the month, committed quantity x its share at its rate (and
+    its committed add-ons the same way)."""
     unit = 'vehicles' if kind == 'transport' else 'committed'
-    add_line(kind, tid, line_kind='main' if kind == 'transport' else 'storage',
-             description=f"{ln['agreement_no']} · {describe_agreement_line(kind, ln)} · {m:%b %Y}", qty=ln['commit_qty'] or 0,
-             rate=ln['rate'] or 0, unit=unit, rate_source='contract', agreement_line_id=line_id, ref=ln['agreement_no'], user=user)
     _h, _l, _p, _ag, al = _t(kind)
-    for a in rows(f"""SELECT * FROM inventory.{al} WHERE parent_line_id = :l AND is_active AND commit_qty IS NOT NULL ORDER BY line_id""",
-                  l=line_id):
-        add_line(kind, tid, line_kind='addon', description=f"{a['agreement_no']} · {describe_agreement_line(kind, a)}",
-                 qty=a['commit_qty'], rate=a['rate'] or 0, rate_source='contract', agreement_line_id=a['line_id'],
-                 addon_code=a['addon_code'], ref=a['agreement_no'], user=user)
+    vs = _month_versions(kind, ln['line_id'], m) or [(ln, Decimal(1), '')]
+    for v, share, label in vs:
+        when = f' · {label}' if label else f' · {m:%b %Y}'
+        add_line(kind, tid, line_kind='main' if kind == 'transport' else 'storage',
+                 description=f"{v['agreement_no']} · {describe_agreement_line(kind, v)}{when}",
+                 qty=(D(v['commit_qty']) * share).quantize(Decimal('0.001')), rate=v['rate'] or 0,
+                 amount=money(D(v['commit_qty']) * share * D(v['rate'])), unit=unit, rate_source='contract',
+                 agreement_line_id=v['line_id'], ref=v['agreement_no'], user=user)
+        for a in rows(f"""SELECT * FROM inventory.{al} WHERE parent_line_id = :l AND is_active AND commit_qty IS NOT NULL ORDER BY line_id""",
+                      l=v['line_id']):
+            add_line(kind, tid, line_kind='addon', description=f"{a['agreement_no']} · {describe_agreement_line(kind, a)}{when if label else ''}",
+                     qty=(D(a['commit_qty']) * share).quantize(Decimal('0.001')), rate=a['rate'] or 0,
+                     amount=money(D(a['commit_qty']) * share * D(a['rate'])), rate_source='contract',
+                     agreement_line_id=a['line_id'], addon_code=a['addon_code'], ref=a['agreement_no'], user=user)
+
+
+def reprice_versioned(kind, line_id, user=None):
+    """After a new version (line_id) and its add-on versions: transaction lines priced on the old version (or its add-ons) dated on /
+    after the new version's start move to the new one at its rate (trip add-ons such as unloading, trips on a rate line). Lines
+    charged against a contract month (included / overage) are left to the re-seed; completed transactions are not touched."""
+    head, lines, _p, _ag, al = _t(kind)
+    date_col = 'h.service_date' if kind == 'transport' else 'h.start_date'
+    news = rows(f"""SELECT * FROM inventory.{al} WHERE prev_line_id IS NOT NULL AND (line_id = :i OR parent_line_id = :i)""", i=line_id)
+    moved = 0
+    for n in news:
+        for x in rows(f"""SELECT l.line_id, l.txn_id, l.qty, {'l.days' if kind == 'storage' else 'NULL AS days'} FROM inventory.{lines} l JOIN inventory.{head} h ON h.txn_id = l.txn_id
+                          WHERE l.agreement_line_id = :o AND l.rate_source = 'agreement' AND h.status <> 'completed'
+                            AND COALESCE({date_col}, h.period_month) >= :f""", o=n['prev_line_id'], f=n['from_date']):
+            if n['rate'] is None:
+                q(f'UPDATE inventory.{lines} SET agreement_line_id = :n, ref = :r WHERE line_id = :i', n=n['line_id'], r=n['agreement_no'], i=x['line_id'])
+            else:
+                amt = money(D(x['qty']) * D(n['rate']) * (D(x['days']) if x.get('days') else 1))
+                q(f"""UPDATE inventory.{lines} SET agreement_line_id = :n, ref = :r, rate = :rt, amount = :a WHERE line_id = :i""",
+                  n=n['line_id'], r=n['agreement_no'], rt=money(D(n['rate'])), a=amt, i=x['line_id'])
+            retotal(kind, x['txn_id'])
+            moved += 1
+    return moved
+
+
+def reseed_versions(kind, line_id, user=None):
+    """After a new version of a contract line: rebuild every seeded month of its line number that is still open (in progress /
+    cancelled) from the version's month on. A completed month is left as it is (the version endpoint refuses changes there)."""
+    head = _t(kind)[0]
+    v = one(f'SELECT from_date FROM inventory.{_t(kind)[4]} WHERE line_id = :i', i=line_id)
+    since = month_start(v['from_date']) if v and v['from_date'] else date(1900, 1, 1)
+    ids = [x['line_id'] for x in line_versions(kind, line_id)]
+    done = []
+    for t in rows(f"""SELECT txn_id, period_month, status FROM inventory.{head} WHERE source = 'contract_month' AND agreement_line_id = ANY(:ids)
+                      AND period_month >= :s AND status <> 'completed' ORDER BY period_month""", ids=ids, s=since):
+        if _month_versions(kind, line_id, t['period_month']):
+            done.append(reseed_line(kind, t['txn_id'], line_id, t['period_month'], user))
+    return done
 
 
 def contract_txn(kind, line_id, on_date, user=None):
     """The contract line's month transaction (seeded now if it is missing)."""
     m = month_start(on_date)
-    head, *_ = _t(kind)
-    r = q(f"SELECT txn_id FROM inventory.{head} WHERE source = 'contract_month' AND agreement_line_id = :l AND period_month = :m",
-          l=line_id, m=m).first()
-    return r[0] if r else seed_line(kind, line_id, m, user)['txn_id']
+    r = month_contract_txn(kind, line_id, m)
+    return r['txn_id'] if r else seed_line(kind, line_id, m, user)['txn_id']
+
+
+# ------------------------------------------------------------------ 1b. use of a contract month (covered / over the allowance)
+MONTH_HIRE = ('P1', 'P2')   # a vehicle / space hired for the month (or week): its use is covered, not counted down
+
+
+def line_duration(kind, ln):
+    """Duration code of an agreement line: its own (a-la-carte) or its bundle's."""
+    if ln.get('duration'):
+        return ln['duration']
+    if ln.get('bundle_code'):
+        b = 'transport_bundle' if kind == 'transport' else 'warehouse_bundle'
+        r = one(f"""SELECT c.lookup_code FROM inventory.{b}_components c JOIN inventory.{b}s b ON b.bundle_id = c.bundle_id
+                    WHERE b.code = :c AND c.component = 'duration'""", c=ln['bundle_code'])
+        return r and r['lookup_code']
+    return None
+
+
+def line_component(ln, comp):
+    """service / duration / resource / temperature of a transport agreement line: its own (a-la-carte) or its bundle's."""
+    col = {'resource': 'resource_code'}.get(comp, comp)
+    if ln.get(col):
+        return ln[col]
+    if ln.get('bundle_code'):
+        r = one("""SELECT c.lookup_code FROM inventory.transport_bundle_components c JOIN inventory.transport_bundles b ON b.bundle_id = c.bundle_id
+                   WHERE b.code = :c AND c.component = :k""", c=ln['bundle_code'], k=comp)
+        return r and r['lookup_code']
+    return None
+
+
+def included_km(ln):
+    """(km, per, source) included in a transport agreement line: its own Km, else the standard for its service and duration
+    (service terms: intra month 3,000, inter month 9,000, intra trip 80 a day; inter trip = the trip's km -> None)."""
+    code, src = ln.get('incl_km'), 'line'
+    if not code:
+        st = one('SELECT incl_km FROM inventory.service_terms WHERE service = :s AND duration = :d AND is_active',
+                 s=line_component(ln, 'service'), d=line_component(ln, 'duration'))
+        code, src = st and st['incl_km'], 'standard'
+    lk = code and one("SELECT value, per FROM inventory.price_lookups WHERE kind = 'included_km' AND code = :c", c=code)
+    if not lk or lk['value'] is None:
+        return None
+    return D(lk['value']), lk['per'], src
+
+
+def contract_in_force(kind, agreement_line_id, on):
+    """The contract version (committed quantity) of this line's number in force on the date, or None (a rate agreement then)."""
+    al = _t(kind)[4]
+    ln = one(f'SELECT line_no, agreement_id FROM inventory.{al} WHERE line_id = :i', i=agreement_line_id)
+    if not ln:
+        return None
+    return one(f"""SELECT * FROM inventory.{al} WHERE line_no = :n AND agreement_id = :a AND kind = 'contract' AND is_active
+                     AND COALESCE(commit_qty, 0) > 0
+                     AND :d BETWEEN COALESCE(from_date, '1900-01-01') AND COALESCE(to_date, '9999-12-31')
+                   ORDER BY line_id DESC LIMIT 1""", n=ln['line_no'], a=ln['agreement_id'], d=on)
+
+
+def allowance_line(kind, contract, on, user=None):
+    """The seeded month's line for this contract (or committed add-on) version: the allowance. The month is seeded if missing."""
+    head, lines, *_ = _t(kind)
+    txn = contract_txn(kind, contract['parent_line_id'] or contract['line_id'], on, user)
+    return one(f"""SELECT * FROM inventory.{lines} WHERE txn_id = :t AND agreement_line_id = :l AND rate_source = 'contract'
+                   ORDER BY line_id LIMIT 1""", t=txn, l=contract['line_id'])
+
+
+def used_of(kind, allowance_line_id, but=None):
+    lines = _t(kind)[1]
+    r = one(f"""SELECT COALESCE(sum(covered_qty), 0) AS used, count(*) AS n FROM inventory.{lines}
+                WHERE covered_by_line_id = :c AND line_id <> COALESCE(:b, 0)""", c=allowance_line_id, b=but)
+    return D(r['used']), r['n']
+
+
+def cover_line(kind, line_id, user=None):
+    """Charge a transaction line against the contract month it falls in (the Accountant's rule). Nothing is added to the seeded
+    month: the line points at its allowance line (covered_by_line_id) and says how much it uses (covered_qty).
+    - month hire (P1 / P2 vehicle or space): covered, the use is counted but not limited;
+    - otherwise up to the committed quantity left: covered (₹0, 'included'); beyond it at the contract rate ('overage'), a covered
+      line split in two when only part of it fits.
+    A line on a rate agreement (no contract in force) is left as priced. Returns what was done, or None."""
+    head, lines, *_ = _t(kind)
+    date_col = 'h.service_date' if kind == 'transport' else 'h.start_date'
+    x = one(f"""SELECT l.*, h.period_month, {date_col} AS on_date FROM inventory.{lines} l JOIN inventory.{head} h ON h.txn_id = l.txn_id
+                WHERE l.line_id = :i""", i=line_id)
+    if not x or not x['agreement_line_id'] or x['rate_source'] == 'contract' or x['covered_by_line_id']:
+        return None
+    on = x['on_date'] or x['period_month']
+    c = contract_in_force(kind, x['agreement_line_id'], on)
+    if not c:
+        return None
+    seed = allowance_line(kind, c, on, user)
+    if not seed:
+        return None
+    qty, rate = D(x['qty']), D(c['rate'] or 0)
+    hire = line_duration(kind, c) in MONTH_HIRE and c['line_type'] != 'addon'
+    used, _n = used_of(kind, seed['line_id'], line_id)
+    left = qty if hire else max(D(0), D(seed['qty']) - used)
+    cover = min(qty, left)
+    if cover == qty:
+        q(f"""UPDATE inventory.{lines} SET covered_by_line_id = :c, covered_qty = :q, rate = 0, amount = 0, rate_source = 'included'
+              WHERE line_id = :i""", c=seed['line_id'], q=qty, i=line_id)
+        done = {'covered': float(qty)}
+    elif cover > 0:
+        q(f"""UPDATE inventory.{lines} SET covered_by_line_id = :c, covered_qty = :q, qty = :q, rate = 0, amount = 0, rate_source = 'included'
+              WHERE line_id = :i""", c=seed['line_id'], q=cover, i=line_id)
+        extra = {k: x[k] for k in ('line_kind', 'unit', 'agreement_line_id', 'addon_code', 'ref')}
+        add_line(kind, x['txn_id'], description=f"{x['description']} · over the committed {format(D(seed['qty']).normalize(), 'f')}", qty=qty - cover, rate=rate,
+                 rate_source='overage', user=user, covered_by_line_id=seed['line_id'], covered_qty=0, **extra)
+        done = {'covered': float(cover), 'overage': float(qty - cover)}
+    else:
+        q(f"""UPDATE inventory.{lines} SET covered_by_line_id = :c, covered_qty = 0, rate = :r, amount = :a, rate_source = 'overage'
+              WHERE line_id = :i""", c=seed['line_id'], r=money(rate), a=money(qty * rate), i=line_id)
+        done = {'overage': float(qty)}
+    retotal(kind, x['txn_id'])
+    return dict(done, allowance_line_id=seed['line_id'], contract=c['agreement_no'])
 
 
 # ------------------------------------------------------------------ 2. transport trips
@@ -384,19 +626,16 @@ def on_transport_trip_started(tid, user=None):
     on = (t['started_at'] or datetime.now()).date() if t['started_at'] else (t['pickup_date'] or date.today())
     line = _agreement_line('transport', t['agreement_line_id']) if t['agreement_line_id'] else None
     route = f"{t['from_name']} → {t['to_name']}"
-    if line and line['kind'] == 'contract' and t['billing_mode'] == 'monthly':
-        txn = contract_txn('transport', line['line_id'], on, user)
-        add_line('transport', txn, line_kind='trip_on_contract', description=f"{t['trip_no']} · {route} (on the contract)",
-                 qty=1, rate=0, unit='trip', rate_source='included', agreement_line_id=line['line_id'], ref=t['trip_no'], user=user)
-    else:
-        ag = line['agreement_id'] if line else agreement_for('transport', t['brand_id'], city_id=t['city_id'], user=user)
-        txn = create_txn('transport', source='transport_trip', brand_id=t['brand_id'], agreement_id=ag,
-                         agreement_line_id=line['line_id'] if line else None, city_id=t['city_id'],
-                         warehouse_id=main_warehouse(t['city_id']), period_month=month_start(on), service_date=on,
-                         transport_trip_id=tid, note=f"{t['trip_no']} · {route}", user=user)
-        add_line('transport', txn, line_kind='main', description=f"{t['trip_no']} · {route} · {t['resource_code']}",
-                 qty=1, rate=t['quoted_rate'] or 0, unit='trip', rate_source='agreement' if line else 'quote',
-                 agreement_line_id=line['line_id'] if line else None, ref=t['trip_no'], user=user)
+    ag = line['agreement_id'] if line else agreement_for('transport', t['brand_id'], city_id=t['city_id'], user=user)
+    txn = create_txn('transport', source='transport_trip', brand_id=t['brand_id'], agreement_id=ag,
+                     agreement_line_id=line['line_id'] if line else None, city_id=t['city_id'],
+                     warehouse_id=main_warehouse(t['city_id']), period_month=month_start(on), service_date=on,
+                     transport_trip_id=tid, note=f"{t['trip_no']} · {route}", user=user)
+    main = add_line('transport', txn, line_kind='main', description=f"{t['trip_no']} · {route} · {t['resource_code']}",
+                    qty=1, rate=t['quoted_rate'] or 0, unit='trip', rate_source='agreement' if line else 'quote',
+                    agreement_line_id=line['line_id'] if line else None, ref=t['trip_no'], user=user)
+    if line:   # a trip on a contract is charged against the contract's month (covered, or over the committed quantity)
+        cover_line('transport', main, user)
     q('UPDATE inventory.transport_trips SET txn_id = :x WHERE trip_id = :t', x=txn, t=tid)
     return txn
 

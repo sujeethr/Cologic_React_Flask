@@ -32,7 +32,7 @@ const QuotesPage: React.FC = () => {
         <ToggleButtonGroup size="small" exclusive value={stage} onChange={(_, v) => v !== null && setStage(v)}>
           {FILTERS.map(([v, l]) => <ToggleButton key={l} value={v}>{l}</ToggleButton>)}
         </ToggleButtonGroup>
-        <TextField size="small" placeholder="Search quote no, customer, contact" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ width: 300 }} />
+        <TextField size="small" placeholder="Search quote no, brand, contact" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ width: 300 }} />
         <FormControlLabel control={<Switch checked={mine} onChange={(e) => setMine(e.target.checked)} />} label="Mine only" />
       </Stack>
       {list.error && <Alert severity="error" sx={{ mb: 1 }}>{list.error}</Alert>}

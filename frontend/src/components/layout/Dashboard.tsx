@@ -48,7 +48,7 @@ import {
   ReceiptLong,
   Insights,
   Tune,
-  Payments, EventRepeat, MoveToInbox, QueryStats,
+  Payments, MoveToInbox, QueryStats,
 } from '@mui/icons-material';
 import AssistantPanel from '../assistant/AssistantPanel';
 import TripsPage from '../orders/TripsPage';
@@ -77,7 +77,6 @@ import TransportBillingPage from '../transport/TransportBillingPage';
 import SalesDashboardPage from '../transport/SalesDashboardPage';
 import TransportSettingsPage from '../transport/TransportSettingsPage';
 import BillingTransactionsPage from '../billing/BillingTransactionsPage';
-import SeedMonthPage from '../billing/SeedMonthPage';
 import MovementsPage from '../billing/MovementsPage';
 import RevenuePage from '../billing/RevenuePage';
 
@@ -86,10 +85,10 @@ const collapsedDrawerWidth = 72;
 
 /** Admin Operations menu: the price book form's tabs (rebuilt in CoLo) plus stores, users and sync. */
 const ADMIN_ITEMS: { view: string; label: string; Icon: React.ElementType }[] = [
-  { view: 'admin-customers', label: 'Customers', Icon: Business },
+  { view: 'admin-customers', label: 'Brands', Icon: Business },
   { view: 'admin-cities', label: 'Cities & Warehouses', Icon: LocationCity },
   { view: 'admin-pricebook', label: 'Price Book', Icon: MenuBook },
-  { view: 'admin-agreements', label: 'Agreements', Icon: Handshake },
+  { view: 'admin-agreements', label: 'Agmt & Contracts', Icon: Handshake },
   { view: 'admin-vehicles', label: 'Vehicles', Icon: LocalShipping },
   { view: 'stores-management', label: 'Distribution – Stores', Icon: AccountTree },
   { view: 'distribution-warehouses', label: 'Distribution – Warehouses', Icon: Warehouse },
@@ -111,7 +110,6 @@ const TRANSPORT_ITEMS: { view: string; label: string; Icon: React.ElementType }[
 const BILLING_ITEMS: { view: string; label: string; Icon: React.ElementType }[] = [
   { view: 'billing-revenue', label: 'Revenue Dashboard', Icon: QueryStats },
   { view: 'billing-transactions', label: 'Transactions', Icon: Payments },
-  { view: 'billing-seed', label: 'Seed Contract Month', Icon: EventRepeat },
   { view: 'billing-movements', label: 'Inward / Outward', Icon: MoveToInbox },
 ];
 
@@ -231,8 +229,6 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <Box sx={{ p: 3 }}><RevenuePage /></Box>;
       case 'billing-transactions':
         return <Box sx={{ p: 3 }}><BillingTransactionsPage /></Box>;
-      case 'billing-seed':
-        return <Box sx={{ p: 3 }}><SeedMonthPage /></Box>;
       case 'billing-movements':
         return <Box sx={{ p: 3 }}><MovementsPage /></Box>;
       case 'admin-customers':

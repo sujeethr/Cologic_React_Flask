@@ -14,7 +14,7 @@ const CustomersPage: React.FC = () => {
   const nCust = list.data.filter((r) => r.customer_code).length;
 
   const cols: Col[] = [
-    { field: 'customer_code', label: 'Code', width: 80, editable: (r) => !r.customer_code, placeholder: 'C##',
+    { field: 'customer_code', label: 'Code', width: 80, editable: (r) => !r.customer_code, placeholder: 'BR##',
       tip: 'Customer code used by agreements and invoices. Set once.' },
     { field: 'brand_name', label: 'Customer (brand)', width: 260 },
     { field: 'legal_entity', label: 'Legal entity', width: 200 },
@@ -38,10 +38,10 @@ const CustomersPage: React.FC = () => {
 
   return (
     <>
-      <PageTitle title="Customers" hint={<>{nCust} customers (brands with a customer code) of {list.data.length} brands. Customers are matched to
+      <PageTitle title="Brands" hint={<>{nCust} customer brands (with a BR code) of {list.data.length} brands. Brands are matched to
         uploaded invoices by name and items; new ones get the next code and brand id.</>} />
       {list.error && <Alert severity="error" sx={{ mb: 2 }}>{list.error}</Alert>}
-      <Section title="Customers" action={<>
+      <Section title="Brands" action={<>
         <TextField size="small" placeholder="Search code, name, GSTIN, account" value={q} onChange={(e) => setQ(e.target.value)} sx={{ width: 280, mr: 2 }} />
         <FormControlLabel control={<Switch size="small" checked={all} onChange={(e) => setAll(e.target.checked)} />} label="Also brands without a code" />
       </>}>

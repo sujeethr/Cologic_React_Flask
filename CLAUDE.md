@@ -140,7 +140,7 @@ Local-only tables the syncs never touch: `sync_history`, `planning_rules`, `assi
 
 The CoLo DB is the source of truth. Tables: migrations 006–021 (price_lookups, transport_* / warehouse_* resources, add-ons,
 bundles, city rates, agreements + lines, service_terms, storage_capacity, fleet_vehicles; brands.customer_code / billing_*).
-Screens: **Admin Operations** menu (Customers, Cities & Warehouses, Price Book (Categories, Transport, Warehouse, City Rates &
+Screens: **Admin Operations** menu (Brands (customers, codes BR##), Cities & Warehouses, Price Book (Categories, Transport, Warehouse, City Rates &
 Capacity, Price Check), Agreements, Vehicles (vehicle IDs + trucks + vendors, `backend/vehicles_api.py` at `/api/v1/admin/fleet`, `VehiclePicker.tsx`; docs/vehicle_schema.md; Trip Planning / Vehicle Assignment / Trips show name + the truck on the date via `vehicles_api.vehicle_extras()` and `trips_api`, searchable by registration), Distribution – Stores (`StoresManagement`), Distribution – Warehouses (customers'
 partner warehouses + vehicle stock locations; live rows: only address / coordinates / active editable, `live_locked`)), `frontend/src/components/admin/pricebook/`, API `backend/admin_api.py`
 (`/api/v1/admin/*`). The open screen is in the address (`#admin-agreements:warehouse`, `#admin-pricebook:rates`). Check after a
@@ -150,6 +150,13 @@ The one-time form is retired: only `forms/Cologic_Price_Book_Form_Oct2026.html` 
 October bills inputs and `master_import.py` were removed 2026-12-07 (in git history before that commit).
 Plan and what is left (C: pricing / order charges on the new tables, then deactivate the old tables): `docs/price_book_schema.md`
 §4; business rules: `docs/billing_rulebook.md`. Invoices will be generated in CoLo (October's are not imported).
+Line numbers run in one sequence, brand by brand (renumbered 2026-12-09 by `backend/tools/renumber_agreement_lines.py`, refused once
+transactions exist); new lines take the next number. The header code (TH / ST) only groups a brand's lines per warehouse.
+**Import of the 30 Sep book** (Agmt & Contracts › Import, `backend/services/agreement_import.py`, API `/admin/agreement-import/*`):
+per brand, one proposed line per form line (item → bundle / a-la-carte, add-on under its line; consumables / train refused),
+October evidence (tab 9 bill lines, tab 11 trips, 1–15 Oct) and CoLo's match (rate on 1 Oct); Dry run, then Import (new lines
++ headers from 1 Oct; optional correction of a 1 Oct rate). Reads `forms/price_book_snapshot.json` (`services/october_form.py`;
+written by the form server's POST /snapshot from `priceBook.edits(undefined, {})` in the open form).
 **No more Total Sync** (Catch-up / Replay still upsert cities, brands, warehouses, vehicles; new local rows use the next id after
 the table's highest; live creating the same id later would overwrite ours).
 
@@ -177,12 +184,36 @@ tables in migration 027. Rules from the developer brief (`primary-transport-quot
 
 Design, the 12 points and every assumption: `docs/billing_design.md`. Migration 028; `backend/services/billing.py` (never commits;
 hooks run through `billing.safe()` in a savepoint so billing never blocks operations), API `backend/billing_api.py` at
-`/api/v1/billing`, menu **Billing** (Revenue Dashboard, Transactions, Seed Contract Month, Inward / Outward),
+`/api/v1/billing`, menu **Billing** (Revenue Dashboard, Transactions, Inward / Outward),
 `frontend/src/components/billing/`. Transport and storage txns (header + lines, TT- / ST-YYMM-####), sources contract_month /
 transport_trip / distribution_trip / inward / manual; status draft (in progress) → completed / cancelled. Hooks: transport trip
 start / end (`transport_api`, imported as `billing_svc`), distribution trip status (`statuses.sync_trip`, `complete_trip`).
 Ids written back to `transport_trips.txn_id` and `trips.txn_ids[]`. Billing starts `BILLING_START_DATE` (2026-12-01).
 Demo video: `docs/demo/` (not in git).
+Agreement lines have from / to dates (migration 029; empty = the header's dates) and are **versioned** (migration 032): a change
+from a date (rate, item, committed <-> actuals) = `POST /admin/agreement-lines/<model>/<id>/version`: the version in force is closed
+the day before, a new row starts on the date with prev_line_id = the old one; versions share the number's digits (`line_no`,
+generated; C86 -> A86), add-ons in force move to the new version, dedicated vehicles follow; refused in a month already billed.
+Old versions stay (transactions point at the version they were priced on). **Versioning is off while a brand's book is set up**:
+`/version` refuses and the dialog only corrects in place until the brand's book is confirmed (`tools/confirm_agreement_book.py <brand_id> [--undo]`, run on the user's word, not on a screen:
+one-time set-up steps stay out of the UI; `inventory.agreement_books`, migration 035; settings AGREEMENT_VERSIONING = 'on' = all brands).
+Until then main lines can be deleted too (with their add-ons). A new version also re-prices transaction lines dated from its start
+(`billing.reprice_versioned`: trip add-ons, trips on rate lines). Included km: the line's Km, else the standard in `service_terms`
+(`billing.included_km`); the Km / Hours lists have "Other…" (a typed value adds a price_lookups row KM<n>). Pricing and seeding take the version in force on the
+date. Screen "Agmt & Contracts" (was Agreements): v1/2 chips, "All versions", change dialog (new version / correct in place).
+Codes: brands BR##, agreement headers TH### (transport) / ST### (storage), lines C### / A###.
+A contract month is one transaction per line number: each contract version in force gets its share (committed × share at its
+rate; thirds on 10-day cycle boundaries, else days), and a new version re-seeds open months (`billing.reseed_versions`, called by
+`/version`); trips are re-charged against the version in force on their date.
+Use of a contract month (migration 033, `billing.cover_line`): the seeded contract line is the allowance (cost fixed); each trip stays its own transaction line with covered_by_line_id = the seeded line and covered_qty = what it uses. Covered: ₹0, rate_source 'included'; beyond the committed qty: the contract rate, 'overage' (a line split when only part fits); month hire (P1 / P2) is covered without counting down. Nothing is added to the seeded month; used = sum(covered_qty). invoice_id on lines is for invoices (not built). Trip start hook covers automatically; POST /billing/txns/<type>/<id>/lines/<lid>/cover re-applies. Train consignments (service 'train', resource B15; add-ons A11 pickup, A12 delivery, A16 freight at actuals) and transport
+manpower (A17, at actuals) were added by migration 034. What was billed in October (the form's bill lines; for Desi Farm's Pune inter-city the SNA truck bills) is in `inventory.billed_reference`
+(migration 036, loaded by `tools/load_billed_reference.py [--apply]`); view `billed_vs_colo` compares it with CoLo's transactions.
+One brand's book + billing can be saved / put back on its own: `tools/brand_extract.py export|restore` (Desi Farm after October:
+`db_backups/desifarm_october_done_20261209.json`, full copy `cologictest_desifarm_october_done_20261209.dump`).
+Desi Farm's October import: `tools/october_desi_import.py [--apply]`
+(dry run = totals vs the bills). 2026-12-09: agreements rebuilt from
+the October bills: only Desi Farm lines kept, all as rate agreements (A); every header 1 Oct 2026, open-ended (backup
+`db_backups/cologictest_before_agreement_rebuild_20261209.dump`).
 
 ## Known gaps / ideas not done yet
 

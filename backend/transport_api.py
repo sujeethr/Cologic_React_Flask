@@ -165,7 +165,7 @@ def quick_add_customer():
         raise ApiError(f'A customer called "{name}" already exists; pick it from the list.')
     q('SELECT pg_advisory_xact_lock(hashtext(\'inventory.brands\'))')
     bid = q('SELECT COALESCE(MAX(brand_id), 0) + 1 FROM inventory.brands').scalar()
-    code = next_code('C', [('inventory.brands', 'customer_code')])
+    code = next_code('BR', [('inventory.brands', 'customer_code')])
     q("""INSERT INTO inventory.brands (brand_id, brand_name, customer_code, billing_gstin, address, active, colo_created)
          VALUES (:i, :n, :c, :g, :a, true, true)""",
       i=bid, n=name, c=code, g=(d.get('billing_gstin') or '').strip() or None, a=(d.get('address') or '').strip() or None)

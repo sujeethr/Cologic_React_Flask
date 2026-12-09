@@ -1,13 +1,14 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Alert, Box, Button, Chip, FormControlLabel, MenuItem, Stack, Switch, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
+  Alert, Box, Button, Chip, MenuItem, Stack, Table, TableBody, TableCell, TableContainer, TableHead, TableRow,
   TextField, ToggleButton, ToggleButtonGroup, Tooltip, Typography,
 } from '@mui/material';
-import { AddCircleOutline, DeleteOutline, Edit, InfoOutlined, Refresh } from '@mui/icons-material';
+import { AddCircleOutline, DeleteOutline, Edit, History, InfoOutlined, Refresh } from '@mui/icons-material';
 import { Dialog, DialogActions, DialogContent, DialogTitle } from '@mui/material';
 import { api, Col, EditCell, errMsg, lookupOpts, nameOf, Opt, Options, PageTitle, Row, rupees, Section, useLoad, useNotice, useOptions } from './kit';
 import { bapi, monthText, thisMonth, useB } from '../../billing/bkit';
 import TxnDialog from '../../billing/TxnDialog';
+import AgreementImportDialog from './AgreementImportDialog';
 
 /** Is the agreement running in the month (its dates cover any day of it; no date = open)? */
 const runningIn = (h: Row, month: string): boolean => {
@@ -17,9 +18,17 @@ const runningIn = (h: Row, month: string): boolean => {
   return (!h.end_date || String(h.end_date).slice(0, 10) >= first) && (!h.start_date || String(h.start_date).slice(0, 10) <= last);
 };
 
+/** Is the line version in force on any day of the month (its from / to dates; empty = open)? */
+const lineIn = (ln: Row, month: string): boolean => runningIn({ start_date: ln.from_date, end_date: ln.to_date }, month);
+const today = () => new Date().toISOString().slice(0, 10);
+const inForce = (ln: Row, day: string): boolean =>
+  (!ln.from_date || String(ln.from_date).slice(0, 10) <= day) && (!ln.to_date || String(ln.to_date).slice(0, 10) >= day);
+const dmy = (d: any) => (d ? new Date(`${String(d).slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
+
 type Model = 'transport' | 'warehouse';
 const CYCLES: Opt[] = [['Monthly', 'Monthly'], ['Every 10 days', 'Every 10 days'], ['Weekly', 'Weekly'], ['Per trip', 'Per trip']];
 const KINDS: Opt[] = [['contract', 'Contract (C)'], ['rate', 'Rate agreement (A)']];
+const OTHER = '__other';   // 'Other…' in the included km / hours lists: a typed value
 
 /** Components of a line: its bundle's, or its own (a-la-carte). */
 const compsOf = (ln: Row, bundles: Row[]): Row => {
@@ -157,9 +166,11 @@ const AddonAdder: React.FC<{ model: Model; head: Row; parent: Row; o: Options; c
     );
   };
 
-/** Change what a line is (bundle, a-la-carte components or add-on) keeping its number, rate and terms. */
-const ItemEditor: React.FC<{ model: Model; line: Row; o: Options; bundles: Row[]; preset?: Row; onClose: () => void; onSaved: () => void }> =
-  ({ model, line, o, bundles, preset, onClose, onSaved }) => {
+/** Change a line: correct this version in place (item only, number / rate / terms kept), or start a new version from a date
+ * (rate, committed quantity, item, note): the old version is closed the day before and kept as history. */
+const ItemEditor: React.FC<{ model: Model; line: Row; o: Options; bundles: Row[]; preset?: Row; versioning: boolean; onClose: () => void;
+  onSaved: (msg: string) => void }> =
+  ({ model, line, o, bundles, preset, versioning, onClose, onSaved }) => {
     const T = model === 'transport';
     const addon = line.line_type === 'addon';
     const [v, setV] = useState<Row>({ line_type: line.line_type, bundle_code: line.bundle_code || '', service: line.service || '',
@@ -168,7 +179,23 @@ const ItemEditor: React.FC<{ model: Model; line: Row; o: Options; bundles: Row[]
     const same = v.line_type === 'a-la-carte' ? bundlesMatching(v, bundles, model) : [];
     const [err, setErr] = useState('');
     const [ask, setAsk] = useState<Row | null>(null);
+    // versioning: off while the brand's book is being set up (until tools/confirm_agreement_book.py)
+    const [mode, setMode] = useState<'version' | 'correct'>(versioning && !preset ? 'version' : 'correct');
+    const [nv, setNv] = useState<Row>({ effective_date: '', rate: line.rate ?? '', commit_qty: line.commit_qty ?? '', note: line.note || '' });
     const set = (k: string, x: any) => setV({ ...v, [k]: x });
+    const itemKeys = ['line_type', 'bundle_code', 'service', 'duration', 'resource_code', 'temperature', 'addon_code'];
+    const itemChanged = itemKeys.some((k) => String(v[k] ?? '') !== String(line[k] ?? ''));
+    const newKind = addon ? line.kind : Number(nv.commit_qty || 0) > 0 ? 'contract' : 'rate';
+    const saveVersion = async () => {
+      try {
+        const body: Row = { effective_date: nv.effective_date, rate: nv.rate, note: nv.note };
+        if (!addon) body.commit_qty = nv.commit_qty;
+        if (itemChanged) itemKeys.forEach((k) => { body[k] = v[k]; });
+        const r = await api<Row>('post', `/agreement-lines/${model}/${line.line_id}/version`, body);
+        onSaved(`${r.closed} closed ${dmy(new Date(new Date(`${r.from}T00:00:00`).getTime() - 86400000).toISOString())}; ${r.agreement_no} from ${dmy(r.from)}`
+          + (r.addons?.length ? ` (add-ons ${r.addons.join(', ')} follow)` : ''));
+      } catch (e) { setErr(errMsg(e)); }
+    };
     const pick = (k: string, label: string, opts: Opt[], width = 200) => (
       <TextField select size="small" label={label} value={v[k] ?? ''} onChange={(e) => set(k, e.target.value)} sx={{ width }}>
         {opts.map(([k2, l]) => <MenuItem key={String(k2)} value={k2 as any}>{l}</MenuItem>)}
@@ -181,17 +208,42 @@ const ItemEditor: React.FC<{ model: Model; line: Row; o: Options; bundles: Row[]
       try {
         const r = await api<Row>('put', `/agreement-lines/${model}/${line.line_id}/item`, { ...v, confirm });
         if (r.needs_confirm) { setAsk(r.usage); return; }
-        onSaved();
+        onSaved(`${line.agreement_no}: item corrected`);
       } catch (e) { setErr(errMsg(e)); }
     };
     const u = ask || {};
     return (
       <Dialog open onClose={onClose} maxWidth="md" fullWidth>
-        <DialogTitle>Change the item of {line.agreement_no}</DialogTitle>
+        <DialogTitle>Change {line.agreement_no}</DialogTitle>
         <DialogContent>
+          <ToggleButtonGroup size="small" exclusive value={mode} onChange={(_, x) => x && setMode(x)} sx={{ mb: 2 }}>
+            <ToggleButton value="version" disabled={!versioning}>New version from a date{versioning ? '' : ' (off during set-up)'}</ToggleButton>
+            <ToggleButton value="correct">Correct this version (a mistake)</ToggleButton>
+          </ToggleButtonGroup>
           <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-            Now: <b>{describeLine(line, o, model)}</b>. The number, agreed rate, committed quantity, cycle and terms stay as they are.
+            Now: <b>{describeLine(line, o, model)}</b> at <b>{line.rate != null ? rupees(line.rate) : 'as billed'}</b>
+            {line.commit_qty != null ? <>, committed <b>{line.commit_qty}</b></> : ''}
+            {line.from_date || line.to_date ? <> · in force {line.from_date ? `from ${dmy(line.from_date)}` : 'from the start'}{line.to_date ? ` to ${dmy(line.to_date)}` : ''}</> : ''}.{' '}
+            {mode === 'version'
+              ? <>The business changed from a date: this version is closed the day before and kept (transactions before keep it); the new
+                version starts on the date. A rate, the item, or committed ↔ actuals (contract ↔ rate agreement) can change.</>
+              : <>Fix what was entered wrong, for the whole life of this version. The number, rate, committed quantity and terms stay
+                (edit those in the table).</>}
           </Typography>
+          {mode === 'version' && (
+            <Stack direction="row" spacing={1.5} sx={{ mb: 2, flexWrap: 'wrap', rowGap: 1.5 }} alignItems="center">
+              <TextField size="small" type="date" label="Takes effect on" value={nv.effective_date} InputLabelProps={{ shrink: true }}
+                onChange={(e) => setNv({ ...nv, effective_date: e.target.value })} sx={{ width: 170 }} />
+              <TextField size="small" label="Agreed ₹" value={nv.rate} onChange={(e) => setNv({ ...nv, rate: e.target.value })} sx={{ width: 130 }}
+                placeholder="as billed" InputLabelProps={{ shrink: true }} />
+              {!addon && <TextField size="small" label="Committed" value={nv.commit_qty} onChange={(e) => setNv({ ...nv, commit_qty: e.target.value })}
+                sx={{ width: 120 }} placeholder="actuals" InputLabelProps={{ shrink: true }} />}
+              {!addon && <Chip size="small" color={newKind === 'contract' ? 'primary' : 'default'}
+                label={newKind === 'contract' ? 'Contract (C): committed' : 'Rate agreement (A): on actuals'} />}
+              <TextField size="small" label="Note" value={nv.note} onChange={(e) => setNv({ ...nv, note: e.target.value })} sx={{ flex: 1, minWidth: 260 }} />
+            </Stack>
+          )}
+          {mode === 'version' && <Typography variant="caption" color="text.secondary">Item (change it only if the service itself changes):</Typography>}
           <Stack direction="row" spacing={1.5} sx={{ flexWrap: 'wrap', rowGap: 1.5 }} alignItems="center">
             {addon ? pick('addon_code', 'Add-on', adds, 260) : <>
               <ToggleButtonGroup size="small" exclusive value={v.line_type} onChange={(_, x) => x && set('line_type', x)}>
@@ -212,7 +264,7 @@ const ItemEditor: React.FC<{ model: Model; line: Row; o: Options; bundles: Row[]
               These components are the bundle {same.map((b) => `${b.code} (${b.name})`).join(' / ')}: reclassify the line as that bundle?
             </Alert>
           )}
-          {ask && (
+          {ask && mode === 'correct' && (
             <Alert severity="warning" sx={{ mt: 2 }}>
               {line.agreement_no} is already used:
               {(u.txns || []).length > 0 && <> billing {(u.txns as Row[]).map((t) => `${t.txn_no} (${t.status === 'draft' ? 'in progress' : t.status})`).join(', ')}.</>}
@@ -224,8 +276,10 @@ const ItemEditor: React.FC<{ model: Model; line: Row; o: Options; bundles: Row[]
         </DialogContent>
         <DialogActions>
           <Button onClick={onClose}>Cancel</Button>
-          {ask ? <Button variant="contained" color="warning" onClick={() => save(true)}>Change anyway</Button>
-            : <Button variant="contained" onClick={() => save()}>Save</Button>}
+          {mode === 'version'
+            ? <Button variant="contained" disabled={!nv.effective_date} onClick={saveVersion}>Start the new version</Button>
+            : ask ? <Button variant="contained" color="warning" onClick={() => save(true)}>Change anyway</Button>
+              : <Button variant="contained" disabled={!itemChanged} onClick={() => save()}>Save the correction</Button>}
         </DialogActions>
       </Dialog>
     );
@@ -245,18 +299,31 @@ const AgreementsPage: React.FC = () => {
   const [q, setQ] = useState('');
   const [city, setCity] = useState('');
   const [kind, setKind] = useState('');
-  const [dates, setDates] = useState(false);
-  const [inactive, setInactive] = useState(false);
   const [adding, setAdding] = useState<number | null>(null);
   const [nh, setNh] = useState<Row>({});
   const [month, setMonth] = useState(thisMonth());
-  const [running, setRunning] = useState(true);
   const [busy, setBusy] = useState<number | null>(null);
+  const [importing, setImporting] = useState(false);
   const [openTx, setOpenTx] = useState<number | null>(null);
   const [editItem, setEditItem] = useState<Row | null>(null);
   const [preset, setPreset] = useState<Row | undefined>(undefined);
   const [addonFor, setAddonFor] = useState<number | null>(null);
   const [delLine, setDelLine] = useState<Row | null>(null);
+  const [delUse, setDelUse] = useState<string[] | null>(null);   // where the add-on is used (null = still checking)
+  useEffect(() => {
+    setDelUse(null);
+    if (!delLine) return;
+    api<Row>('get', `/agreement-lines/${model}/${delLine.line_id}/usage`).then((u) => setDelUse([
+      ...((u?.txns as Row[]) || []).map((t) => `billing ${t.txn_no}`),
+      ...(u?.trips ? [`${u.trips} trip(s)`] : []), ...(u?.quotes ? [`${u.quotes} quote(s)`] : []),
+    ])).catch(() => setDelUse([]));   // a main line's add-ons are checked by the server when deleting
+  }, [delLine, model]);
+  const [openHist, setOpenHist] = useState<Record<number, boolean>>({});
+  // a brand's book is set up until confirmed (tools/confirm_agreement_book.py): edits correct in place and main lines can be deleted;
+  // once confirmed, changes are versions
+  const vers = useLoad<Row>('/agreement-versioning', { all: false, confirmed: {} });
+  const bookOn = (brandId: any) => !!vers.data.all || !!vers.data.confirmed?.[String(brandId)];
+
   const removeAddon = async (ln: Row) => {
     setDelLine(null);
     try { await api('delete', `/agreement-lines/${model}/${ln.line_id}`); notify(`${ln.agreement_no} deleted`, true); await heads.reload(); }
@@ -284,40 +351,58 @@ const AgreementsPage: React.FC = () => {
 
   const shown = useMemo(() => heads.data.map((h) => {
     const lines: Row[] = h.lines;
-    const keep = lines.filter((ln) => (inactive || ln.is_active) && (!kind || ln.kind === kind) && matches(h, ln, q, o, model, lines));
+    const keep = lines.filter((ln) => ln.is_active && (!kind || ln.kind === kind) && matches(h, ln, q, o, model, lines)
+      && (openHist[ln.line_no] || lineIn(ln, month)));
+    // a line's versions together (oldest first), each version's add-ons right under it
+    const top = (l: Row) => (l.parent_line_id ? lines.find((p) => p.line_id === l.parent_line_id) || l : l);
+    const key = (l: Row) => { const t = top(l); return [t.line_no, String(t.from_date || ''), l.parent_line_id ? 1 : 0, l.line_no, String(l.from_date || '')]; };
+    keep.sort((a, b) => { const x = key(a), y = key(b); for (let i = 0; i < x.length; i++) { if (x[i] < y[i]) return -1; if (x[i] > y[i]) return 1; } return 0; });
     return { ...h, shownLines: keep } as Row;
-  }).filter((h) => (!city || String(h.city_id) === city) && (!running || runningIn(h, month))
-    && (h.shownLines.length || (!q && !kind && (inactive || h.is_active)))),
-  [heads.data, q, city, kind, inactive, o, model, running, month]);
+  }).filter((h) => (!city || String(h.city_id) === city) && runningIn(h, month)
+    && (h.shownLines.length || (!q && !kind && h.is_active))),
+  [heads.data, q, city, kind, o, model, month, openHist]);
+  /** All versions of each line number (oldest first) across the page. */
+  const versions = useMemo(() => {
+    const m: Record<number, Row[]> = {};
+    heads.data.forEach((h) => (h.lines as Row[]).forEach((l) => { (m[l.line_no] = m[l.line_no] || []).push(l); }));
+    Object.values(m).forEach((vs) => vs.sort((a, b) => String(a.from_date || '').localeCompare(String(b.from_date || ''))));
+    return m;
+  }, [heads.data]);
   const seedable = (ln: Row) => ln.kind === 'contract' && ln.line_type !== 'addon' && ln.is_active;
   const monthLines = shown.flatMap((h) => (h.shownLines as Row[]).filter(seedable));
   const done = monthLines.filter((ln) => seeded[ln.line_id]?.txn_id);
   const valueOf = (ln: Row) => Number(seeded[ln.line_id]?.month_value ?? (ln.rate != null && ln.commit_qty != null ? ln.rate * ln.commit_qty : 0));
   const sumOf = (ls: Row[]) => ls.reduce((a, ln) => a + valueOf(ln), 0);
 
-  const all = heads.data.flatMap((h) => (h.lines as Row[]).filter((l) => l.is_active && l.line_type !== 'addon'));
+  const all = heads.data.flatMap((h) => (h.lines as Row[]).filter((l) => l.is_active && l.line_type !== 'addon' && inForce(l, today())));
   const nC = all.filter((l) => l.kind === 'contract').length;
 
   const saveLine = async (ln: Row, field: string, value: any) => {
+    if (value === OTHER) {      // a value not in the list: typed, its lookup is added by the server
+      const km = field === 'incl_km';
+      const t = window.prompt(km ? 'Included km a month (e.g. 10000)' : 'Included hours a day (e.g. 12)');
+      if (!t || !/^\d[\d,]*$/.test(t.trim())) { await heads.reload(); return; }
+      value = t.trim(); await saveLineRaw(ln, { [field]: value, [field + '_per']: km ? 'month' : 'day' }); await opts.reload(); return;
+    }
+    await saveLineRaw(ln, { [field]: value });
+  };
+  const saveLineRaw = async (ln: Row, body: Row) => {
     try {
-      const r = await api<Row>('put', `/agreement-lines/${model}/${ln.line_id}`, { [field]: value });
+      const r = await api<Row>('put', `/agreement-lines/${model}/${ln.line_id}`, body);
       const ren: Row[] = r?.renamed || [];
       notify(ren.length ? `Reclassified: ${ren.map((x) => `${x.from} → ${x.to}`).join(', ')}` : 'Saved', true);
       await heads.reload(); if (ren.length) seedData.reload();
     } catch (e) { notify(errMsg(e)); await heads.reload(); }
   };
-  const saveHead = async (h: Row, field: string, value: any) => {
-    try {
-      await api('put', `/agreements/${model}/${h.agreement_id}`, { [field]: value });
-      notify('Saved', true); await heads.reload();
-    } catch (e) { notify(errMsg(e)); await heads.reload(); }
-  };
 
-  const kmOpts = lookupOpts(o, 'included_km', 'T'); const hrOpts = lookupOpts(o, 'included_hours', 'T');
+  const kmOpts: Opt[] = [...lookupOpts(o, 'included_km', 'T'), [OTHER, 'Other…']];
+  const hrOpts: Opt[] = [...lookupOpts(o, 'included_hours', 'T'), [OTHER, 'Other…']];
   const cityOpts: Opt[] = o.cities.map((c) => [c.city_name, c.city_name]);
   const lineCols: Col[] = [
     { field: 'commit_qty', label: 'Committed', type: 'number', width: 90, tip: 'Committed quantity a month. Add-ons: leave empty when it is not fixed; it is then charged at this rate when performed' },
     { field: 'billing_cycle', label: 'Cycle', type: 'select', options: CYCLES, width: 130, editable: (r) => r.line_type !== 'addon' },
+    { field: 'from_date', label: 'Valid from', type: 'date', width: 120, tip: 'Line in force from (empty = the agreement start). A price change: end the old line, add a new one from the next day' },
+    { field: 'to_date', label: 'Valid to', type: 'date', width: 120, tip: 'Line in force until (empty = open-ended)' },
     ...(T ? [{ field: 'trip_km', label: 'Km a trip', type: 'number' as const, width: 80, editable: (r: Row) => r.line_type !== 'addon', tip: 'Inter-city trip km (both ways) the rate is agreed on' },
       { field: 'from_city', label: 'From', type: 'select' as const, editable: (r: Row) => r.line_type !== 'addon', options: cityOpts, blank: '', width: 110 },
       { field: 'to_city', label: 'To', type: 'text' as const, editable: (r: Row) => r.line_type !== 'addon', width: 110 },
@@ -330,20 +415,24 @@ const AgreementsPage: React.FC = () => {
 
   return (
     <>
-      <PageTitle title="Agreements" hint={<>What each customer agreed: a <b>header</b> per customer × warehouse (dates, cancellation penalty) and
+      <PageTitle title="Agmt & Contracts" hint={<>What each brand agreed: a <b>header</b> per brand × warehouse (dates, cancellation penalty) and
         <b> lines</b>: a bundle as it is (locked) or built <b>a-la-carte</b> from the same components; add-ons sit under their contract and are
         invoiced with it. <b>C</b> = contract (booked in advance, committed quantity), <b>A</b> = rate agreement (charged on actuals). The discount
         is the agreed rate against the city card; rows with no city rate stay at the agreed rate.</>}>
         <ToggleButtonGroup size="small" exclusive value={model} onChange={(_, m) => m && pickModel(m)}>
           <ToggleButton value="transport">Transport</ToggleButton>
-          <ToggleButton value="warehouse">Warehouse</ToggleButton>
+          <ToggleButton value="warehouse">Storage</ToggleButton>
         </ToggleButtonGroup>
+        <Tooltip title="Build the book as on 30 Sep 2026 from the price book form (the sheet + October bills), one brand at a time">
+          <Button variant="outlined" size="small" sx={{ ml: 1 }} onClick={() => setImporting(true)}>Import</Button>
+        </Tooltip>
       </PageTitle>
+      <AgreementImportDialog open={importing} onClose={() => setImporting(false)} onDone={() => { heads.reload(); }} />
       {err && <Alert severity="error" sx={{ mb: 2 }}>{err}</Alert>}
-      <Section title={`${T ? 'Transport' : 'Warehouse'} agreements`} action={
+      <Section title={`${T ? 'Transport' : 'Storage'} agreements`} action={
         <Typography variant="body2" color="text.secondary">{heads.data.length} customers × warehouses · {nC} contracts (C), {all.length - nC} rate agreements (A)</Typography>}>
         <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 1.5, flexWrap: 'wrap', rowGap: 1 }}>
-          <TextField size="small" placeholder="Search A37 / C153, customer, city or item" value={q} onChange={(e) => setQ(e.target.value)} sx={{ width: 300 }} />
+          <TextField size="small" placeholder="Search A37 / C153, brand, city or item" value={q} onChange={(e) => setQ(e.target.value)} sx={{ width: 300 }} />
           <TextField select size="small" value={city} onChange={(e) => setCity(e.target.value)} sx={{ width: 160 }} SelectProps={{ displayEmpty: true }}>
             <MenuItem value=""><em>All cities</em></MenuItem>
             {o.cities.map((c) => <MenuItem key={c.city_id} value={String(c.city_id)}>{c.city_name}</MenuItem>)}
@@ -353,9 +442,6 @@ const AgreementsPage: React.FC = () => {
             {KINDS.map(([k, l]) => <MenuItem key={k} value={k}>{l}</MenuItem>)}
           </TextField>
           <TextField size="small" type="month" label="Month" value={month} onChange={(e) => e.target.value && setMonth(e.target.value)} InputLabelProps={{ shrink: true }} sx={{ width: 170 }} />
-          <FormControlLabel control={<Switch size="small" checked={running} onChange={(e) => setRunning(e.target.checked)} />} label={`Running in ${monthText(month)} only`} />
-          <FormControlLabel control={<Switch size="small" checked={dates} onChange={(e) => setDates(e.target.checked)} />} label="Contract dates" />
-          <FormControlLabel control={<Switch size="small" checked={inactive} onChange={(e) => setInactive(e.target.checked)} />} label="Inactive lines" />
         </Stack>
         <Alert severity={done.length === monthLines.length && monthLines.length ? 'success' : 'info'} sx={{ mb: 1.5 }}>
           <b>{monthText(month)}</b>: {monthLines.length} running contract(s) shown, worth {rupees(sumOf(monthLines))} ·
@@ -378,16 +464,14 @@ const AgreementsPage: React.FC = () => {
                   <TableRow sx={{ bgcolor: 'grey.100' }}>
                     <TableCell colSpan={9 + lineCols.length} sx={{ py: 0.75 }}>
                       <Stack direction="row" spacing={1.5} alignItems="center" sx={{ flexWrap: 'wrap' }}>
-                        <Typography variant="body2" sx={{ fontWeight: 700 }}>{h.brand_name}</Typography>
-                        <Chip size="small" label={h.customer_code} />
+                        <Typography variant="body2" sx={{ fontWeight: 700 }}>{h.brand_name}
+                          {h.customer_code && <Tooltip title="Brand code (Admin › Brands)">
+                            <Typography component="span" variant="caption" color="text.secondary" sx={{ fontWeight: 400, ml: 0.75 }}>brand {h.customer_code}</Typography>
+                          </Tooltip>}</Typography>
                         <Typography variant="body2">{h.warehouse_name} · {h.city_name}</Typography>
-                        <Typography variant="caption" color="text.secondary">{h.code}</Typography>
-                        {dates && <>
-                          <Box sx={{ width: 150 }}><EditCell lazy col={{ field: 'start_date', label: 'Start', type: 'date' }} row={h} onSave={(v) => saveHead(h, 'start_date', v)} /></Box>
-                          <Typography variant="caption">to</Typography>
-                          <Box sx={{ width: 150 }}><EditCell lazy col={{ field: 'end_date', label: 'End', type: 'date' }} row={h} onSave={(v) => saveHead(h, 'end_date', v)} /></Box>
-                          <Box sx={{ width: 170 }}><EditCell lazy col={{ field: 'penalty', label: 'Penalty', placeholder: 'Cancellation penalty' }} row={h} onSave={(v) => saveHead(h, 'penalty', v)} /></Box>
-                        </>}
+                        <Tooltip title="Agreement header number">
+                          <Typography variant="caption" color="text.secondary">agreement {h.code}</Typography>
+                        </Tooltip>
                         <Box sx={{ flex: 1 }} />
                         <Button size="small" onClick={() => setAdding(adding === h.agreement_id ? null : h.agreement_id)}>{adding === h.agreement_id ? 'Close' : '+ Line'}</Button>
                       </Stack>
@@ -402,8 +486,23 @@ const AgreementsPage: React.FC = () => {
                     const sub = ln.line_type === 'addon';
                     return (
                       <React.Fragment key={ln.line_id}>
-                      <TableRow sx={{ opacity: ln.is_active ? 1 : 0.45 }}>
-                        <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: sub ? 400 : 600, pl: sub ? 4 : 2 }}>{ln.agreement_no}</TableCell>
+                      <TableRow sx={{ opacity: ln.is_active ? (ln.to_date && String(ln.to_date).slice(0, 10) < today() ? 0.6 : 1) : 0.45,
+                        bgcolor: ln.to_date && String(ln.to_date).slice(0, 10) < today() ? 'grey.50' : undefined }}>
+                        <TableCell sx={{ whiteSpace: 'nowrap', fontWeight: sub ? 400 : 600, pl: sub ? 4 : 2 }}>
+                          {ln.agreement_no}
+                          {(() => {
+                            const vs = versions[ln.line_no] || [];
+                            if (vs.length < 2) return null;
+                            const i = vs.findIndex((x) => x.line_id === ln.line_id) + 1;
+                            return (
+                              <Tooltip title={<>{vs.map((x, k) => <div key={x.line_id}>v{k + 1} {x.agreement_no} · {x.rate != null ? rupees(x.rate) : 'as billed'}
+                                {x.commit_qty != null ? ` × ${x.commit_qty}` : ''} · {x.from_date ? dmy(x.from_date) : 'start'} → {x.to_date ? dmy(x.to_date) : 'open'}</div>)}
+                                <div>Click to {openHist[ln.line_no] ? 'hide' : 'show'} every version</div></>}>
+                                <Chip size="small" variant="outlined" icon={<History sx={{ fontSize: 14 }} />} label={`v${i}/${vs.length}`} sx={{ ml: 0.5, height: 20 }}
+                                  onClick={() => setOpenHist({ ...openHist, [ln.line_no]: !openHist[ln.line_no] })} />
+                              </Tooltip>);
+                          })()}
+                        </TableCell>
                         <TableCell sx={{ minWidth: 220 }}>
                           <Stack direction="row" spacing={0.5} alignItems="center">
                             <Tooltip title={ln.line_type === 'bundle' ? (bundles.data.find((b) => b.code === ln.bundle_code)?.name || '') : ln.line_type}>
@@ -424,13 +523,14 @@ const AgreementsPage: React.FC = () => {
                                   <AddCircleOutline sx={{ fontSize: 16 }} /></Button>
                               </Tooltip>
                             )}
-                            {sub && (
-                              <Tooltip title="Delete this add-on (one already billed can only be switched off)">
+                            {(sub || !bookOn(h.brand_id)) && (
+                              <Tooltip title={sub ? 'Delete this add-on (one already billed can only be switched off)'
+                                : 'Delete this line and its add-ons (allowed while the book is being set up)'}>
                                 <Button size="small" color="error" sx={{ minWidth: 0, px: 0.5, opacity: 0.6 }} onClick={() => setDelLine(ln)}>
                                   <DeleteOutline sx={{ fontSize: 16 }} /></Button>
                               </Tooltip>
                             )}
-                            <Tooltip title="Change the item (keeps the number, rate and terms)">
+                            <Tooltip title="Change this line: a new version from a date (rate, item, committed ↔ actuals), or correct this version">
                               <Button size="small" sx={{ minWidth: 0, px: 0.5, opacity: 0.6 }} onClick={() => { setPreset(undefined); setEditItem(ln); }}><Edit sx={{ fontSize: 16 }} /></Button>
                             </Tooltip>
                           </Stack>
@@ -449,7 +549,8 @@ const AgreementsPage: React.FC = () => {
                           const s = seeded[ln.line_id];
                           if (s?.txn_id) return (
                             <Stack direction="row" spacing={0.5} alignItems="center">
-                              <Tooltip title={s.txn_status === 'draft' ? 'In progress: open it' : `${s.txn_status}: open it`}>
+                              <Tooltip title={`${s.txn_status === 'draft' ? 'In progress' : s.txn_status}: open it`
+                                + (Number(s.used_lines) ? ` · used ${Number(s.used_qty)} of ${Number(ln.commit_qty)} (${s.used_lines} line(s) charged against it)` : ' · nothing charged against it yet')}>
                                 <Chip size="small" clickable onClick={() => setOpenTx(s.txn_id)} label={`${s.txn_no} · ${rupees(s.txn_amount)}`}
                                   color={s.txn_status === 'completed' ? 'success' : s.txn_status === 'cancelled' ? 'default' : 'primary'}
                                   variant={s.txn_status === 'draft' ? 'outlined' : 'filled'} />
@@ -504,13 +605,19 @@ const AgreementsPage: React.FC = () => {
       </Section>
       <Dialog open={!!delLine} onClose={() => setDelLine(null)}>
         <DialogTitle>Delete {delLine?.agreement_no}?</DialogTitle>
-        <DialogContent><Typography>The add-on {delLine ? describeLine(delLine, o, model).replace(/^\+ /, '') : ''} is removed from its line.
-          One already on a billing transaction, trip or quote is kept: switch it off (Active) instead.</Typography></DialogContent>
-        <DialogActions><Button onClick={() => setDelLine(null)}>Keep it</Button>
-          <Button color="error" variant="contained" onClick={() => delLine && removeAddon(delLine)}>Delete</Button></DialogActions>
+        <DialogContent><Typography>
+          {delUse === null ? 'Checking where it is used…'
+            : delUse.length ? <>{delLine ? describeLine(delLine, o, model).replace(/^\+ /, '') : ''} is used on {delUse.join(', ')}, so it can't be
+              deleted. Untick <b>Active</b> to stop using it.</>
+              : <>{delLine ? describeLine(delLine, o, model).replace(/^\+ /, '') : ''} isn't used anywhere. {delLine?.line_type === 'addon' ? 'It will be removed from its line.'
+                : 'The line and its add-ons will be deleted.'}</>}
+        </Typography></DialogContent>
+        <DialogActions><Button onClick={() => setDelLine(null)}>{delUse?.length ? 'Close' : 'Keep it'}</Button>
+          {!delUse?.length && <Button color="error" variant="contained" disabled={delUse === null} onClick={() => delLine && removeAddon(delLine)}>Delete</Button>}</DialogActions>
       </Dialog>
-      {editItem && <ItemEditor model={model} line={editItem} o={o} bundles={bundles.data} preset={preset} onClose={() => setEditItem(null)}
-        onSaved={() => { notify(`${editItem.agreement_no}: item changed`, true); setEditItem(null); heads.reload(); seedData.reload(); }} />}
+      {editItem && <ItemEditor model={model} line={editItem} o={o} bundles={bundles.data} preset={preset}
+        versioning={bookOn((heads.data.find((h) => h.agreement_id === editItem.agreement_id) || {}).brand_id)} onClose={() => setEditItem(null)}
+        onSaved={(msg) => { notify(msg, true); setEditItem(null); heads.reload(); seedData.reload(); }} />}
       <TxnDialog type={bType} id={openTx} onClose={() => setOpenTx(null)} onChanged={seedData.reload} addons={T ? o.transport_addons : o.warehouse_addons} />
       {notice}
     </>

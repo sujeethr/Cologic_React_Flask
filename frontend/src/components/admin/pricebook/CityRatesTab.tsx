@@ -135,7 +135,7 @@ const CityRatesTab: React.FC = () => {
         km / hour rates apply. Agreements are compared with these rates to work out each discount.</>}>
         {!opts.loading && <RatesTable model="transport" o={opts.data} from={from} notify={notify} />}
       </Section>
-      <Section title="Warehouse city rates" hint="Storage (measure · temperature · duration) and storage add-ons, per city.">
+      <Section title="Storage city rates" hint="Storage (measure · temperature · duration) and storage add-ons, per city.">
         {!opts.loading && <RatesTable model="warehouse" o={opts.data} from={from} notify={notify} />}
       </Section>
       <Section title="Storage capacity booked per warehouse" hint={<>The storage Cologic has booked from the market in each warehouse (in the

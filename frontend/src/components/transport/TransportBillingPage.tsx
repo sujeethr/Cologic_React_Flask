@@ -30,7 +30,7 @@ const TransportBillingPage: React.FC = () => {
         <ToggleButtonGroup size="small" exclusive value={show} onChange={(_, v) => { if (v) { setShow(v); setTicked([]); } }}>
           <ToggleButton value="ToBill">To bill</ToggleButton><ToggleButton value="Billed">Billed</ToggleButton>
         </ToggleButtonGroup>
-        <TextField size="small" placeholder="Trip, customer, quote, invoice" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ width: 260 }} />
+        <TextField size="small" placeholder="Trip, brand, quote, invoice" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ width: 260 }} />
         <TextField size="small" type="date" label="Ended from" InputLabelProps={{ shrink: true }} value={from} onChange={(e) => setFrom(e.target.value)} />
         <TextField size="small" type="date" label="to" InputLabelProps={{ shrink: true }} value={to} onChange={(e) => setTo(e.target.value)} />
         <Box sx={{ flex: 1 }} />

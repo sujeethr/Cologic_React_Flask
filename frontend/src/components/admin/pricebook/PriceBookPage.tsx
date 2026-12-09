@@ -7,7 +7,7 @@ import WarehouseTab from './WarehouseTab';
 import CityRatesTab from './CityRatesTab';
 import PriceCheckTab from '../../contracts/PriceCheckTab';
 
-const TABS: [string, string][] = [['categories', 'Categories'], ['transport', 'Transport'], ['warehouse', 'Warehouse'],
+const TABS: [string, string][] = [['categories', 'Categories'], ['transport', 'Transport'], ['warehouse', 'Storage'],
   ['rates', 'City Rates & Capacity'], ['check', 'Price Check']];
 
 /** Admin › Price Book: the catalogue the agreements are built from (form tabs 3, 4, 5 and 12) plus the price calculator.

@@ -54,6 +54,7 @@ AGREEMENT_SQL = """
      WHERE a.brand_id = :brand AND a.is_active AND l.is_active AND l.duration = 'P4' AND l.addon_code IS NULL
        AND l.service = :service AND l.resource_code = :res AND COALESCE(l.temperature, '') = COALESCE(:temp, '')
        AND :d BETWEEN COALESCE(a.start_date, '1900-01-01') AND COALESCE(a.end_date, '9999-12-31')
+       AND :d BETWEEN COALESCE(l.from_date, '1900-01-01') AND COALESCE(l.to_date, '9999-12-31')
        AND (:service = 'intra' OR (lower(l.from_city) = lower(:fc) AND lower(l.to_city) = lower(:tc)))
      ORDER BY l.line_id DESC LIMIT 1"""
 
@@ -146,8 +147,11 @@ def price_extra(trip, code, qty=None, amount=None):
                   WHERE a.brand_id = :b AND a.is_active AND l.is_active AND l.addon_code = :c AND l.rate IS NOT NULL
                     AND COALESCE(CAST(:d AS date), CURRENT_DATE) BETWEEN COALESCE(a.start_date, '1900-01-01')
                         AND COALESCE(a.end_date, '9999-12-31')
-                  ORDER BY (p.resource_code = :res) DESC NULLS LAST, l.line_id DESC LIMIT 1""",   # prefer an add-on under a line for this truck size
-              b=trip['brand_id'], c=code, d=d, res=trip.get('resource_code'))
+                    AND COALESCE(CAST(:d AS date), CURRENT_DATE) BETWEEN COALESCE(l.from_date, '1900-01-01') AND COALESCE(l.to_date, '9999-12-31')
+                    AND (CAST(:al AS integer) IS NULL OR p.line_no = (SELECT x.line_no FROM inventory.transport_agreement_lines x WHERE x.line_id = :al))
+                  ORDER BY (p.resource_code = :res) DESC NULLS LAST, l.line_id DESC LIMIT 1""",
+              # a trip on an agreement line: only add-ons under that line (any version); else prefer a line for this truck size
+              b=trip['brand_id'], c=code, d=d, res=trip.get('resource_code'), al=trip.get('agreement_line_id'))
     rate, by = None, None
     if ag:
         rate, by = Decimal(str(ag['rate'])), f"agreement line {ag['agreement_no']}"

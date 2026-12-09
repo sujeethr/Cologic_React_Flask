@@ -31,7 +31,7 @@ const TripBoardPage: React.FC = () => {
         <Tabs value={tab} onChange={(_, v) => setTab(v)} variant="scrollable">
           {BUCKETS.map((b) => <Tab key={b} value={b} label={`${b} (${board.data.counts[b] ?? 0})`} sx={{ textTransform: 'none' }} />)}
         </Tabs>
-        <TextField size="small" placeholder="Search trip, customer, quote, truck, place, vendor" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ width: 340 }} />
+        <TextField size="small" placeholder="Search trip, brand, quote, truck, place, vendor" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ width: 340 }} />
       </Stack>
       {board.error && <Alert severity="error" sx={{ mb: 1 }}>{board.error}</Alert>}
       <Card>

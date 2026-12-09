@@ -9,11 +9,15 @@ import { bapi, dayText, errMsg, monthText, Row, rupees, SourceChip, StatusChip }
 
 const SRC: Record<string, string> = {
   agreement: 'agreement', city_card: 'city card', truck_rate: 'truck rate', actuals: 'at actuals', contract: 'contract', quote: 'quoted',
-  manual: 'typed', included: 'included',
+  manual: 'typed', included: 'on the contract', overage: 'over the contract',
 };
+const num = (v: any) => Number(v || 0).toLocaleString('en-IN');
 
 const TxnDialog: React.FC<{ type: string; id: number | null; onClose: () => void; onChanged?: () => void; addons: Row[] }> =
-  ({ type, id, onClose, onChanged, addons }) => {
+  ({ type, id: shownId, onClose, onChanged, addons }) => {
+    const [jump, setJump] = useState<number | null>(null);   // a transaction opened from a line (its contract month / a trip on it)
+    useEffect(() => { setJump(null); }, [shownId]);
+    const id = jump ?? shownId;
     const [t, setT] = useState<Row | null>(null);
     const [err, setErr] = useState('');
     const [add, setAdd] = useState<Row>({ addon_code: '', qty: '1' });
@@ -59,7 +63,18 @@ const TxnDialog: React.FC<{ type: string; id: number | null; onClose: () => void
               <TableBody>
                 {(t.lines as Row[]).map((l) => (
                   <TableRow key={l.line_id}>
-                    <TableCell>{l.description}</TableCell>
+                    <TableCell>{l.description}
+                      {l.covered_by_txn_no && (
+                        <Tooltip title={l.rate_source === 'overage'
+                          ? `Beyond the committed ${num(l.covered_by_committed)} of ${l.covered_by_ref}: charged at the contract rate. Open the month`
+                          : `Uses ${num(l.covered_qty)} of ${l.covered_by_ref}'s committed ${num(l.covered_by_committed)} (already in the month's charge). Open the month`}>
+                          <Chip size="small" variant="outlined" color={l.rate_source === 'overage' ? 'warning' : 'success'} sx={{ ml: 1, height: 20 }}
+                            label={`${l.rate_source === 'overage' ? 'over' : 'on'} ${l.covered_by_ref} · ${l.covered_by_txn_no}`} onClick={() => setJump(l.covered_by_txn_id)} />
+                        </Tooltip>)}
+                      {l.rate_source === 'contract' && Number(l.used_lines) > 0 && (
+                        <Chip size="small" variant="outlined" color={Number(l.used_qty) >= Number(l.qty) ? 'warning' : 'primary'} sx={{ ml: 1, height: 20 }}
+                          label={`used ${num(l.used_qty)} of ${num(l.qty)} · ${l.used_lines} line${Number(l.used_lines) === 1 ? '' : 's'}`} />)}
+                    </TableCell>
                     <TableCell align="right">{Number(l.qty).toLocaleString('en-IN')}</TableCell>
                     <TableCell>{l.unit || ''}</TableCell>
                     <TableCell align="right">{l.days ?? ''}</TableCell>
@@ -73,6 +88,25 @@ const TxnDialog: React.FC<{ type: string; id: number | null; onClose: () => void
                 <TableRow><TableCell colSpan={6} sx={{ fontWeight: 700 }}>Total</TableCell><TableCell align="right" sx={{ fontWeight: 700 }}>{rupees(t.amount)}</TableCell><TableCell /></TableRow>
               </TableBody>
             </Table>
+            {(t.covering as Row[])?.length > 0 && <>
+              <Divider sx={{ my: 2 }} />
+              <Typography variant="subtitle2" sx={{ mb: 1 }}>Charged against this month ({(t.covering as Row[]).length})</Typography>
+              <Table size="small">
+                <TableHead><TableRow>{['Transaction', 'Line', 'Qty', 'Uses', 'Charged', ''].map((h) => <TableCell key={h} sx={{ fontWeight: 600 }}>{h}</TableCell>)}</TableRow></TableHead>
+                <TableBody>
+                  {(t.covering as Row[]).map((u) => (
+                    <TableRow key={u.line_id}>
+                      <TableCell><Chip size="small" clickable label={u.txn_no} onClick={() => setJump(u.txn_id)} /></TableCell>
+                      <TableCell>{u.description}</TableCell>
+                      <TableCell align="right">{num(u.qty)}</TableCell>
+                      <TableCell align="right">{num(u.covered_qty)}</TableCell>
+                      <TableCell align="right">{rupees(u.amount)}</TableCell>
+                      <TableCell><Typography variant="caption" color="text.secondary">{SRC[u.rate_source] || u.rate_source}</Typography></TableCell>
+                    </TableRow>))}
+                </TableBody>
+              </Table>
+            </>}
+            {jump && <Button size="small" sx={{ mt: 1 }} onClick={() => setJump(null)}>← Back</Button>}
             {!locked && <>
               <Divider sx={{ my: 2 }} />
               <Typography variant="subtitle2" sx={{ mb: 1 }}>Add a service performed</Typography>

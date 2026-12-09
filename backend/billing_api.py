@@ -130,7 +130,17 @@ def _detail(kind, tid):
     h = J(h[0])
     h['type'] = kind
     _head, lines, *_ = B.TABLES[kind]
-    h['lines'] = [J(r) for r in rows(f'SELECT * FROM inventory.{lines} WHERE txn_id = :t ORDER BY line_id', t=tid)]
+    h['lines'] = [J(r) for r in rows(f"""
+        SELECT l.*, ch.txn_no AS covered_by_txn_no, ch.txn_id AS covered_by_txn_id, c.ref AS covered_by_ref, c.qty AS covered_by_committed,
+               (SELECT COALESCE(sum(u.covered_qty), 0) FROM inventory.{lines} u WHERE u.covered_by_line_id = l.line_id) AS used_qty,
+               (SELECT count(*) FROM inventory.{lines} u WHERE u.covered_by_line_id = l.line_id) AS used_lines
+          FROM inventory.{lines} l LEFT JOIN inventory.{lines} c ON c.line_id = l.covered_by_line_id
+          LEFT JOIN inventory.{_head} ch ON ch.txn_id = c.txn_id
+         WHERE l.txn_id = :t ORDER BY l.line_id""", t=tid)]
+    h['covering'] = [J(r) for r in rows(f"""
+        SELECT u.line_id, u.covered_by_line_id, u.description, u.qty, u.covered_qty, u.amount, u.rate_source, t.txn_no, t.txn_id
+          FROM inventory.{lines} u JOIN inventory.{lines} c ON c.line_id = u.covered_by_line_id JOIN inventory.{_head} t ON t.txn_id = u.txn_id
+         WHERE c.txn_id = :t ORDER BY t.txn_no, u.line_id""", t=tid)]
     if kind == 'storage':
         h['movements'] = [J(r) for r in rows("""SELECT m.*, w.warehouse_name FROM inventory.material_movements m
                                                 JOIN inventory.warehouses w ON w.warehouse_id = m.warehouse_id
@@ -193,6 +203,20 @@ def add_line(t, tid):
             rate_source='manual' if amount is None else 'actuals', user=who())
     db.session.commit()
     return _ok(_detail(k, tid))
+
+
+@billing_bp.route('/txns/<t>/<int:tid>/lines/<int:lid>/cover', methods=['POST'])
+@jwt_required()
+@handled
+def cover(t, tid, lid):
+    """Charge a line against the contract month it falls in (covered / over the committed quantity)."""
+    k = kind_of(t)
+    _h, lines, *_ = B.TABLES[k]
+    if not rows(f'SELECT 1 FROM inventory.{lines} WHERE line_id = :l AND txn_id = :t', l=lid, t=tid):
+        raise ApiError('line not found', 404)
+    r = run(B.cover_line, k, lid, who())
+    db.session.commit()
+    return _ok(r or {'note': 'No contract in force for this line (or it is already charged against one): it stays as priced.'})
 
 
 @billing_bp.route('/txns/<t>/<int:tid>/lines/<int:lid>', methods=['DELETE'])

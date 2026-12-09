@@ -287,6 +287,17 @@ class Handler(SimpleHTTPRequestHandler):
                 return self._reply(200, master_data_save(body))
             except Exception as e:   # noqa: BLE001 - shown on the review page
                 return self._reply(400, {'ok': False, 'error': f'{type(e).__name__}: {e}'[:300]})
+        if self.path.split('?')[0] == '/snapshot':   # the form's whole state (priceBook.edits against an empty base), for the import
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                body = json.loads(self.rfile.read(n).decode('utf8')) if 0 < n <= 30_000_000 else {}
+                if not isinstance(body.get('lists'), dict):
+                    return self._reply(400, {'ok': False, 'error': 'no lists'})
+                with open(os.path.join(ROOT, 'price_book_snapshot.json'), 'w', encoding='utf-8') as f:
+                    json.dump(body, f, ensure_ascii=False)
+                return self._reply(200, {'ok': True, 'lists': {k: len(v.get('added') or []) for k, v in body['lists'].items()}})
+            except (ValueError, OSError) as e:
+                return self._reply(400, {'ok': False, 'error': str(e)[:200]})
         if self.path.split('?')[0] != '/save-edits':
             return self._reply(404, {'ok': False, 'error': 'not found'})
         try:

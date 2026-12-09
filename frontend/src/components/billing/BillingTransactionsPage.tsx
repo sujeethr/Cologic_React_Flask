@@ -54,7 +54,7 @@ const BillingTransactionsPage: React.FC = () => {
           <TextField select size="small" value={status} onChange={(e) => setStatus(e.target.value)} sx={{ width: 160 }} SelectProps={{ displayEmpty: true }}>
             <MenuItem value=""><em>Any status</em></MenuItem><MenuItem value="draft">In progress</MenuItem><MenuItem value="completed">Completed</MenuItem><MenuItem value="cancelled">Cancelled</MenuItem>
           </TextField>
-          <TextField size="small" placeholder="Search TT-2612-0001, customer, C153 …" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ width: 300 }} />
+          <TextField size="small" placeholder="Search TT-2612-0001, brand, C153 …" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ width: 300 }} />
         </Stack>
         <TableContainer sx={{ border: '1px solid', borderColor: 'grey.200', borderRadius: 1, maxHeight: 640 }}>
           <Table size="small" stickyHeader>
@@ -75,7 +75,7 @@ const BillingTransactionsPage: React.FC = () => {
                 </TableRow>
               ))}
               {!shown.length && !list.loading && <TableRow><TableCell colSpan={8}><Typography variant="body2" color="text.secondary">
-                No transactions this month yet: seed the contract month, or they appear as trips start and goods come in.</Typography></TableCell></TableRow>}
+                No transactions this month yet: seed contract lines from Admin › Agreements, or they appear as trips start and goods come in.</Typography></TableCell></TableRow>}
             </TableBody>
           </Table>
         </TableContainer>

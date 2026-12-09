@@ -63,7 +63,7 @@ const DistributionWarehousesPage: React.FC = () => {
         Cologic's own warehouses are on <b>Cities & Warehouses</b>; stores on <b>Distribution – Stores</b>.</>} />
       {(opts.error || partner.error || vehicle.error) && <Alert severity="error" sx={{ mb: 2 }}>{opts.error || partner.error || vehicle.error}</Alert>}
       <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 2 }}>
-        <TextField size="small" placeholder="Search warehouse, customer, address" value={q} onChange={(e) => setQ(e.target.value)} sx={{ width: 280 }} />
+        <TextField size="small" placeholder="Search warehouse, brand, address" value={q} onChange={(e) => setQ(e.target.value)} sx={{ width: 280 }} />
         <TextField select size="small" value={city} onChange={(e) => setCity(e.target.value)} sx={{ width: 160 }} SelectProps={{ displayEmpty: true }}>
           <MenuItem value=""><em>All cities</em></MenuItem>
           {o.cities.map((c) => <MenuItem key={c.city_id} value={String(c.city_id)}>{c.city_name}</MenuItem>)}

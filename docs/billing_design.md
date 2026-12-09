@@ -24,7 +24,7 @@ Numbers are max + 1 under an advisory lock. Settings: `BILLING_START_DATE`, `BIL
 
 ## The flow (the 12 points)
 
-1. **Seed contract month** (Billing › Seed Contract Month): every in-force contract line is listed, ticked; untick what does not
+1. **Seed contract month** (Admin › Agreements, Seed per line; the Billing › Seed Contract Month screen was removed 2026-12-09): every in-force contract line is listed, ticked; untick what does not
    carry forward; each becomes one `contract_month` txn at committed qty × agreed rate + committed add-ons. Re-seeding skips lines
    already seeded. Seeding a month that has started is allowed (December).
 2. **Transport trip started** → draft txn (or, on a monthly-contract line, a `trip_on_contract` line on that month's txn).
@@ -38,7 +38,7 @@ Numbers are max + 1 under an advisory lock. Settings: `BILLING_START_DATE`, `BIL
    later on the day they are added; trips on the road are "in progress", not accrued; last month dashed for comparison.
 9. **Add-ons** at trip end or later: open the txn (search on Transactions) → Add a service performed.
 10. Headers carry the agreement id (and line for contract months).
-11. A customer with no agreement gets a **standard (card-rate) agreement** the first time a txn needs one (TH### / WH###).
+11. A customer with no agreement gets a **standard (card-rate) agreement** the first time a txn needs one (TH### / ST###).
 12. **Send / UPI QR**: UPI QR (sample UPI id), WhatsApp link, email (mailto) from the txn dialog.
 
 ## Assumptions (decided without asking; change any)
@@ -69,3 +69,8 @@ from their address / city (warning shown, nothing saved): our warehouses have no
 `docs/demo/transport_quote_to_bill_demo.webm` (2:37, kept out of git): quote → confirm → vendor → start → GPS → end with extras
 → transaction + UPI QR → revenue → inward / outward → seed screen. Data it left: quote TQ-00017, trip TRP-00026, TT-2612-0002
 (customer Guttsy, driver "Santosh (demo)"). Recorded with Playwright (venv, 1.47) against the local app.
+
+## Use of a contract month (2026-12-09)
+
+Use of a contract month (migration 033, `billing.cover_line`): the seeded contract line is the allowance (cost fixed); each trip stays its own transaction line with covered_by_line_id = the seeded line and covered_qty = what it uses. Covered: ₹0, rate_source 'included'; beyond the committed qty: the contract rate, 'overage' (a line split when only part fits); month hire (P1 / P2) is covered without counting down. Nothing is added to the seeded month; used = sum(covered_qty). invoice_id on lines is for invoices (not built). Trip start hook covers automatically; POST /billing/txns/<type>/<id>/lines/<lid>/cover re-applies.
+A trip on a contract no longer adds a `trip_on_contract` line to the seeded month.

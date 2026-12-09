@@ -86,18 +86,22 @@ kept for reports; 'Loaded out' shows as 'Planned' and 'Uploaded' as 'Accepted' i
 New price book (the master data since 2026-11-01; screens Admin Operations > Customers, Cities & Warehouses, \
 Price Book (Categories, Transport, Warehouse, City Rates & Capacity, Price Check), Agreements, Vehicles). Order charges \
 are still worked out from the old tables below until the switch-over, so use the new tables to say what was agreed: \
-- Customers = brands with brands.customer_code (C01 ...), billing_gstin, billing_accounts. \
+- Customers = brands with brands.customer_code (BR01 ...; C### / A### are agreement line numbers), billing_gstin, billing_accounts. \
 - Catalogue: inventory.price_lookups (kind service | duration | temperature | included_km | included_hours; code P1 Month, \
 P4 Trip, TF Frozen, TC Chilled, TA Ambient ...), transport_resources / warehouse_resources (vehicle sizes B01 Tata Ace, \
 B02 8 FT ... and storage measures CFT, Sq Ft, Pallet; per_km / per_hour rates), transport_addons / warehouse_addons \
-(A01 ...), service_terms (included km / hours per service and duration), transport_bundles / warehouse_bundles with \
+(A01 ...), service_terms (included km / hours per service and duration), billed_reference (what was billed to customers in \
+October 2026 before billing moved into CoLo: the price book form's bill lines, level summary + in_total; for Desi Farm's Pune inter-city the SNA truck bills (\
+level detail) instead of the form lines, which are kept with in_total false) and the view billed_vs_colo (billed vs CoLo transactions per brand and month), transport_bundles / warehouse_bundles with \
 *_bundle_components (Intra-T-8-C = intra-city trip, 8 FT, chilled; WH-M-CFT-F = frozen storage per CFT per month). \
 - City rates: transport_city_rates / warehouse_city_rates (rate_code R02 ..., a bundle's components or an addon_code, \
 city_id, amount, unit, rate_basis unit | per_km, extra_km_rate, extra_hour_rate); dated: current when from_date <= d \
 AND (to_date IS NULL OR to_date >= d). storage_capacity = storage booked per warehouse x measure x temperature (dated). \
-- Agreements: transport_agreements / warehouse_agreements (code TH001 / WH001, one per customer x warehouse: brand_id, \
+- Txn lines charged against a contract month: covered_by_line_id = the seeded contract line, covered_qty = allowance used; rate_source 'included' (covered, ₹0) or 'overage' (beyond the committed qty, at the contract rate). \
+- Agreements: transport_agreements / warehouse_agreements (code TH001 / ST001 (storage), one per customer x warehouse: brand_id, \
 warehouse_id, start_date, end_date, penalty, is_active, is_standard = made automatically for a new customer at the city \
-card rates, payment_terms free text) with transport_agreement_lines / warehouse_agreement_lines (agreement_no unique: \
+card rates, payment_terms free text) with transport_agreement_lines / warehouse_agreement_lines (agreement_no: one row per VERSION of a line; versions share the digits (line_no), each has from_date / to_date \
+and prev_line_id = the version it replaced; use the version in force on the date: \
 C153 = contract (kind 'contract': a rate AND a committed quantity), A37 = rate agreement (kind 'rate': a rate only); \
 line_type bundle (bundle_code) | a-la-carte (service, duration, resource_code, temperature; warehouse lines have no \
 service) | addon (addon_code, parent_line_id = the contract line it belongs to; warehouse add-ons have per = basis \
@@ -132,7 +136,7 @@ Auto or Approved = Ready to start / else Needs vendor.
 inventory.transport_txns (txn_no TT-YYMM-NNNN, source contract_month | transport_trip | distribution_trip | manual, brand_id, agreement_id, \
 agreement_line_id = the line it bills (empty = card rate), city_id, warehouse_id, period_month = 1st of the month it belongs to, service_date, \
 transport_trip_id, trip_id = distribution trip (inventory.trips), status draft | completed | cancelled, card_rate, amount = sum of its lines) with \
-transport_txn_lines (line_kind main | extra_km | extra_hours | addon | additional_vehicle | drop | trip_on_contract | other, description, \
+transport_txn_lines (line_kind main | extra_km | extra_hours | addon | additional_vehicle | drop | trip_on_contract (old) | other, description, \
 agreement_line_id, addon_code, qty, unit, rate, amount, rate_source agreement | city_card | truck_rate | actuals | contract | quote | manual | \
 included, ref = trip / order / LR No). inventory.storage_txns (ST-YYMM-NNNN, source contract_month | inward | manual, brand_id, agreement_id -> \
 warehouse_agreements, agreement_line_id, warehouse_id, city_id, period_month, start_date / end_date for per-day storage (empty end = still in), \

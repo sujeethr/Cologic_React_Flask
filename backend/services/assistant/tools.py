@@ -24,7 +24,7 @@ REPORT_TABLES = [
     'servicecategories', 'serviceitems', 'citypricelist', 'brandpricelist',
     'brand_contracts', 'brand_contract_lines', 'order_charges', 'status_codes', 'orderjournal', 'planning_rules',
     # New price book (migrations 007-021)
-    'price_lookups', 'service_terms', 'transport_resources', 'transport_addons', 'transport_bundles',
+    'price_lookups', 'service_terms', 'billed_reference', 'billed_vs_colo', 'transport_resources', 'transport_addons', 'transport_bundles',
     'transport_bundle_components', 'transport_city_rates', 'transport_agreements', 'transport_agreement_lines',
     'warehouse_resources', 'warehouse_addons', 'warehouse_bundles', 'warehouse_bundle_components',
     'warehouse_city_rates', 'storage_capacity', 'warehouse_agreements', 'warehouse_agreement_lines', 'fleet_vehicles',
