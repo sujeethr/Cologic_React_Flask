@@ -131,6 +131,9 @@ def sync_trip(session, trip_id):
     new = derived if current is None else max(current, derived)
     if new != current:
         session.execute(text("UPDATE inventory.trips SET status_id = :s WHERE trip_id = :t"), {'s': new, 't': trip_id})
+        if new >= LOADED_OUT:   # loaded out -> draft billing transaction(s); delivered -> completed (services/billing.py)
+            from services import billing
+            billing.safe(billing.capture_distribution_trip, trip_id)
     return new
 
 

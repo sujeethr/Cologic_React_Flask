@@ -48,6 +48,7 @@ import {
   ReceiptLong,
   Insights,
   Tune,
+  Payments, EventRepeat, MoveToInbox, QueryStats,
 } from '@mui/icons-material';
 import AssistantPanel from '../assistant/AssistantPanel';
 import TripsPage from '../orders/TripsPage';
@@ -75,6 +76,10 @@ import RateApprovalsPage from '../transport/RateApprovalsPage';
 import TransportBillingPage from '../transport/TransportBillingPage';
 import SalesDashboardPage from '../transport/SalesDashboardPage';
 import TransportSettingsPage from '../transport/TransportSettingsPage';
+import BillingTransactionsPage from '../billing/BillingTransactionsPage';
+import SeedMonthPage from '../billing/SeedMonthPage';
+import MovementsPage from '../billing/MovementsPage';
+import RevenuePage from '../billing/RevenuePage';
 
 const drawerWidth = 280;
 const collapsedDrawerWidth = 72;
@@ -102,6 +107,14 @@ const TRANSPORT_ITEMS: { view: string; label: string; Icon: React.ElementType }[
   { view: 'transport-billing', label: 'Transport Billing', Icon: ReceiptLong },
   { view: 'transport-settings', label: 'Transport Settings', Icon: Tune },
 ];
+// Billing stage 1: transaction records (contract months, trips, storage), inward / outward, revenue (backend/billing_api.py)
+const BILLING_ITEMS: { view: string; label: string; Icon: React.ElementType }[] = [
+  { view: 'billing-revenue', label: 'Revenue Dashboard', Icon: QueryStats },
+  { view: 'billing-transactions', label: 'Transactions', Icon: Payments },
+  { view: 'billing-seed', label: 'Seed Contract Month', Icon: EventRepeat },
+  { view: 'billing-movements', label: 'Inward / Outward', Icon: MoveToInbox },
+];
+
 
 interface DashboardProps {
   user: User;
@@ -112,6 +125,7 @@ type MenuState = {
   orderCapture: boolean;
   tripPlanning: boolean;
   transport: boolean;
+  billing: boolean;
   inventoryOperations: boolean;
   contractManagement: boolean;
   adminOperations: boolean;
@@ -138,6 +152,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
     orderCapture: true,
     tripPlanning: false,
     transport: window.location.hash.startsWith('#transport-'),
+    billing: window.location.hash.startsWith('#billing-'),
     inventoryOperations: false,
     contractManagement: false,
     adminOperations: false,
@@ -212,6 +227,14 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <Box sx={{ p: 3 }}><TransportBillingPage /></Box>;
       case 'transport-settings':
         return <Box sx={{ p: 3 }}><TransportSettingsPage /></Box>;
+      case 'billing-revenue':
+        return <Box sx={{ p: 3 }}><RevenuePage /></Box>;
+      case 'billing-transactions':
+        return <Box sx={{ p: 3 }}><BillingTransactionsPage /></Box>;
+      case 'billing-seed':
+        return <Box sx={{ p: 3 }}><SeedMonthPage /></Box>;
+      case 'billing-movements':
+        return <Box sx={{ p: 3 }}><MovementsPage /></Box>;
       case 'admin-customers':
         return <Box sx={{ p: 3 }}><CustomersPage /></Box>;
       case 'admin-pricebook':
@@ -549,6 +572,49 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
           </List>
         </Collapse>
 
+        {/* Billing Section (transaction records, inward / outward, revenue) */}
+        <ListItem disablePadding>
+          <Tooltip title={!expanded ? "Billing" : ""} placement="right">
+            <ListItemButton onClick={() => expanded && handleMenuToggle('billing')}>
+              <ListItemIcon sx={{ minWidth: expanded ? 56 : 'auto', justifyContent: 'center' }}>
+                <Payments />
+              </ListItemIcon>
+              {expanded && (
+                <>
+                  <ListItemText primary="Billing" primaryTypographyProps={{ fontWeight: 'bold' }} />
+                  {menuState.billing ? <ExpandLess /> : <ExpandMore />}
+                </>
+              )}
+            </ListItemButton>
+          </Tooltip>
+        </ListItem>
+        <Collapse in={menuState.billing && expanded} timeout="auto" unmountOnExit>
+          <List component="div" disablePadding>
+            {BILLING_ITEMS.map(({ view, label, Icon }) => (
+              <ListItemButton
+                key={view}
+                sx={{
+                  pl: 5,
+                  backgroundColor: 'rgba(255,255,255,0.05)',
+                  '&:hover': { backgroundColor: 'rgba(255,255,255,0.15)' },
+                  '&.Mui-selected': {
+                    backgroundColor: 'rgba(255,255,255,0.25)',
+                    borderLeft: '3px solid white',
+                    '&:hover': { backgroundColor: 'rgba(255,255,255,0.3)' },
+                  },
+                }}
+                onClick={() => handleMenuItemClick(view)}
+                selected={activeView.split(':')[0] === view}
+              >
+                <ListItemIcon sx={{ minWidth: 40 }}>
+                  <Icon sx={{ fontSize: 20, color: '#81C784' }} />
+                </ListItemIcon>
+                <ListItemText primary={label} primaryTypographyProps={{ fontSize: '14px', color: activeView === view ? 'white' : 'rgba(255,255,255,0.9)' }} />
+              </ListItemButton>
+            ))}
+          </List>
+        </Collapse>
+
         {/* Inventory Operations Section */}
         <ListItem disablePadding>
           <Tooltip title={!expanded ? "Inventory Operations" : ""} placement="right">
@@ -760,7 +826,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
               onClick={() => setAssistantOpen(true)}
               sx={{ textTransform: 'none' }}
             >
-              Ask CoLo
+              AiCoLo
             </Button>
             <Typography variant="body2" sx={{ color: 'text.secondary', display: { xs: 'none', sm: 'block' } }}>
               {user.full_name || user.login_email_id}

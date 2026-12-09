@@ -74,3 +74,6 @@ backend/cache/
 
 # Price book forms (customer rates and billing)
 forms/
+
+# Demo recordings (large binaries)
+docs/demo/*.webm

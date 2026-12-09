@@ -17,7 +17,7 @@ export const errMsg = (e: any): string => e?.response?.data?.message || e?.messa
 export const rupees = (n: any): string =>
   n === null || n === undefined || n === '' ? '—' : '₹' + Number(n).toLocaleString('en-IN', { maximumFractionDigits: 2 });
 
-export async function api<T = any>(method: 'get' | 'post' | 'put', path: string, body?: any): Promise<T> {
+export async function api<T = any>(method: 'get' | 'post' | 'put' | 'delete', path: string, body?: any): Promise<T> {
   const r: any = method === 'get' ? await apiService.get(`/admin${path}`) : await (apiService as any)[method](`/admin${path}`, body);
   return r?.data as T;
 }

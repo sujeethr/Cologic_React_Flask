@@ -352,6 +352,8 @@ def complete_trip(trip_id):
              't': trip_id, 'delivered': statuses.DELIVERED})
         db.session.execute(text('UPDATE inventory.trips SET status_id = :s WHERE trip_id = :t'),
                            {'s': statuses.COMPLETED, 't': trip_id})
+        from services import billing   # the trip's billing transactions follow it (never blocks the completion)
+        billing.safe(billing.capture_distribution_trip, trip_id, user_label(get_jwt_identity()))
         db.session.commit()
         print(f"Trip {trip_id} completed by {user_label(get_jwt_identity())}")
         return jsonify({'isSuccess': True, 'message': f'Trip {trip_id} completed',

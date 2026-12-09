@@ -92,9 +92,11 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
 
 ## Features added in 2026-11 (where to look)
 
-- **CoLo** (in-app AI assistant, read-only): `backend/assistant_api.py`, `backend/services/assistant/`,
+- **AiCoLo** (in-app AI assistant, read-only; was "Ask CoLo"): `backend/assistant_api.py`, `backend/services/assistant/`,
   `frontend/src/components/assistant/AssistantPanel.tsx`. Claude Opus 5.5 via the Anthropic API
-  (or Vertex fallback); every turn logged in `inventory.assistant_audit_log`.
+  (or Vertex fallback); every turn logged in `inventory.assistant_audit_log`. Its prompt (`agent.py`) carries the data model
+  (incl. 006–028), screens and `docs/billing_rulebook.md`; `tools.py` `REPORT_TABLES` lists what it may read and hides
+  sensitive columns (driver licence / Aadhaar, vendor GPS login) — the DB login can still read them until a REVOKE is run.
 - **Planning assistant**: `backend/planning_api.py`, `backend/services/planning/suggest.py`,
   `TripPlanningPage.tsx` ("Suggest", "Rules"). Rules first (`inventory.planning_rules`), then past
   trips (a store's usual vehicle predicts 90–100%); suggestions are only staged, never committed.
@@ -167,6 +169,20 @@ tables in migration 027. Rules from the developer brief (`primary-transport-quot
   are open to all until "Limit screens by role" is on. E-way bill generate / verify refuse until a GST provider is set up.
 - Check: `backend/tools/transport_check.py` (brief's acceptance tests, one rolled-back transaction with an isolation guard).
   Note `admin_check`-style "commit = flush" harnesses lose earlier work when the API rolls back on a refusal; use savepoints.
+
+- Trip drawer GPS map (`TripMap.tsx`, `GET /trips/<id>/track`, `POST /trips/<id>/positions`, table `transport_trip_positions`);
+  "Simulate GPS drive" until a device / driver app posts fixes. Places without coordinates are geocoded approximately (not saved).
+
+## Billing stage 1: transactions (built 2026-12-07)
+
+Design, the 12 points and every assumption: `docs/billing_design.md`. Migration 028; `backend/services/billing.py` (never commits;
+hooks run through `billing.safe()` in a savepoint so billing never blocks operations), API `backend/billing_api.py` at
+`/api/v1/billing`, menu **Billing** (Revenue Dashboard, Transactions, Seed Contract Month, Inward / Outward),
+`frontend/src/components/billing/`. Transport and storage txns (header + lines, TT- / ST-YYMM-####), sources contract_month /
+transport_trip / distribution_trip / inward / manual; status draft (in progress) → completed / cancelled. Hooks: transport trip
+start / end (`transport_api`, imported as `billing_svc`), distribution trip status (`statuses.sync_trip`, `complete_trip`).
+Ids written back to `transport_trips.txn_id` and `trips.txn_ids[]`. Billing starts `BILLING_START_DATE` (2026-12-01).
+Demo video: `docs/demo/` (not in git).
 
 ## Known gaps / ideas not done yet
 

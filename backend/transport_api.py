@@ -31,6 +31,7 @@ from flask_jwt_extended import get_jwt_identity, jwt_required
 
 from admin_api import ApiError, _ok, clean, db, handled, jsonable, next_code, parse, q, rows
 from models import user_label
+from services import billing as billing_svc
 from services.transport import eway, pricing
 from services.transport.rules import (BUCKETS, MAX_RATE, bucket, csv_safe, ist, money, now_utc, parse_ist, rate_check,
                                       round2, today_ist, what_to_do)
@@ -579,7 +580,48 @@ def _trip_full(tid):
 @handled
 def get_trip(tid):
     need('trips')
-    return _ok(_trip_full(tid))
+    out = _trip_full(tid)
+    out['txn'] = jsonrow(one("""SELECT txn_id, txn_no, status, amount, source FROM inventory.transport_txns
+                                WHERE txn_id = (SELECT txn_id FROM inventory.transport_trips WHERE trip_id = :t)""", t=tid))
+    return _ok(out)
+
+
+@transport_bp.route('/trips/<int:tid>/track', methods=['GET'])
+@jwt_required()
+@handled
+def track(tid):
+    """Map view: pickup, drop and the GPS positions so far (device, driver app or simulated)."""
+    need('trips')
+    t = one("""SELECT t.trip_id, t.trip_no, t.stage, t.started_at, t.ended_at, t.est_km,
+                      f.name AS from_name, f.latitude AS from_lat, f.longitude AS from_lng, f.address AS from_address, f.city_name AS from_city,
+                      d.name AS to_name, d.latitude AS to_lat, d.longitude AS to_lng, d.address AS to_address, d.city_name AS to_city
+                 FROM inventory.transport_trips t JOIN inventory.locations f ON f.location_id = t.from_location_id
+                 JOIN inventory.locations d ON d.location_id = t.to_location_id WHERE t.trip_id = :t""", t=tid)
+    if not t:
+        raise ApiError('trip not found', 404)
+    pos = rows("""SELECT lat, lng, speed_kmh, at, source FROM inventory.transport_trip_positions WHERE trip_id = :t ORDER BY at, position_id""",
+               t=tid)
+    return _ok({**jsonrow(t), 'positions': [jsonrow(p) for p in pos]})
+
+
+@transport_bp.route('/trips/<int:tid>/positions', methods=['POST'])
+@jwt_required()
+@handled
+def add_position(tid):
+    """A GPS fix for a trip on the road (device / driver app later; the Trip Board's simulator now)."""
+    need('trips')
+    d = request.get_json() or {}
+    lat, lng = num(d.get('lat'), 'latitude', -90, 90, True), num(d.get('lng'), 'longitude', -180, 180, True)
+    t = one('SELECT stage FROM inventory.transport_trips WHERE trip_id = :t', t=tid)
+    if not t:
+        raise ApiError('trip not found', 404)
+    if t['stage'] != 'Started':
+        raise ApiError('Positions are recorded only while the trip is on the road.')
+    src = d.get('source') if d.get('source') in ('device', 'driver_app', 'simulated') else 'simulated'
+    q("""INSERT INTO inventory.transport_trip_positions (trip_id, lat, lng, speed_kmh, source) VALUES (:t, :la, :ln, :s, :src)""",
+      t=tid, la=lat, ln=lng, s=num(d.get('speed_kmh'), 'speed', 0, 200), src=src)
+    db.session.commit()
+    return _ok()
 
 
 @transport_bp.route('/trips/hail', methods=['POST'])
@@ -707,6 +749,7 @@ def start(tid):
       at=at, km=km, n=(d.get('note') or '').strip() or None, lr=(d.get('lr_no') or '').strip() or None, t=tid)
     _alert(tid, None, 'Started', 'Trip started (on road).', why=f'Started at {ist(at)} IST.',
            todo='Operations ends it on delivery with the extras.')
+    billing_svc.safe(billing_svc.on_transport_trip_started, tid, me_label())   # draft billing transaction (or its contract's month)
     db.session.commit()
     return _ok(_trip_full(tid))
 
@@ -766,6 +809,7 @@ def end(tid):
     if first:
         _alert(tid, None, 'Ended', 'Trip delivered.', why=f'Ended at {ist(at)} IST; bill {m["bill_value"]:,.2f}, margin {m["margin"]:,.2f}.',
                todo='Finance bills it in Transport Billing.')
+    billing_svc.safe(billing_svc.on_transport_trip_ended, tid, me_label())     # extras on the transaction; completed
     db.session.commit()
     return _ok({'billed': float(m['extras_billed']), 'bill_value': float(m['bill_value']), 'cost': float(m['cost']),
                 'margin': float(m['margin']), 'extras': charges, 'trip': _trip_full(tid)})

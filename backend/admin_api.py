@@ -10,7 +10,7 @@ New ids: next after the table's highest (no more Total Sync). New codes: next fr
 A## add-ons, R## rates, K## capacity, C### / A### agreements, C## customers).
 """
 import re
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time as dt_time, timedelta
 
 from flask import Blueprint, jsonify, request
 from flask_jwt_extended import jwt_required
@@ -67,7 +67,7 @@ def rows(sql, **p):
 
 
 def jsonable(v):
-    if isinstance(v, (date, datetime)):
+    if isinstance(v, (date, datetime, dt_time)):
         return v.isoformat()
     if hasattr(v, 'is_finite'):          # Decimal
         return float(v)
@@ -632,6 +632,8 @@ def create_line(model, agreement_id):
         if not parent or parent[0]['agreement_id'] != agreement_id:
             raise ApiError('an add-on goes under one of this agreement\'s lines')
         vals['kind'] = parent[0]['kind']
+    else:   # a committed quantity makes a contract (C), none a rate agreement (A)
+        vals['kind'] = 'contract' if (vals.get('commit_qty') or 0) > 0 else 'rate'
     if vals.get('kind') not in LINE_TYPES:
         raise ApiError('kind must be contract or rate')
     if m == 'warehouse':
@@ -658,9 +660,139 @@ def update_line(model, line_id):
         raise ApiError('nothing to change')
     if 'kind' in vals and vals['kind'] not in LINE_TYPES:
         raise ApiError('kind must be contract or rate')
+    renamed = []
+    if 'commit_qty' in vals or 'kind' in vals:
+        # as in the form: a committed quantity makes a contract (C), none a rate agreement (A); add-ons follow their line
+        lt = rows(f'SELECT line_type, commit_qty FROM inventory.{m}_agreement_lines WHERE line_id = :i', i=line_id)
+        if lt and lt[0]['line_type'] != 'addon':
+            if 'commit_qty' in vals:
+                vals['kind'] = 'contract' if (vals['commit_qty'] or 0) > 0 else 'rate'
+            elif vals['kind'] == 'contract' and not (lt[0]['commit_qty'] or 0) > 0:
+                raise ApiError('A contract has a committed quantity: enter it in Committed (that makes it a contract).')
+            elif vals['kind'] == 'rate':
+                vals['commit_qty'] = None
+    if 'kind' in vals:
+        cur = rows(f'SELECT kind, line_type, agreement_no FROM inventory.{m}_agreement_lines WHERE line_id = :i FOR UPDATE', i=line_id)
+        if not cur:
+            raise ApiError('line not found', 404)
+        if cur[0]['line_type'] == 'addon':
+            raise ApiError('An add-on is a contract or rate agreement with its line: change the line above it.')
+        if cur[0]['kind'] != vals['kind']:
+            # reclassify: C ↔ A, the number kept when free (else the next one), add-ons follow
+            kids = rows(f'SELECT line_id, agreement_no FROM inventory.{m}_agreement_lines WHERE parent_line_id = :i ORDER BY line_id', i=line_id)
+            for lid, old in [(line_id, cur[0]['agreement_no'])] + [(k['line_id'], k['agreement_no']) for k in kids]:
+                new = _swap_code(old, 'C' if vals['kind'] == 'contract' else 'A')
+                q(f"UPDATE inventory.{m}_agreement_lines SET agreement_no = :n, kind = :k, updated_at = now() WHERE line_id = :i",
+                  n=new, k=vals['kind'], i=lid)
+                renamed.append({'from': old, 'to': new})
     q(f"UPDATE inventory.{m}_agreement_lines SET {', '.join(f'{c} = :{c}' for c in vals)}, updated_at = now() WHERE line_id = :id",
       id=line_id, **vals)
     if vals.get('is_active') is False:     # an add-on goes with its contract
         q(f'UPDATE inventory.{m}_agreement_lines SET is_active = false, updated_at = now() WHERE parent_line_id = :id', id=line_id)
     db.session.commit()
-    return _ok()
+    return _ok({'renamed': renamed})
+
+
+def _swap_code(old, letter):
+    """C86 -> A86 (contract <-> rate agreement) when A86 is free in both models, else the next A number."""
+    digits = ''.join(ch for ch in (old or '') if ch.isdigit())
+    want = f'{letter}{digits}' if digits else None
+    if want and not any(q(f'SELECT 1 FROM {t} WHERE {c} = :n', n=want).first() for t, c in LINE_CODES):
+        return want
+    return next_code(letter, LINE_CODES, 1)
+
+
+def _line_usage(m, line_id):
+    """Where a line is used: billing months / trips (seeded or billed), quotes, transport trips, vehicles."""
+    txh, txl = ('transport_txns', 'transport_txn_lines') if m == 'transport' else ('storage_txns', 'storage_txn_lines')
+    months = rows(f"""SELECT DISTINCT h.txn_no, h.status, h.period_month FROM inventory.{txh} h
+                      LEFT JOIN inventory.{txl} l ON l.txn_id = h.txn_id
+                      WHERE h.agreement_line_id = :i OR l.agreement_line_id = :i ORDER BY h.period_month, h.txn_no""", i=line_id)
+    out = {'txns': [{'txn_no': r['txn_no'], 'status': r['status'], 'month': jsonable(r['period_month'])} for r in months]}
+    if m == 'transport':
+        for key, sql in (('quotes', 'SELECT count(*) FROM inventory.transport_quote_lines WHERE agreement_line_id = :i'),
+                         ('trips', 'SELECT count(*) FROM inventory.transport_trips WHERE agreement_line_id = :i'),
+                         ('vehicles', 'SELECT count(*) FROM inventory.fleet_vehicles WHERE agreement_line_id = :i')):
+            out[key] = q(sql, i=line_id).scalar()
+    return out
+
+
+@admin_bp.route('/agreement-lines/<model>/<int:line_id>/usage', methods=['GET'])
+@jwt_required()
+@handled
+def line_usage(model, line_id):
+    return _ok(_line_usage(_model(model), line_id))
+
+
+@admin_bp.route('/agreement-lines/<model>/<int:line_id>/item', methods=['PUT'])
+@jwt_required()
+@handled
+def change_line_item(model, line_id):
+    """Change what a line is, keeping its number, rate and terms: another bundle, other a-la-carte components (or bundle <->
+    a-la-carte), or another add-on. A line already on billing transactions needs confirm = true; completed months keep their
+    printed description, months in progress follow after ↻ on Agreements."""
+    m = _model(model)
+    d = request.get_json() or {}
+    cur = rows(f'SELECT * FROM inventory.{m}_agreement_lines WHERE line_id = :i FOR UPDATE', i=line_id)
+    if not cur:
+        raise ApiError('line not found', 404)
+    cur = cur[0]
+    exists = lambda table, code: code and q(f'SELECT 1 FROM inventory.{m}_{table} WHERE code = :c', c=code).first()
+    if cur['line_type'] == 'addon':
+        code = (d.get('addon_code') or '').strip()
+        if not exists('addons', code):
+            raise ApiError('pick an add-on')
+        vals = {'addon_code': code}
+    else:
+        lt = d.get('line_type') or cur['line_type']
+        if lt == 'bundle':
+            code = (d.get('bundle_code') or '').strip()
+            if not exists('bundles', code):
+                raise ApiError('pick a bundle')
+            vals = {'line_type': 'bundle', 'bundle_code': code, 'duration': None, 'resource_code': None, 'temperature': None}
+            if m == 'transport':
+                vals['service'] = None
+        elif lt == 'a-la-carte':
+            need = ['duration', 'resource_code', 'temperature'] + (['service'] if m == 'transport' else [])
+            vals = {k: (str(d.get(k) or '').strip() or None) for k in need}
+            missing = [k for k in need if not vals[k]]
+            if missing:
+                raise ApiError('pick the ' + ', '.join(k.replace('resource_code', 'vehicle' if m == 'transport' else 'measure') for k in missing))
+            if not exists('resources', vals['resource_code']):
+                raise ApiError('unknown vehicle / measure')
+            for k in ('service', 'duration', 'temperature'):
+                if k in vals and not q('SELECT 1 FROM inventory.price_lookups WHERE code = :c', c=vals[k]).first():
+                    raise ApiError(f'unknown {k}')
+            vals.update(line_type='a-la-carte', bundle_code=None)
+        else:
+            raise ApiError('a line is a bundle or a-la-carte (an add-on stays an add-on)')
+    if all(cur.get(k) == v for k, v in vals.items()):
+        raise ApiError('nothing to change')
+    used = _line_usage(m, line_id)
+    if (used['txns'] or used.get('trips')) and not d.get('confirm'):
+        return _ok({'needs_confirm': True, 'usage': used})
+    q(f"UPDATE inventory.{m}_agreement_lines SET {', '.join(f'{c} = :{c}' for c in vals)}, updated_at = now() WHERE line_id = :id",
+      id=line_id, **vals)
+    db.session.commit()
+    return _ok({'changed': True, 'usage': used})
+
+
+@admin_bp.route('/agreement-lines/<model>/<int:line_id>', methods=['DELETE'])
+@jwt_required()
+@handled
+def delete_line(model, line_id):
+    """Delete an add-on row (a mistake, or a service no longer offered). One already on a billing transaction, trip or quote is
+    kept for that history: switch it off (Active) instead."""
+    m = _model(model)
+    r = rows(f'SELECT line_type, agreement_no FROM inventory.{m}_agreement_lines WHERE line_id = :i FOR UPDATE', i=line_id)
+    if not r:
+        raise ApiError('line not found', 404)
+    if r[0]['line_type'] != 'addon':
+        raise ApiError('Only add-on rows can be deleted; switch a contract or rate agreement off (Active) instead.')
+    used = _line_usage(m, line_id)
+    if used['txns'] or used.get('trips') or used.get('quotes'):
+        where = ', '.join(t['txn_no'] for t in used['txns']) or 'trips / quotes'
+        raise ApiError(f"{r[0]['agreement_no']} is already used ({where}): switch it off (Active) instead of deleting it.")
+    q(f'DELETE FROM inventory.{m}_agreement_lines WHERE line_id = :i', i=line_id)
+    db.session.commit()
+    return _ok({'deleted': r[0]['agreement_no']})

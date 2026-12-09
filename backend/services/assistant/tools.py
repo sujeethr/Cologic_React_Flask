@@ -22,8 +22,34 @@ REPORT_TABLES = [
     'cities', 'inventories', 'inventoryjournal', 'trips', 'vehicles',
     # Contract Management (price book)
     'servicecategories', 'serviceitems', 'citypricelist', 'brandpricelist',
-    'brand_contracts', 'brand_contract_lines', 'order_charges', 'status_codes',
+    'brand_contracts', 'brand_contract_lines', 'order_charges', 'status_codes', 'orderjournal', 'planning_rules',
+    # New price book (migrations 007-021)
+    'price_lookups', 'service_terms', 'transport_resources', 'transport_addons', 'transport_bundles',
+    'transport_bundle_components', 'transport_city_rates', 'transport_agreements', 'transport_agreement_lines',
+    'warehouse_resources', 'warehouse_addons', 'warehouse_bundles', 'warehouse_bundle_components',
+    'warehouse_city_rates', 'storage_capacity', 'warehouse_agreements', 'warehouse_agreement_lines', 'fleet_vehicles',
+    # Vehicle IDs, trucks, vendors (025)
+    'registrations', 'vehicle_regn_periods', 'vendors',
+    # Transport: quote -> trip -> bill (027)
+    'location_types', 'locations', 'drivers', 'transport_quotes', 'transport_quote_lines', 'transport_quote_history',
+    'transport_trips', 'transport_trip_stops', 'transport_trip_charges', 'transport_rate_decisions', 'transport_alerts',
+    'colo_roles', 'colo_login_roles',
+    # Billing transactions (028)
+    'transport_txns', 'transport_txn_lines', 'storage_txns', 'storage_txn_lines', 'material_movements',
+    'transport_trip_positions',
 ]
+
+# Personal / secret columns the assistant must not see. The database login should not be able to read them
+# (migrations 025 / 027 grant column lists), but a schema-wide grant can widen that, so they are also left out of the
+# schema description, refused in report SQL and masked in any result.
+SENSITIVE_COLUMNS = {'licence_no', 'aadhaar_last4', 'gps_login', 'gps_password_enc', 'file_bytes'}
+_SENSITIVE_RE = re.compile(r'\b(' + '|'.join(SENSITIVE_COLUMNS) + r')\b', re.IGNORECASE)
+
+_SHORT_TYPES = {
+    'character varying': 'varchar', 'timestamp without time zone': 'timestamp',
+    'timestamp with time zone': 'timestamptz', 'time without time zone': 'time', 'double precision': 'float',
+    'ARRAY': 'array',
+}
 
 
 def _conn():
@@ -71,8 +97,10 @@ def schema_description():
             cur.execute(
                 """SELECT column_name, data_type FROM information_schema.columns
                    WHERE table_schema = 'inventory' AND table_name = %s ORDER BY ordinal_position""", (t,))
-            cols = ', '.join(f'{c} ({ty})' for c, ty in cur.fetchall())
-            lines.append(f'inventory.{t}: {cols}')
+            cols = ', '.join(f'{c} ({_SHORT_TYPES.get(ty, ty)})' for c, ty in cur.fetchall()
+                             if c not in SENSITIVE_COLUMNS)
+            if cols:   # a table the login cannot read (or not created yet) is left out
+                lines.append(f'inventory.{t}: {cols}')
     finally:
         conn.close()
     return '\n'.join(lines)
@@ -185,10 +213,17 @@ def run_report_query(sql, title=''):
         return {'error': 'Only a single SELECT (or WITH ... SELECT) query is allowed.'}
     if ';' in text:
         return {'error': 'Only one statement is allowed (remove the extra ";").'}
+    if _SENSITIVE_RE.search(text) or re.search(r'\btransport_documents\b', text, re.IGNORECASE):
+        return {'error': 'Driver licence / Aadhaar numbers, vendor GPS logins and uploaded documents are not '
+                         'available to the assistant.'}
     try:
         result = _query(text)
     except psycopg2.Error as e:
         return {'error': f'SQL error: {str(e).strip()}'}
+    hidden = [i for i, c in enumerate(result['columns']) if c.lower() in SENSITIVE_COLUMNS]
+    for row in result['rows']:
+        for i in hidden:
+            row[i] = '(hidden)'
     result['title'] = title
     return result
 

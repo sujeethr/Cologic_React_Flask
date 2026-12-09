@@ -5,6 +5,7 @@ import {
 } from '@mui/material';
 import VehiclePicker from '../admin/pricebook/VehiclePicker';
 import LocationPicker from './LocationPicker';
+import TripMap from './TripMap';
 import { ReasonDialog } from './QuotesPage';
 import {
   BUCKETS, BucketChip, dateText, errMsg, istNowInput, istText, PageTitle, route, Row, rupees, tapi, TEMP_NAME, TOptions,
@@ -83,7 +84,7 @@ const TripDrawer: React.FC<{ id: number; options: TOptions; onClose: () => void;
     const [dlg, setDlg] = useState<'' | 'assign' | 'start' | 'end' | 'drop' | 'eway'>('');
     const load = () => tapi('get', `/trips/${id}`).then(setT).catch((e) => setErr(errMsg(e)));
     useEffect(() => { load(); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps
-    const done = (r: Row, msg: string) => { setT(r.trip || r); setDlg(''); setErr(''); notify(msg, true); onChanged(); };
+    const done = (r: Row, msg: string) => { setT({ ...t, ...(r.trip || r) }); setDlg(''); setErr(''); notify(msg, true); onChanged(); load(); };
 
     return (
       <Drawer anchor="right" open onClose={onClose} PaperProps={{ sx: { width: { xs: '100%', md: 980 } } }}>
@@ -138,6 +139,19 @@ const TripDrawer: React.FC<{ id: number; options: TOptions; onClose: () => void;
                 <Line k="E-way bill">{t.eway_bill_no ? `${t.eway_bill_no} · valid until ${istText(t.eway_valid_until)} · ${t.eway_status}` : '—'}</Line>
               </Box>
             </Stack>
+            {t.txn && (
+              <Alert severity={t.txn.status === 'completed' ? 'success' : 'info'} sx={{ mt: 2 }}>
+                Billing: <b>{t.txn.txn_no}</b> · {t.txn.status === 'draft' ? 'in progress' : t.txn.status} · {rupees(t.txn.amount)}
+                {t.txn.source === 'contract_month' ? ' (on the customer’s monthly contract)' : ''} — open it in Billing › Transactions.
+              </Alert>
+            )}
+            {['Started', 'Ended', 'Billed'].includes(t.stage) && (
+              <>
+                <Divider sx={{ my: 2 }} />
+                <TripMap key={`${t.trip_id}-${t.stage}`} tripId={t.trip_id} stage={t.stage}
+                  onArrived={() => notify('Truck reached the drop: end the trip with the closing km and any extras', true)} />
+              </>
+            )}
             {!!t.charges?.length && (
               <>
                 <Divider sx={{ my: 2 }} />

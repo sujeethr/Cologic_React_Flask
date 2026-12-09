@@ -47,6 +47,7 @@ const SUGGESTIONS = [
   'Show order S-11-2026-8620',
   'Stock of Belgian Dark Chocolate in Mumbai',
   'Top 10 stores by invoice value this month',
+  'Monthly value of each active contract, by customer',
 ];
 
 const toCsv = (t: ResultTable) => {
@@ -215,7 +216,7 @@ const AssistantPanel: React.FC<{ open: boolean; onClose: () => void }> = ({ open
       <Stack direction="row" alignItems="center" spacing={1} sx={{ px: 2, py: 1.5, borderBottom: 1, borderColor: 'divider' }}>
         <AssistantIcon color="primary" />
         <Typography variant="h6" sx={{ flexGrow: 1, fontSize: '1.05rem' }}>
-          CoLo
+          AiCoLo
         </Typography>
         <Chip label="Read-only" size="small" variant="outlined" />
         <Tooltip title="New conversation">
@@ -225,7 +226,7 @@ const AssistantPanel: React.FC<{ open: boolean; onClose: () => void }> = ({ open
             </IconButton>
           </span>
         </Tooltip>
-        <IconButton onClick={onClose} aria-label="Close CoLo">
+        <IconButton onClick={onClose} aria-label="Close AiCoLo">
           <CloseIcon />
         </IconButton>
       </Stack>
@@ -236,7 +237,7 @@ const AssistantPanel: React.FC<{ open: boolean; onClose: () => void }> = ({ open
           <Box sx={{ mt: 4, textAlign: 'center' }}>
             <AssistantIcon sx={{ fontSize: 40, color: 'primary.light' }} />
             <Typography variant="subtitle1" sx={{ mt: 1 }}>
-              Ask about orders, trips, stock or master data
+              Ask about orders, trips, stock, agreements, transport or billing
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
               I can look things up and build reports. I can't change data yet.
