@@ -1,7 +1,7 @@
 """
 Master-data ETL: CoLo's own corrections to the master data that Sync from Live brings in.
 
-Live's master data (cities, brands, warehouses, vehicles, products, stores) is upserted by every
+Live's master data (cities, warehouses, vehicles, products, stores; brands are no longer synced) is upserted by every
 Catch-up / Replay, so a fix made directly in CoLo would be undone by the next sync. Each fix is
 written here once, as a transform, and the syncs run them all at the end of their transaction
 (after live's orders are copied in, so those are transformed too). A dry run reports what the

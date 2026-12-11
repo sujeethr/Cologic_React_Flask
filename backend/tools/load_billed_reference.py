@@ -31,6 +31,7 @@ from services import october_form as F
 
 OCT = date(2026, 10, 1)
 FORM = 'price book form'
+GOZERO_B2B = 61   # brand GoZero B2B (BR34), created 2026-12-09
 DL = Path.home() / 'Downloads'
 SNA = [('1–10', 'SNA Primary (1 Oct to 10 Oct).xlsx'), ('11–20', 'SNA Primary (11 Oct to 20 Oct).xlsx'),
        ('21–31', 'SNA Primary (21 Oct to 31 Oct).xlsx')]
@@ -40,10 +41,22 @@ def D(v):
     return Decimal(str(v or 0))
 
 
+def _jitco():
+    """Jitco = Joyco Hyper Trade Pvt Ltd (GSTIN 27AAFCJ9066P2ZO), a customer of its own from November; Joyco (BR02) is the firm."""
+    bid = db.session.execute(text("SELECT brand_id FROM inventory.brands WHERE billing_gstin = '27AAFCJ9066P2ZO'")).scalar()
+    if not bid:
+        raise SystemExit('Jitco is not a CoLo customer yet: run tools/november_customers.py --apply first')
+    return bid
+
+
 def form_rows(brands, cities):
     out = []
     for b in F.state()['bill_lines']:
         bid = brands.get(b.get('customer'))
+        if b.get('customer') == 'Go Zero Ice Cream' and 'B2B' in (b.get('bill_name') or ''):
+            bid = GOZERO_B2B      # Go Zero is billed as two entities: the B2B bills go to GoZero B2B (BR34), the rest is B2C
+        if (b.get('bill_name') or '').startswith('Jitco'):
+            bid = _jitco()        # Joyco Hyper Trade Pvt Ltd: its own customer from November (tools/november_customers.py)
         if not bid:
             raise SystemExit(f"no CoLo brand for the form's customer {b.get('customer')!r}")
         out.append(dict(
@@ -113,7 +126,7 @@ def main():
             for r in rows:
                 if r['in_total']:
                     tot[r['brand_id']][0] += r['amount']; tot[r['brand_id']][1] += 1
-            names = {v: k for k, v in brands.items()}
+            names = {r['brand_id']: r['brand_name'] for r in x('SELECT brand_id, brand_name FROM inventory.brands')}
             print(f"{len(rows)} rows ({sum(1 for r in rows if not r['in_total'])} not counted)")
             for bid, (a, n) in sorted(tot.items(), key=lambda t: -t[1][0]):
                 print(f'  {names[bid][:40]:40} {n:4} lines  ₹{a:>13,.0f}')

@@ -12,7 +12,7 @@ removed and live's real activity comes in):
  * inventoryjournal / orderjournal rows dated >= D
 
 Steps (one transaction, FK triggers off; dry_run rolls back and just reports):
- 1. Master data (cities, brands, warehouses, vehicles, products, stores) upserted from live.
+ 1. Master data (cities, warehouses, vehicles, products, stores) upserted from live (brands are CoLo's own).
  2. The in-scope local rows above are deleted (with their details and attachments, and the
     local-only trip_assignments rows of removed trips).
  3. Live's in-scope rows are copied in exactly as they are on live (statuses, trips,
@@ -31,7 +31,7 @@ from psycopg2 import sql
 from services import total_sync
 from services.total_sync import SCHEMA
 
-MASTER_TABLES = ['cities', 'brands', 'warehouses', 'vehicles', 'products', 'stores']
+MASTER_TABLES = ['cities', 'warehouses', 'vehicles', 'products', 'stores']   # brands are CoLo's own (total_sync.LOCAL_OWNED_TABLES)
 STATE_TABLES = ['inventories', 'order_counter', 'city_trip_dates', 'tripplannigs']
 
 

@@ -157,8 +157,10 @@ per brand, one proposed line per form line (item → bundle / a-la-carte, add-on
 October evidence (tab 9 bill lines, tab 11 trips, 1–15 Oct) and CoLo's match (rate on 1 Oct); Dry run, then Import (new lines
 + headers from 1 Oct; optional correction of a 1 Oct rate). Reads `forms/price_book_snapshot.json` (`services/october_form.py`;
 written by the form server's POST /snapshot from `priceBook.edits(undefined, {})` in the open form).
-**No more Total Sync** (Catch-up / Replay still upsert cities, brands, warehouses, vehicles; new local rows use the next id after
-the table's highest; live creating the same id later would overwrite ours).
+**No more Total Sync** (Catch-up / Replay still upsert cities, warehouses, vehicles; new local rows use the next id after
+the table's highest; live creating the same id later would overwrite ours). **Customers (brands) are CoLo's own from 2026-12-11**:
+no sync reads or writes `inventory.brands` (`total_sync.LOCAL_OWNED_TABLES`); a live order of a brand CoLo lacks shows in the
+sync's orphan report, to be added by hand. November's 11 new customers + legal names / GSTINs: `tools/november_customers.py`.
 
 ## Transport: quote → trip → bill (phase 1 built 2026-12-07)
 

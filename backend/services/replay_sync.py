@@ -3,7 +3,7 @@ Replay from date: rewind the local DB to a date D and bring live's orders from D
 back in as fresh practice orders.
 
 Steps (one transaction; dry_run rolls everything back and just reports the numbers):
- 1. Master data (cities, brands, warehouses, vehicles, products, stores) is upserted from
+ 1. Master data (cities, warehouses, vehicles, products, stores; brands are CoLo's own) is upserted from
     live, so every store/product a replayed order needs exists locally. Nothing is deleted
     and local-only columns are kept.
  2. Stock is rewound to D: every inventoryjournal movement dated >= D is reversed in
@@ -30,7 +30,7 @@ from psycopg2 import sql
 from services import total_sync
 from services.total_sync import SCHEMA
 
-MASTER_TABLES = ['cities', 'brands', 'warehouses', 'vehicles', 'products', 'stores']
+MASTER_TABLES = ['cities', 'warehouses', 'vehicles', 'products', 'stores']   # brands are CoLo's own (total_sync.LOCAL_OWNED_TABLES)
 
 _NORM_BATCH = "CASE WHEN COALESCE({c}, '') IN ('', 'NO-BATCH') THEN 'NO-BATCH' ELSE {c} END"
 

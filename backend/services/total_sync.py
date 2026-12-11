@@ -34,7 +34,7 @@ SCHEMA = 'inventory'
 # Parents before children (not required with FK triggers off, but keeps the log readable)
 SYNC_TABLES = [
     # master data
-    'cities', 'brands', 'warehouses', 'vehicles', 'products', 'stores',
+    'cities', 'warehouses', 'vehicles', 'products', 'stores',
     # trips / planning / state
     'trips', 'city_trip_dates', 'order_counter', 'tripplannigs',
     'inventories', 'inventoryjournal', 'orderjournal',
@@ -43,6 +43,10 @@ SYNC_TABLES = [
     'secondaryorders', 'secondaryorderdetails', 'secondaryattachmentmaps',
     'warehouseorders', 'warehouseorderdetails', 'warehouseattachmentmaps',
 ]
+
+# Tables live has but CoLo owns (2026-12-11): no sync reads or writes them. Customers (brands) are kept in CoLo
+# (Admin › Brands); a live row pointing at a brand CoLo doesn't have shows in the orphan report, to be added by hand.
+LOCAL_OWNED_TABLES = ['brands']
 
 # Live columns whose local value must be kept (they point at local-only data)
 LOCAL_MANAGED_COLUMNS = {
@@ -243,7 +247,8 @@ def _bump_sequences(lc, log):
 
 
 def _orphan_report(lc):
-    """References from tables outside the sync list to synced rows that are now gone."""
+    """References from tables outside the sync list to synced rows that are now gone, and from synced (live) rows to
+    rows of a CoLo-owned table that CoLo doesn't have (e.g. an order of a brand that is new on live)."""
     lc.execute(
         """SELECT cn.nspname, cl.relname, ca.attname, pl.relname, pa.attname, k.conname
            FROM pg_constraint k
@@ -255,11 +260,13 @@ def _orphan_report(lc):
            JOIN pg_attribute pa ON pa.attrelid = k.confrelid AND pa.attnum = k.confkey[1]
            WHERE k.contype = 'f' AND array_length(k.conkey, 1) = 1
              AND pn.nspname = %s AND pl.relname = ANY(%s)""",
-        (SCHEMA, SYNC_TABLES))
+        (SCHEMA, SYNC_TABLES + LOCAL_OWNED_TABLES))
     report = []
     for c_schema, child, ccol, parent, pcol, name in lc.fetchall():
-        if c_schema == SCHEMA and child in SYNC_TABLES:
+        if c_schema == SCHEMA and child in SYNC_TABLES and parent in SYNC_TABLES:
             continue  # both sides come from live; live's own integrity
+        if parent in LOCAL_OWNED_TABLES and not (c_schema == SCHEMA and child in SYNC_TABLES):
+            continue  # CoLo's own rows pointing at CoLo's own table
         lc.execute(sql.SQL(
             'SELECT COUNT(*) FROM {}.{} c WHERE c.{} IS NOT NULL AND NOT EXISTS '
             '(SELECT 1 FROM {}.{} p WHERE p.{} = c.{})').format(
