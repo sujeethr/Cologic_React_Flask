@@ -114,6 +114,26 @@ def next_id(table, pk):
     return q(f'SELECT COALESCE(MAX({pk}), 0) + 1 FROM {table}').scalar()
 
 
+CUSTOMER_ID_MAX = 100000      # parties: customers keep live brand ids (below this), vendors are 100000 + n (037)
+
+
+def next_customer_id():
+    return q('SELECT COALESCE(MAX(party_id), 0) + 1 FROM inventory.parties WHERE party_id < :m', m=CUSTOMER_ID_MAX).scalar()
+
+
+def check_tax_ids(vals):
+    """Upper-case and check GSTIN / PAN in a parties row being saved."""
+    if vals.get('gstin'):
+        vals['gstin'] = vals['gstin'].upper().replace(' ', '')
+        if not re.fullmatch(r'[0-9]{2}[A-Z0-9]{13}', vals['gstin']):
+            raise ApiError('GSTIN must be 15 characters (e.g. 27AAAAA0000A1Z5)')
+    if vals.get('pan'):
+        vals['pan'] = vals['pan'].upper().replace(' ', '')
+        if not re.fullmatch(r'[A-Z]{5}[0-9]{4}[A-Z]', vals['pan']):
+            raise ApiError('PAN must look like ABCDE1234F')
+    return vals
+
+
 RESOURCE_CODES = [('inventory.transport_resources', 'code'), ('inventory.warehouse_resources', 'code')]
 ADDON_CODES = [('inventory.transport_addons', 'code'), ('inventory.warehouse_addons', 'code')]
 RATE_CODES = [('inventory.transport_city_rates', 'rate_code'), ('inventory.warehouse_city_rates', 'rate_code')]
@@ -184,11 +204,18 @@ TABLES = {
                            'required': ['warehouse_name', 'warehouse_parent_city_id'],
                            'live_locked': ['warehouse_name', 'warehouse_parent_city_id'],
                            'cols': {'warehouse_name': 'text', 'warehouse_parent_city_id': 'int', 'active': 'bool'}},
-    'customers': {'table': 'inventory.brands', 'pk': 'brand_id', 'id': 'max', 'order': 'customer_code NULLS LAST, brand_name',
-                  'required': ['brand_name'], 'defaults': {'active': True, 'colo_created': True},
-                  'code': ('customer_code', lambda d: next_code('BR', [('inventory.brands', 'customer_code')])),
-                  'cols': {'customer_code': 'text', 'brand_name': 'text', 'legal_entity': 'text', 'gstno': 'text', 'billing_gstin': 'text',
-                           'billing_accounts': 'list', 'address': 'text', 'fssai_no': 'text', 'active': 'bool'}},
+    # Customers = parties of type customer (037: brands renamed to parties; party_id = live brand_id, below 100000)
+    'customers': {'table': 'inventory.parties', 'pk': 'party_id', 'id': 'customer', 'order': 'code NULLS LAST, name',
+                  'where': "party_type IN ('customer', 'both')", 'required': ['name'],
+                  'defaults': {'active': True, 'colo_created': True, 'party_type': 'customer'},
+                  'code': ('code', lambda d: next_code('BR', [('inventory.parties', 'code')])),
+                  'cols': {'code': 'text', 'name': 'text', 'legal_entity': 'text', 'gstin': 'text', 'gstno': 'text', 'pan': 'text',
+                           'billing_accounts': 'list', 'address': 'text', 'city_id': 'int', 'contact_name': 'text', 'phone': 'text',
+                           'payment_terms_days': 'int', 'credit_limit': 'num', 'tds_rate': 'num', 'fssai_no': 'text', 'active': 'bool'}},
+    'contacts': {'table': 'inventory.party_contacts', 'pk': 'contact_id', 'order': 'party_id, is_active DESC, name',
+                 'required': ['party_id', 'name'], 'create': {'party_id': 'int'}, 'defaults': {'is_active': True},
+                 'cols': {'name': 'text', 'role': 'text', 'phone': 'text', 'email': 'text', 'receives_invoices': 'bool',
+                          'is_active': 'bool'}},
     'categories': {'table': 'inventory.servicecategories', 'pk': 'service_cat_id', 'id': 'max', 'order': 'code NULLS LAST, service_cat_id',
                    'required': ['service_cat_name', 'code'], 'defaults': {'is_active': True},
                    'cols': {'code': 'text', 'service_cat_name': 'text', 'description': 'text', 'is_active': 'bool'}},
@@ -231,6 +258,8 @@ def _values(t, data, creating):
             out[k] = parse(allowed[k], v, k)
     if 'registration' in out and out['registration']:
         out['registration'] = re.sub(r'[\s\-.]', '', out['registration']).upper()
+    if t['table'] == 'inventory.parties':
+        check_tax_ids(out)
     return out
 
 
@@ -250,6 +279,8 @@ def create_row(name):
             raise ApiError(f'{f.replace("_", " ")} is required')
     if t.get('id') == 'max':
         vals[t['pk']] = next_id(t['table'], t['pk'])
+    elif t.get('id') == 'customer':
+        vals[t['pk']] = next_customer_id()
     cols = list(vals)
     row = q(f"INSERT INTO {t['table']} ({', '.join(cols)}) VALUES ({', '.join(':' + c for c in cols)}) RETURNING *", **vals).mappings().first()
     db.session.commit()
@@ -274,7 +305,7 @@ def update_row(name, pk):
         if locked == ['active']:
             raise ApiError('Active follows use for warehouses from live: it turns on with the first pickup (sync rule ETL05)')
         raise ApiError(f'{", ".join(c.replace("_", " ") for c in locked if c != "active")} comes from live (a change would be overwritten by the next sync)')
-    stamp = ', updated_at = now()' if t['table'] not in ('inventory.cities', 'inventory.warehouses', 'inventory.brands', 'inventory.servicecategories') else ''
+    stamp = ', updated_at = now()' if t['table'] not in ('inventory.cities', 'inventory.warehouses', 'inventory.servicecategories') else ''
     sets = ', '.join(f'{c} = :{c}' for c in vals)
     row = q(f"UPDATE {t['table']} SET {sets}{stamp} WHERE {t['pk']} = :_pk RETURNING *", _pk=pk, **vals).mappings().first()
     if not row:
@@ -304,6 +335,11 @@ def options():
         'warehouse_addons': clean(rows('SELECT code, name, unit, is_active FROM inventory.warehouse_addons ORDER BY code')),
         'transport_bundles': clean(rows('SELECT code, name, is_active FROM inventory.transport_bundles ORDER BY code')),
         'warehouse_bundles': clean(rows('SELECT code, name, is_active FROM inventory.warehouse_bundles ORDER BY code')),
+        # v2 masters (037)
+        'vehicle_types': clean(rows('SELECT vehicle_type_id, code, name, legacy_code, is_active FROM inventory.vehicle_types '
+                                    'ORDER BY rank NULLS LAST, vehicle_type_id')),
+        'parties': clean(rows('SELECT party_id, party_type, code, name, active FROM inventory.parties '
+                              'ORDER BY party_type, code NULLS LAST, name')),
     })
 
 

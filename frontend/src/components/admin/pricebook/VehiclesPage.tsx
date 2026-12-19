@@ -3,14 +3,13 @@ import {
   Alert, Autocomplete, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, FormControlLabel, IconButton, MenuItem,
   Stack, Switch, Tab, Table, TableBody, TableCell, TableHead, TableRow, Tabs, TextField, Tooltip, Typography,
 } from '@mui/material';
-import { History, SwapHoriz, LinkOff, Visibility } from '@mui/icons-material';
+import { History, SwapHoriz, LinkOff } from '@mui/icons-material';
 import { AddRow, api, Col, EditTable, errMsg, lookupOpts, Opt, PageTitle, Row, Section, useLoad, useNotice, useOptions } from './kit';
 import VehiclePicker from './VehiclePicker';
 
 const USE: Opt[] = [['dedicated', 'Dedicated'], ['pool', 'Pool (own, shared)'], ['ad-hoc', 'Ad-hoc hire']];
-const KIND: Opt[] = [['transporter', 'Transporter'], ['individual', 'Owner-driver'], ['own', 'Cologic (own)']];
 const today = () => new Date().toISOString().slice(0, 10);
-const TABS: [string, string][] = [['vehicles', 'Vehicles'], ['trucks', 'Trucks (registrations)'], ['vendors', 'Vendors']];
+const TABS: [string, string][] = [['vehicles', 'Vehicles'], ['trucks', 'Trucks (registrations)']];   // vendors: Admin › Customers & Vendors
 
 /** Saver for the /fleet routes (path built per row); keeps listed extras on the row. */
 function saver(path: (r: Row) => string, key: string, setRows: (f: (rs: Row[]) => Row[]) => void, notify: (m: string, ok?: boolean) => void) {
@@ -50,7 +49,7 @@ const VehiclesPage: React.FC = () => {
   const whOpts: Opt[] = o.warehouses.map((w) => [w.warehouse_id, w.city_name && !w.warehouse_name.toLowerCase().includes(w.city_name.toLowerCase())
     ? `${w.warehouse_name} · ${w.city_name}` : w.warehouse_name]);
   const brandOpts: Opt[] = o.brands.map((b) => [b.brand_id, b.customer_code ? `${b.customer_code} ${b.brand_name}` : b.brand_name]);
-  const sizeOpts: Opt[] = o.transport_resources.map((x) => [x.code, x.name]);
+  const sizeOpts: Opt[] = o.vehicle_types.filter((x) => x.is_active).map((x) => [x.vehicle_type_id, x.name]);
   const tempOpts = lookupOpts(o, 'temperature');
   const vendorOpts: Opt[] = vendors.data.filter((v) => v.active).map((v) => [v.vendor_id, `${v.vendor_code} ${v.name}`]);
   const lines = useMemo(() => agrT.data.flatMap((h) => (h.lines as Row[]).filter((l) => l.line_type !== 'addon' && l.is_active)
@@ -92,31 +91,12 @@ const VehiclesPage: React.FC = () => {
   const tCols: Col[] = [
     { field: 'regn_no', label: 'Registration', type: 'readonly', width: 125, render: (r) => <b>{r.regn_no}</b> },
     { field: 'owner_vendor_id', label: 'Owner', type: 'select', options: vendorOpts, width: 200 },
-    { field: 'size', label: 'Size', type: 'select', options: sizeOpts, blank: '', width: 110 },
+    { field: 'vehicle_type_id', label: 'Size', type: 'select', options: sizeOpts, blank: '', width: 110 },
     { field: 'temperature', label: 'Temperature', type: 'select', options: tempOpts, blank: '', width: 115 },
     { field: 'make', label: 'Make', width: 110 },
     { field: 'model', label: 'Model', width: 120 },
     { field: 'gps_device_id', label: 'GPS device', width: 130 },
     { field: 'vehicleid', label: 'On vehicle', width: 190, render: (r) => r.vehicleid ? `${r.vehicle_name} (${r.vehicleid}) since ${r.on_vehicle_from}` : '—' },
-    { field: 'active', label: 'Active', type: 'bool', width: 55 },
-  ];
-
-  // ---------------- vendors
-  const shownD = vendors.data.filter((r) => (inactive || r.active) && text(r, ['vendor_code', 'name', 'contact_name', 'phone', 'gstin', 'pan']));
-  const dCols: Col[] = [
-    { field: 'vendor_code', label: 'Code', type: 'readonly', width: 60 },
-    { field: 'name', label: 'Name', width: 200 },
-    { field: 'kind', label: 'Kind', type: 'select', options: KIND, width: 130 },
-    { field: 'registered', label: 'GST registered', type: 'bool', width: 70 },
-    { field: 'gstin', label: 'GSTIN', width: 150, editable: (r) => r.registered },
-    { field: 'pan', label: 'PAN', width: 110 },
-    { field: 'contact_name', label: 'Contact', width: 130 },
-    { field: 'phone', label: 'Phone', width: 115 },
-    { field: 'city_id', label: 'City', type: 'select', options: cityOpts, blank: '', width: 110 },
-    { field: 'gps_portal', label: 'GPS portal', width: 150 },
-    { field: 'gps_login', label: 'GPS login', width: 120 },
-    { field: 'has_gps_password', label: 'GPS password', width: 120, render: (r) => <GpsPassword row={r} notify={notify} onSaved={vendors.reload} /> },
-    { field: 'trucks', label: 'Trucks', type: 'readonly', width: 55, align: 'right' },
     { field: 'active', label: 'Active', type: 'bool', width: 55 },
   ];
 
@@ -175,23 +155,10 @@ const VehiclesPage: React.FC = () => {
           <AddRow label="+ Add a truck" required={['regn_no', 'owner_vendor_id']}
             cols={[{ field: 'regn_no', label: 'Registration', width: 150, placeholder: 'MH48CB3164' },
               { field: 'owner_vendor_id', label: 'Owner', type: 'select', options: vendorOpts, width: 200 },
-              { field: 'size', label: 'Size', type: 'select', options: sizeOpts, width: 110 },
+              { field: 'vehicle_type_id', label: 'Size', type: 'select', options: sizeOpts, width: 110 },
               { field: 'temperature', label: 'Temperature', type: 'select', options: tempOpts, width: 120 },
               { field: 'make', label: 'Make', width: 110 }, { field: 'model', label: 'Model', width: 110 }]}
             onAdd={addTo('/fleet/registrations', trucks.reload)} />
-        </Section>
-      )}
-
-      {tab === 'vendors' && (
-        <Section title={`Vendors (${vendors.data.filter((r) => r.active).length} active)`}
-          hint="Who owns or supplies a truck. Owner-drivers are often not GST registered; PAN matters for TDS on payments.">
-          <EditTable cols={dCols} rows={shownD} rowKey="vendor_id" maxHeight={620} dim={(r) => !r.active}
-            onSave={saver((r) => `/fleet/vendors/${r.vendor_id}`, 'vendor_id', vendors.setData, notify)} />
-          <AddRow label="+ Add a vendor" required={['name', 'kind']} initial={{ kind: 'transporter', registered: true }}
-            cols={[{ field: 'name', label: 'Name', width: 220 }, { field: 'kind', label: 'Kind', type: 'select', options: KIND, width: 140 },
-              { field: 'phone', label: 'Phone', width: 130 }, { field: 'pan', label: 'PAN', width: 120 },
-              { field: 'city_id', label: 'City', type: 'select', options: cityOpts, width: 120 }]}
-            onAdd={addTo('/fleet/vendors', vendors.reload)} />
         </Section>
       )}
 
@@ -233,7 +200,7 @@ const TruckFields: React.FC<{ trucks: Row[]; v: Row; set: (p: Row) => void; vend
           <Typography variant="caption" color="text.secondary">New truck: it is added to Trucks.</Typography>
           <Stack direction="row" spacing={1}>
             <Sel label="Owner" value={v.owner_vendor_id} options={vendorOpts} onChange={(x) => set({ owner_vendor_id: x })} width={220} />
-            <Sel label="Size" value={v.size} options={sizeOpts} onChange={(x) => set({ size: x })} width={110} />
+            <Sel label="Size" value={v.vehicle_type_id} options={sizeOpts} onChange={(x) => set({ vehicle_type_id: x })} width={110} />
             <Sel label="Temperature" value={v.temperature} options={tempOpts} onChange={(x) => set({ temperature: x })} width={120} />
           </Stack>
         </>}
@@ -250,7 +217,7 @@ const SwapDialog: React.FC<{ vehicle: Row; trucks: Row[]; vendorOpts: Opt[]; siz
     try {
       await api('post', `/fleet/vehicles/${encodeURIComponent(vehicle.vehicleid)}/swap`, {
         regn_no: v.regn_no, from_date: v.from_date,
-        new_truck: isNew ? { owner_vendor_id: v.owner_vendor_id, size: v.size, temperature: v.temperature } : undefined });
+        new_truck: isNew ? { owner_vendor_id: v.owner_vendor_id, vehicle_type_id: v.vehicle_type_id, temperature: v.temperature } : undefined });
       onDone(`${vehicle.vehicle_name}: truck ${v.regn_no} from ${v.from_date}`);
     } catch (e) { notify(errMsg(e)); }
   };
@@ -345,38 +312,5 @@ const ReleaseDialog: React.FC<{ vehicle: Row; onClose: () => void; onDone: () =>
       </Dialog>
     );
   };
-
-/** Set / show a vendor's GPS portal password (stored encrypted on the server). */
-const GpsPassword: React.FC<{ row: Row; notify: (m: string, ok?: boolean) => void; onSaved: () => void }> = ({ row, notify, onSaved }) => {
-  const [shown, setShown] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [pw, setPw] = useState('');
-  const save = async () => {
-    try {
-      await api('put', `/fleet/vendors/${row.vendor_id}/gps-password`, { password: pw });
-      notify(pw ? 'GPS password saved' : 'GPS password removed', true); setEditing(false); setPw(''); setShown(null); onSaved();
-    } catch (e) { notify(errMsg(e)); }
-  };
-  const show = async () => {
-    try { setShown((await api<Row>('get', `/fleet/vendors/${row.vendor_id}/gps-password`)).password); } catch (e) { notify(errMsg(e)); }
-  };
-  return (
-    <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5 }}>
-      {row.has_gps_password ? (shown ? <code>{shown}</code> : <>••••
-        <Tooltip title="Show"><IconButton size="small" onClick={show}><Visibility fontSize="inherit" /></IconButton></Tooltip></>) : null}
-      <Button size="small" onClick={() => setEditing(true)} sx={{ minWidth: 0 }}>{row.has_gps_password ? 'Change' : 'Set'}</Button>
-      {editing && (
-        <Dialog open onClose={() => setEditing(false)}>
-          <DialogTitle>GPS portal password · {row.name}</DialogTitle>
-          <DialogContent>
-            <TextField autoFocus type="password" size="small" label="Password" value={pw} onChange={(e) => setPw(e.target.value)}
-              helperText="Stored encrypted. Leave empty and save to remove it." sx={{ mt: 1, width: 320 }} />
-          </DialogContent>
-          <DialogActions><Button onClick={() => setEditing(false)}>Cancel</Button><Button variant="contained" onClick={save}>Save</Button></DialogActions>
-        </Dialog>
-      )}
-    </Box>
-  );
-};
 
 export default VehiclesPage;

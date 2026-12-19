@@ -99,6 +99,7 @@ _new_maps = []        # mappings begin() added in this run (for the report)
 
 
 def _fk_columns(cur, table):
+    table = {'brands': 'parties'}.get(table, table)     # brands is a view over parties since 037: the foreign keys point at parties
     cur.execute("""SELECT cl.relname, a.attname FROM pg_constraint c
                      JOIN pg_class cl ON cl.oid = c.conrelid JOIN pg_namespace n ON n.oid = cl.relnamespace
                      JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)

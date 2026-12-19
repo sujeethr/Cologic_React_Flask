@@ -66,12 +66,23 @@ def cities(call):
 
 
 def customers(call):
+    # customers = parties of type customer (037): party_id below 100000, code BR##
     rs = call('get', '/t/customers')
-    new = call('post', '/t/customers', {'brand_name': 'Test Foods', 'billing_accounts': 'Acc 1, Acc 2'})
-    assert new['customer_code'].startswith('BR') and new['billing_accounts'] == ['Acc 1', 'Acc 2'], new
-    call('put', f"/t/customers/{new['brand_id']}", {'billing_gstin': '27AAAAA0000A1Z5'})
-    call('put', f"/t/customers/{new['brand_id']}", {'brand_name': ''}, 400)
-    call('post', '/t/customers', {'brand_name': 'Dup', 'customer_code': rs[0]['customer_code']}, 400)
+    new = call('post', '/t/customers', {'name': 'Test Foods', 'billing_accounts': 'Acc 1, Acc 2', 'pan': 'abcde1234f'})
+    assert new['code'].startswith('BR') and new['billing_accounts'] == ['Acc 1', 'Acc 2'], new
+    assert new['party_type'] == 'customer' and new['party_id'] < 100000 and new['pan'] == 'ABCDE1234F', new
+    u = call('put', f"/t/customers/{new['party_id']}", {'gstin': '29aaaaa0000a1z5'})
+    assert u['gstin'] == '29AAAAA0000A1Z5' and u['state_code'] == '29', u
+    call('put', f"/t/customers/{new['party_id']}", {'payment_terms_days': 30, 'credit_limit': 500000, 'tds_rate': 2})
+    k = call('post', '/t/contacts', {'party_id': new['party_id'], 'name': 'Asha', 'role': 'accounts', 'email': 'a@x.in'})
+    call('put', f"/t/contacts/{k['contact_id']}", {'receives_invoices': True})
+    assert any(c['contact_id'] == k['contact_id'] for c in call('get', '/t/contacts'))
+    assert any(v['code'] == '8FT' for v in call('get', '/options')['vehicle_types'])
+    # refusals last
+    call('post', '/t/contacts', {'name': 'No party'}, 400)
+    call('put', f"/t/customers/{new['party_id']}", {'gstin': 'bad'}, 400)
+    call('put', f"/t/customers/{new['party_id']}", {'name': ''}, 400)
+    call('post', '/t/customers', {'name': 'Dup', 'code': rs[0]['code']}, 400)
 
 
 def categories(call):
@@ -159,13 +170,16 @@ def vehicles(call):
     assert hit and hit[0]['regn_no'] == 'MH48CB3164', hit
     assert call('get', '/fleet/search?q=desi%20farm%2014')
     ven = call('post', '/fleet/vendors', {'name': 'Test Transport', 'kind': 'transporter', 'pan': 'abcde1234f'})
-    assert ven['vendor_code'].startswith('V') and ven['vendor_code'] != 'V999', ven
+    assert ven['vendor_code'].startswith('V') and ven['vendor_code'] != 'V999' and ven['vendor_id'] > 100000, ven
+    ven2 = call('put', f"/fleet/vendors/{ven['vendor_id']}", {'gps_login': 'tt1', 'gstin': '27aaaaa0000a1z5', 'tds_rate': 1})
+    assert ven2['gps_login'] == 'tt1' and ven2['state_code'] == '27', ven2
     call('put', f"/fleet/vendors/{ven['vendor_id']}/gps-password", {'password': 's3cret'})
     assert call('get', f"/fleet/vendors/{ven['vendor_id']}/gps-password")['password'] == 's3cret'
-    call('post', '/fleet/registrations', {'regn_no': 'mh 12 ab 1234', 'owner_vendor_id': ven['vendor_id'], 'size': 'B02', 'temperature': 'TC'})
+    call('post', '/fleet/registrations', {'regn_no': 'mh 12 ab 1234', 'owner_vendor_id': ven['vendor_id'], 'vehicle_type_id': 2, 'temperature': 'TC'})
     call('post', '/fleet/registrations', {'regn_no': 'MH12AB1235', 'owner_vendor_id': ven['vendor_id'], 'size': 'B04', 'temperature': 'TC'})
     v = call('post', '/fleet/vehicles', {'vehicle_name': 'Test 8ft', 'home_warehouse_id': 1, 'use_type': 'dedicated', 'agreement_line_id': 66,
                                          'regn_no': 'MH12AB1234', 'from_date': '2026-11-01'})
+    assert v['size'] == 'B02' and v['vehicle_type_id'] == 2 and v['size_name'] == '8 FT', v      # size follows the type (038)
     assert v['regn_no'] == 'MH12AB1234' and v['brand_id'] == 38 and v['vehicleid'].startswith('VH-'), v
     vid = v['vehicleid']
     v = call('post', f'/fleet/vehicles/{vid}/swap', {'regn_no': 'MH12AB1235', 'from_date': '2026-12-01'})
@@ -182,7 +196,7 @@ def vehicles(call):
     call('post', '/fleet/registrations', {'regn_no': 'mh48 cb 3164', 'owner_vendor_id': 1}, 400)               # exists
     call('post', '/fleet/vehicles/VH-0001/swap', {'regn_no': 'MH48CB3164', 'from_date': '2026-12-01'}, 400)   # on VH-0009
     call('post', '/fleet/vehicles/VH-0001/swap', {'regn_no': 'MH00XX0000', 'from_date': '2026-12-01'}, 400)   # unknown truck
-    call('put', '/fleet/vendors/1', {'gstin': 'bad'}, 400)
+    call('put', '/fleet/vendors/100004', {'gstin': 'bad'}, 400)
 
 
 def distribution(call):

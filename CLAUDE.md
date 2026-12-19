@@ -140,7 +140,7 @@ Local-only tables the syncs never touch: `sync_history`, `planning_rules`, `assi
 
 The CoLo DB is the source of truth. Tables: migrations 006–021 (price_lookups, transport_* / warehouse_* resources, add-ons,
 bundles, city rates, agreements + lines, service_terms, storage_capacity, fleet_vehicles; brands.customer_code / billing_*).
-Screens: **Admin Operations** menu (Brands (customers, codes BR##), Cities & Warehouses, Price Book (Categories, Transport, Warehouse, City Rates &
+Screens: **Admin Operations** menu (Customers & Vendors (parties: customers BR##, vendors V###, contacts; `PartiesPage.tsx`), Cities & Warehouses, Price Book (Categories, Transport, Warehouse, City Rates &
 Capacity, Price Check), Agreements, Vehicles (vehicle IDs + trucks + vendors, `backend/vehicles_api.py` at `/api/v1/admin/fleet`, `VehiclePicker.tsx`; docs/vehicle_schema.md; Trip Planning / Vehicle Assignment / Trips show name + the truck on the date via `vehicles_api.vehicle_extras()` and `trips_api`, searchable by registration), Distribution – Stores (`StoresManagement`), Distribution – Warehouses (customers'
 partner warehouses + vehicle stock locations; live rows: only address / coordinates / active editable, `live_locked`)), `frontend/src/components/admin/pricebook/`, API `backend/admin_api.py`
 (`/api/v1/admin/*`). The open screen is in the address (`#admin-agreements:warehouse`, `#admin-pricebook:rates`). Check after a
@@ -215,6 +215,25 @@ the October bills: only Desi Farm lines kept, all as rate agreements (A); every 
 2026-12-19: workspace cleaned (one-off scripts, one-time tools and old backups removed; only the desifarm_october_done backups kept).
 **Redesign in progress:** `docs/contracting_model_v2.md` (one items / agreements / usage / invoices / receivables model for all
 categories, vendor side included); table extract `docs/data_model/Contracting_Data_Model_2026-12-19.xlsx`.
+
+## Contracting v2 build (from 2026-12-19)
+
+Plan and spec: `docs/contracting_model_v2.md`, `docs/data_model/Contracting_Data_Model_2026-12-19.xlsx`; the last step deletes every
+table / view / column the build made unused (§7 of the doc). Apply migrations with `backend/tools/apply_migration.py <file.sql> [more]`
+(dry run = rolled back; `--apply` commits; take a pg_dump first).
+- **Masters (037, done):** `inventory.brands` was renamed to **`parties`** (brand_id → party_id, brand_name → name, customer_code → code,
+  billing_gstin → gstin; every FK followed). Customers keep party_id = live brand_id; **vendors are parties with party_id = 100000 + n**
+  (old vendor_id 1 / 4 → 100001 / 100004), so a future live brand id never lands on a vendor. **`brands` and `vendors` are now views**
+  over parties (brands: plain writable view; vendors: INSTEAD OF trigger `vendors_view_write`, GPS login in `vendor_gps_accounts`,
+  which AiCoLo's login cannot read; on the vendors view it gets only non-GPS columns). Existing code still uses them; new code uses parties.
+  New: `party_contacts`, `service_categories` (T / WH / C / TR), `lookups`, `vehicle_types` (`registrations.vehicle_type_id`, kept in step
+  with `size` by a trigger), `cities.state_code`, `warehouses.gstin`. Vehicles stay as vehicle IDs (`vehicles`) + trucks (`registrations`)
+  + `vehicle_regn_periods`. `master_etl._fk_columns` maps brands → parties. Undo: `migrations/037_v2_masters_down.sql`.
+- **Masters on the screens (038, done):** Admin › **Customers & Vendors** (`PartiesPage.tsx`, `#admin-customers:customers|vendors|contacts`;
+  customers via `/admin/t/customers` = parties, new id = max below 100000 + 1; contacts `/admin/t/contacts`; vendors via `/admin/fleet/vendors`,
+  now reading parties + vendor_gps_accounts directly). Vendors left the Vehicles screen. Trucks save `vehicle_type_id` (sizes from
+  `vehicle_types`); a trigger keeps the old `registrations.size` B-code in step both ways (v1 pricing still reads it). parties.state_code
+  follows the GSTIN (trigger). `/admin/options` has `vehicle_types` and `parties`.
 
 ## Known gaps / ideas not done yet
 

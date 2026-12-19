@@ -26,19 +26,28 @@ starting rows for code tables and the 39 items mapped from today's catalogue): `
 
 ## 2. Tables
 
-### Masters
+### Masters — **built 2026-12-19 (migration 037)**
 | Table | Purpose | Key columns |
 |---|---|---|
-| `parties` | Anyone we sell to or buy from | party_id, party_type (customer / vendor / both), code (BR## / V###), legal_name, gstin, pan, billing address, payment_terms_days, credit_limit, active |
-| `party_contacts` | People at a party (and portal users) | party_id, name, phone, email, role, portal_login_id |
-| `cities`, `warehouses`, `locations` | As today (locations = stores repurposed, `location_type_id`) | — |
-| `service_categories` | T / WH / C / TR | code, name |
-| `vehicle_types` | 8 FT, 14 FT, Tata Ace … | code, name, payload_kg, cft |
-| `vehicles` | One table for every truck (own or vendor's) | vehicle_id, registration, vehicle_type, temperature, owner_party_id (vendor), home_warehouse_id, gps_device, active |
-| `lookups` | Only true code lists: temperature, duration, unit | kind, code, name |
+| `parties` | Anyone we sell to or buy from (`brands` renamed) | party_id (customers = live brand_id; vendors = 100000 + n), party_type, code (BR## / V###), name, legal_entity, gstin, state_code, pan, city_id, contact_name, phone, payment_terms_days, credit_limit, tds_rate, vendor_kind, gst_registered, active |
+| `party_contacts` | People at a party (and portal users) | party_id, name, role, phone, email, receives_invoices, portal_login_id |
+| `vendor_gps_accounts` | A vendor's GPS portal login (kept out of parties; AiCoLo's login can't read it) | party_id, gps_portal, gps_login, gps_password_enc |
+| `cities`, `warehouses`, `locations` | As today; + `cities.state_code`, `warehouses.gstin` | — |
+| `service_categories` | T / WH / C / TR | category_code, name, has_modes |
+| `lookups` | Only true code lists: temperature, duration, unit, trip type | kind, code, name |
+| `vehicle_types` | Tata Ace, 8 FT … 32 FT | code, name, payload_kg, cft, legacy_code (B01…) |
+| `vehicles` (kept) | The vehicle ID the team uses (e.g. MUM-01); trips, contracts, stock point at it | vehicleid, vehicle_name, use_type, brand_id, home_warehouse_id |
+| `registrations` (kept) | The physical truck; owner = a vendor party | regn_no, owner_vendor_id, vehicle_type_id, temperature |
+| `vehicle_regn_periods` (kept) | Which truck a vehicle ID carried when | vehicleid, regn_no, from_date, to_date |
 
-Brands and vendors become one `parties` table so agreements, usage, invoices and payments work the same on both sides.
-(Existing `brands` ids are kept as party ids for customers.)
+Correction to the first draft: vehicles are **not** merged into one table. Live's vehicle ID and the physical truck are different
+things (a vendor swaps trucks under the same ID), and the 2026-12-07 design already records that history. Usage records both
+the vehicle ID and the truck (`regn_no`).
+
+Compatibility until the clean-up (§7): views `brands` (customers in parties; plain view, writable) and `vendors` (vendors +
+GPS login, written through an INSTEAD OF trigger), so today's screens and code work unchanged; live's `brandsearchview` reads
+`brands`; `registrations.size` stays, with a trigger keeping `vehicle_type_id` in step. Undo: `migrations/037_v2_masters_down.sql`
+or the backup `db_backups/cologictest_before_v2_masters_20261219.dump`.
 
 ### Catalogue
 | Table | Purpose | Key columns |
@@ -153,12 +162,42 @@ erDiagram
 
 ## 5. Migration (proposed order)
 
-1. Masters: parties, vehicle_types, vehicles, items (map each current bundle / a-la-carte combination to one item).
+1. Masters: parties, contacts, code tables, vehicle types — **done 2026-12-19 (037)**; Admin › Customers & Vendors and trucks on vehicle
+   types — **done (038)**.
+1b. Catalogue: items (the 39 in the workbook), item_addons, rate card.
 2. Rate card and agreements (Desi Farm's book carried over line by line; prices into `agreement_line_prices`).
 3. Usage: trip hooks write usage; October / December transactions converted.
 4. Invoices and receivables; then the brand portal.
 5. Buy side: vendor agreements, vendor bills, payables.
-6. Switch distribution pricing to v2; drop the old tables.
+6. Switch distribution pricing to v2.
+7. **Clean-up: delete every table, view, column, setting and file the build made unused** (§7).
+
+## 7. Clean-up at the end of the build (last step)
+
+Nothing is dropped while it is still read or written. After step 6, for each candidate:
+
+1. **Data carried over**: row counts / totals match between the old table and its v2 home (a check script, kept in the run log).
+2. **No code uses it**: no reference in `backend/` or `frontend/src/` (grep), in AiCoLo's `REPORT_TABLES` / prompt, in the syncs
+   (`total_sync`, Catch-up, Replay, `master_etl`), or in a view / foreign key in the database.
+3. **Backup**: a full dump plus a per-table export of the candidates, then one migration drops them all; an undo is the restore.
+4. Screens, API routes and services that only served the dropped tables are deleted in the same change; CLAUDE.md, the AiCoLo
+   prompt and this doc are updated; old migrations are folded into one baseline schema file.
+
+Candidates (as of 2026-12-19; re-checked when the step runs):
+
+| Area | Tables / objects |
+|---|---|
+| Old price book | serviceitems, citypricelist, brandpricelist, brand_contracts, brand_contract_lines, order_charges, servicecategories |
+| v1 catalogue | price_lookups, service_terms, transport_resources, warehouse_resources, transport_bundles, transport_bundle_components, warehouse_bundles, warehouse_bundle_components, transport_addons, warehouse_addons, transport_city_rates, warehouse_city_rates, storage_capacity |
+| v1 agreements | transport_agreements, transport_agreement_lines, warehouse_agreements, warehouse_agreement_lines, agreement_books, setting AGREEMENT_VERSIONING |
+| v1 billing | transport_txns, transport_txn_lines, storage_txns, storage_txn_lines, material_movements, columns `transport_trips.txn_id`, `trips.txn_ids` |
+| v1 transport | transport_quotes, transport_quote_lines, transport_quote_history, transport_rate_decisions, transport_trip_charges |
+| Masters | views `brands` and `vendors` + function `vendors_view_write` (once all code reads parties), fleet_vehicles, `registrations.size` + trigger `registrations_vehicle_type` (038 two-way); `brandsearchview` back to reading parties (customers) |
+| Reference | billed_reference + view billed_vs_colo (once October is reconciled in v2) |
+| Code | `backend/contracts.py`, `services/pricing.py`, `services/order_charges.py`, `services/agreement_import.py`, `services/october_form.py`, v1 parts of `billing.py` / `admin_api.py`, PriceCheckTab and the v1 Price Book / Agmt & Contracts screens |
+
+Also at that point: a sweep of the whole `inventory` schema for any other local-only table with no reader (live's own tables are
+left alone — the syncs own them).
 
 ## 6. Open points
 

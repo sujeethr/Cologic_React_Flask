@@ -37,6 +37,9 @@ REPORT_TABLES = [
     # Billing transactions (028)
     'transport_txns', 'transport_txn_lines', 'storage_txns', 'storage_txn_lines', 'material_movements',
     'transport_trip_positions',
+    # Contracting v2 masters (037): parties = customers (party_id = brand_id) + vendors (party_id >= 100000);
+    # brands / vendors are now views over parties
+    'parties', 'party_contacts', 'service_categories', 'lookups', 'vehicle_types',
 ]
 
 # Personal / secret columns the assistant must not see. The database login should not be able to read them

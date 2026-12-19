@@ -11,6 +11,7 @@ vendors, and the one dated link between them (vehicle_regn_periods). Mounted at 
   GET  /search?q=&on=            the vehicle picker: name, ID, registration or its last digits (truck as on the date)
   GET|POST /registrations, PUT /registrations/<regn>
   GET|POST /vendors, PUT /vendors/<id>, PUT|GET /vendors/<id>/gps-password (stored encrypted)
+    vendors = parties of type vendor (037); GPS login in vendor_gps_accounts. Screen: Admin › Customers & Vendors
 """
 import base64
 import hashlib
@@ -26,13 +27,13 @@ from admin_api import ApiError, _ok, clean, db, handled, parse, q, rows
 
 fleet_bp = Blueprint('fleet', __name__)
 
-SIZE_NAME = "(SELECT name FROM inventory.transport_resources WHERE code = r.size)"
+SIZE_NAME = "(SELECT name FROM inventory.vehicle_types WHERE vehicle_type_id = r.vehicle_type_id)"   # 037
 VEHICLES_SQL = f"""
     SELECT v.vehicleid, v.vehicle_name, v.city_id, ci.city_name, v.home_warehouse_id, hw.warehouse_name AS home_warehouse_name,
            v.use_type, v.brand_id, b.brand_name, b.customer_code,
            v.agreement_line_id, l.agreement_no, l.commit_qty, v.active, v.colo_created,
-           p.regn_no, p.from_date AS regn_from, r.size, {SIZE_NAME} AS size_name, r.temperature, r.make, r.model,
-           r.owner_vendor_id, vd.vendor_code, vd.name AS vendor_name, r.gps_device_id,
+           p.regn_no, p.from_date AS regn_from, r.size, r.vehicle_type_id, {SIZE_NAME} AS size_name, r.temperature, r.make, r.model,
+           r.owner_vendor_id, vd.code AS vendor_code, vd.name AS vendor_name, r.gps_device_id,
            COALESCE(l.resource_code, (SELECT c.resource_code FROM inventory.transport_bundle_components c
                                        JOIN inventory.transport_bundles tb ON tb.bundle_id = c.bundle_id
                                       WHERE tb.code = l.bundle_code AND c.resource_code IS NOT NULL LIMIT 1)) AS line_size,
@@ -45,7 +46,7 @@ VEHICLES_SQL = f"""
       LEFT JOIN inventory.transport_agreement_lines l ON l.line_id = v.agreement_line_id
       LEFT JOIN inventory.vehicle_regn_periods p ON p.vehicleid = v.vehicleid AND p.to_date IS NULL
       LEFT JOIN inventory.registrations r ON r.regn_no = p.regn_no
-      LEFT JOIN inventory.vendors vd ON vd.vendor_id = r.owner_vendor_id"""
+      LEFT JOIN inventory.parties vd ON vd.party_id = r.owner_vendor_id"""
 
 USE_TYPES = ('dedicated', 'pool', 'ad-hoc')
 
@@ -83,7 +84,7 @@ def vehicle_extras(on=None):
           LEFT JOIN inventory.vehicle_regn_periods p ON p.vehicleid = v.vehicleid
                 AND COALESCE(:on, CURRENT_DATE) BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31')
           LEFT JOIN inventory.registrations r ON r.regn_no = p.regn_no
-          LEFT JOIN inventory.vendors vd ON vd.vendor_id = r.owner_vendor_id""", on=on):
+          LEFT JOIN inventory.parties vd ON vd.party_id = r.owner_vendor_id""", on=on):
         out[r['vehicleid']] = r
     return out
 
@@ -235,7 +236,7 @@ def periods(vid):
                                      (SELECT COUNT(*) FROM inventory.trips t WHERE t.trip_vehicle_id = p.vehicleid
                                          AND t.trip_date::date BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31')) AS trips
                                 FROM inventory.vehicle_regn_periods p JOIN inventory.registrations r USING (regn_no)
-                                JOIN inventory.vendors vd ON vd.vendor_id = r.owner_vendor_id
+                                JOIN inventory.parties vd ON vd.party_id = r.owner_vendor_id
                                WHERE p.vehicleid = :v ORDER BY p.from_date DESC""", v=vid)))
 
 
@@ -276,7 +277,7 @@ def search():
           LEFT JOIN inventory.vehicle_regn_periods p ON p.vehicleid = v.vehicleid
                 AND :on BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31')
           LEFT JOIN inventory.registrations r ON r.regn_no = p.regn_no
-          LEFT JOIN inventory.vendors vd ON vd.vendor_id = r.owner_vendor_id
+          LEFT JOIN inventory.parties vd ON vd.party_id = r.owner_vendor_id
          WHERE v.active AND (:s = ''
                OR upper(regexp_replace(COALESCE(v.vehicle_name, ''), '[\\s\\-.]', '', 'g')) LIKE '%' || :s || '%'
                OR upper(regexp_replace(v.vehicleid, '[\\s\\-.]', '', 'g')) LIKE '%' || :s || '%'
@@ -287,7 +288,7 @@ def search():
 
 
 # ---------------------------------------------------------------- registrations (trucks)
-REG_COLS = {'owner_vendor_id': 'int', 'size': 'text', 'temperature': 'text', 'make': 'text', 'model': 'text',
+REG_COLS = {'owner_vendor_id': 'int', 'vehicle_type_id': 'int', 'size': 'text',   # size follows vehicle_type_id (038) 'temperature': 'text', 'make': 'text', 'model': 'text',
             'gps_device_id': 'text', 'active': 'bool'}
 
 
@@ -296,11 +297,11 @@ REG_COLS = {'owner_vendor_id': 'int', 'size': 'text', 'temperature': 'text', 'ma
 @handled
 def list_registrations():
     return _ok(clean(rows(f"""
-        SELECT r.*, {SIZE_NAME} AS size_name, vd.vendor_code, vd.name AS vendor_name,
+        SELECT r.*, {SIZE_NAME} AS size_name, vd.code AS vendor_code, vd.name AS vendor_name,
                p.vehicleid, v.vehicle_name, p.from_date AS on_vehicle_from,
                (SELECT COUNT(*) FROM inventory.vehicle_regn_periods h WHERE h.regn_no = r.regn_no) AS periods
           FROM inventory.registrations r
-          JOIN inventory.vendors vd ON vd.vendor_id = r.owner_vendor_id
+          JOIN inventory.parties vd ON vd.party_id = r.owner_vendor_id
           LEFT JOIN inventory.vehicle_regn_periods p ON p.regn_no = r.regn_no AND p.to_date IS NULL
           LEFT JOIN inventory.vehicles v ON v.vehicleid = p.vehicleid
          ORDER BY r.active DESC, r.regn_no""")))
@@ -346,65 +347,87 @@ def update_registration(regn_no):
 
 
 # ---------------------------------------------------------------- vendors
+# Vendors are parties (037: party_type vendor, party_id = 100000 + n); the GPS login is in vendor_gps_accounts.
+VENDOR_ID_BASE = 100000
 VENDOR_COLS = {'name': 'text', 'kind': 'text', 'registered': 'bool', 'gstin': 'text', 'pan': 'text', 'contact_name': 'text',
-               'phone': 'text', 'city_id': 'int', 'gps_portal': 'text', 'gps_login': 'text', 'active': 'bool'}
-VENDOR_SQL = """SELECT v.vendor_id, v.vendor_code, v.name, v.kind, v.registered, v.gstin, v.pan, v.contact_name, v.phone, v.city_id,
-                       v.gps_portal, v.gps_login, (v.gps_password_enc IS NOT NULL) AS has_gps_password, v.active,
-                       (SELECT COUNT(*) FROM inventory.registrations r WHERE r.owner_vendor_id = v.vendor_id) AS trucks
-                  FROM inventory.vendors v"""
+               'phone': 'text', 'city_id': 'int', 'payment_terms_days': 'int', 'tds_rate': 'num', 'active': 'bool'}
+GPS_COLS = {'gps_portal': 'text', 'gps_login': 'text'}
+PARTY_COL = {'kind': 'vendor_kind', 'registered': 'gst_registered'}        # screen field -> parties column
+VENDOR_SQL = """SELECT v.party_id AS vendor_id, v.code AS vendor_code, v.name, COALESCE(v.vendor_kind, 'transporter') AS kind,
+                       COALESCE(v.gst_registered, true) AS registered, v.gstin, v.pan, v.state_code, v.contact_name, v.phone,
+                       v.city_id, v.payment_terms_days, v.tds_rate, g.gps_portal, g.gps_login,
+                       (g.gps_password_enc IS NOT NULL) AS has_gps_password, v.active, v.party_type,
+                       (SELECT COUNT(*) FROM inventory.registrations r WHERE r.owner_vendor_id = v.party_id) AS trucks
+                  FROM inventory.parties v LEFT JOIN inventory.vendor_gps_accounts g ON g.party_id = v.party_id
+                 WHERE v.party_type IN ('vendor', 'both')"""
 
 
 def _vendor_values(data):
+    from admin_api import check_tax_ids
     vals = {k: parse(t, data[k], k) for k, t in VENDOR_COLS.items() if k in data}
+    gps = {k: parse(t, data[k], k) for k, t in GPS_COLS.items() if k in data}
     if vals.get('kind') and vals['kind'] not in ('own', 'transporter', 'individual'):
         raise ApiError('kind must be own, transporter or individual')
     if 'name' in vals and not vals['name']:
         raise ApiError('name cannot be empty')
-    if vals.get('gstin'):
-        vals['gstin'] = vals['gstin'].upper()
-        if not re.fullmatch(r'[0-9]{2}[A-Z0-9]{13}', vals['gstin']):
-            raise ApiError('GSTIN must be 15 characters (e.g. 27AAAAA0000A1Z5)')
-    if vals.get('pan'):
-        vals['pan'] = vals['pan'].upper()
-        if not re.fullmatch(r'[A-Z]{5}[0-9]{4}[A-Z]', vals['pan']):
-            raise ApiError('PAN must look like ABCDE1234F')
-    return vals
+    check_tax_ids(vals)
+    return {PARTY_COL.get(k, k): v for k, v in vals.items()}, gps
+
+
+def _save_gps(pid, gps):
+    if gps:
+        cols = list(gps)
+        q(f"""INSERT INTO inventory.vendor_gps_accounts (party_id, {', '.join(cols)}) VALUES (:_p, {', '.join(':' + c for c in cols)})
+              ON CONFLICT (party_id) DO UPDATE SET {', '.join(f'{c} = EXCLUDED.{c}' for c in cols)}, updated_at = now()""", _p=pid, **gps)
+
+
+def _vendor(pid):
+    r = clean(rows(VENDOR_SQL + ' AND v.party_id = :i', i=pid))
+    if not r:
+        raise ApiError('vendor not found', 404)
+    return r[0]
 
 
 @fleet_bp.route('/vendors', methods=['GET'])
 @jwt_required()
 @handled
 def list_vendors():
-    return _ok(clean(rows(VENDOR_SQL + ' ORDER BY v.active DESC, v.vendor_code')))
+    return _ok(clean(rows(VENDOR_SQL + ' ORDER BY v.active DESC, v.code')))
 
 
 @fleet_bp.route('/vendors', methods=['POST'])
 @jwt_required()
 @handled
 def create_vendor():
-    vals = _vendor_values(request.get_json() or {})
+    vals, gps = _vendor_values(request.get_json() or {})
     if not vals.get('name'):
         raise ApiError('name is required')
-    last = q("SELECT MAX(substring(vendor_code FROM 2)::int) FROM inventory.vendors WHERE vendor_code ~ '^V[0-9]+$' "
-             "AND vendor_code <> 'V999'").scalar() or 0          # V999 = "Owner not recorded"
-    vals['vendor_code'] = f'V{last + 1:03d}'
-    q(f"INSERT INTO inventory.vendors ({', '.join(vals)}) VALUES ({', '.join(':' + c for c in vals)})", **vals)
+    q("SELECT pg_advisory_xact_lock(hashtext('inventory.parties.vendor_id'))")
+    last = q("SELECT MAX(substring(code FROM 2)::int) FROM inventory.parties WHERE code ~ '^V[0-9]+$' "
+             "AND code <> 'V999'").scalar() or 0          # V999 = "Owner not recorded"
+    pid = q('SELECT GREATEST(:b, COALESCE(MAX(party_id), :b)) + 1 FROM inventory.parties WHERE party_id > :b', b=VENDOR_ID_BASE).scalar()
+    vals = dict({'vendor_kind': 'transporter', 'gst_registered': True, 'active': True}, **vals,
+                party_id=pid, party_type='vendor', code=f'V{last + 1:03d}', colo_created=True)
+    q(f"INSERT INTO inventory.parties ({', '.join(vals)}) VALUES ({', '.join(':' + c for c in vals)})", **vals)
+    _save_gps(pid, gps)
     db.session.commit()
-    return _ok(clean(rows(VENDOR_SQL + ' WHERE v.vendor_code = :c', c=vals['vendor_code']))[0])
+    return _ok(_vendor(pid))
 
 
 @fleet_bp.route('/vendors/<int:vendor_id>', methods=['PUT'])
 @jwt_required()
 @handled
 def update_vendor(vendor_id):
-    vals = _vendor_values(request.get_json() or {})
-    if not vals:
+    vals, gps = _vendor_values(request.get_json() or {})
+    if not vals and not gps:
         raise ApiError('nothing to change')
-    sets = ', '.join(f'{c} = :{c}' for c in vals)
-    if not q(f'UPDATE inventory.vendors SET {sets} WHERE vendor_id = :_i', _i=vendor_id, **vals).rowcount:
-        raise ApiError('vendor not found', 404)
+    _vendor(vendor_id)
+    if vals:
+        sets = ', '.join(f'{c} = :{c}' for c in vals)
+        q(f'UPDATE inventory.parties SET {sets}, updated_at = now() WHERE party_id = :_i', _i=vendor_id, **vals)
+    _save_gps(vendor_id, gps)
     db.session.commit()
-    return _ok(clean(rows(VENDOR_SQL + ' WHERE v.vendor_id = :i', i=vendor_id))[0])
+    return _ok(_vendor(vendor_id))
 
 
 def _fernet():
@@ -420,8 +443,9 @@ def _fernet():
 def set_gps_password(vendor_id):
     pw = (request.get_json() or {}).get('password')
     enc = _fernet().encrypt(pw.encode()).decode() if pw else None
-    if not q('UPDATE inventory.vendors SET gps_password_enc = :e WHERE vendor_id = :i', e=enc, i=vendor_id).rowcount:
-        raise ApiError('vendor not found', 404)
+    _vendor(vendor_id)
+    q("""INSERT INTO inventory.vendor_gps_accounts (party_id, gps_password_enc) VALUES (:i, :e)
+          ON CONFLICT (party_id) DO UPDATE SET gps_password_enc = EXCLUDED.gps_password_enc, updated_at = now()""", e=enc, i=vendor_id)
     db.session.commit()
     return _ok({'has_gps_password': enc is not None})
 
@@ -430,7 +454,7 @@ def set_gps_password(vendor_id):
 @jwt_required()
 @handled
 def get_gps_password(vendor_id):
-    enc = q('SELECT gps_password_enc FROM inventory.vendors WHERE vendor_id = :i', i=vendor_id).scalar()
+    enc = q('SELECT gps_password_enc FROM inventory.vendor_gps_accounts WHERE party_id = :i', i=vendor_id).scalar()
     if not enc:
         raise ApiError('no GPS password saved', 404)
     try:

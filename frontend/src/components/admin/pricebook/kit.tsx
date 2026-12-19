@@ -53,11 +53,14 @@ export interface Options {
   warehouse_addons: { code: string; name: string; unit: string | null; is_active: boolean }[];
   transport_bundles: { code: string; name: string; is_active: boolean }[];
   warehouse_bundles: { code: string; name: string; is_active: boolean }[];
+  /** v2 masters (037) */
+  vehicle_types: { vehicle_type_id: number; code: string; name: string; legacy_code: string | null; is_active: boolean }[];
+  parties: { party_id: number; party_type: 'customer' | 'vendor' | 'both'; code: string | null; name: string; active: boolean }[];
 }
 
 export const EMPTY_OPTIONS: Options = {
   cities: [], warehouses: [], customers: [], brands: [], lookups: [], transport_resources: [], warehouse_resources: [],
-  transport_addons: [], warehouse_addons: [], transport_bundles: [], warehouse_bundles: [],
+  transport_addons: [], warehouse_addons: [], transport_bundles: [], warehouse_bundles: [], vehicle_types: [], parties: [],
 };
 
 export const useOptions = () => useLoad<Options>('/options', EMPTY_OPTIONS);

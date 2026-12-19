@@ -64,7 +64,7 @@ import DistributionWarehousesPage from '../admin/pricebook/DistributionWarehouse
 import VehiclesPage from '../admin/pricebook/VehiclesPage';
 import AgreementsPage from '../admin/pricebook/AgreementsPage';
 import PriceBookPage from '../admin/pricebook/PriceBookPage';
-import CustomersPage from '../admin/pricebook/CustomersPage';
+import PartiesPage from '../admin/pricebook/PartiesPage';
 import WarehouseLoadoutPage from '../warehouse/WarehouseLoadoutPage';
 import SyncFromLive from '../admin/SyncFromLive';
 import UserManagement from '../admin/UserManagement';
@@ -85,7 +85,7 @@ const collapsedDrawerWidth = 72;
 
 /** Admin Operations menu: the price book form's tabs (rebuilt in CoLo) plus stores, users and sync. */
 const ADMIN_ITEMS: { view: string; label: string; Icon: React.ElementType }[] = [
-  { view: 'admin-customers', label: 'Brands', Icon: Business },
+  { view: 'admin-customers', label: 'Customers & Vendors', Icon: Business },
   { view: 'admin-cities', label: 'Cities & Warehouses', Icon: LocationCity },
   { view: 'admin-pricebook', label: 'Price Book', Icon: MenuBook },
   { view: 'admin-agreements', label: 'Agmt & Contracts', Icon: Handshake },
@@ -232,7 +232,7 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
       case 'billing-movements':
         return <Box sx={{ p: 3 }}><MovementsPage /></Box>;
       case 'admin-customers':
-        return <Box sx={{ p: 3 }}><CustomersPage /></Box>;
+        return <Box sx={{ p: 3 }}><PartiesPage /></Box>;
       case 'admin-pricebook':
         return <Box sx={{ p: 3 }}><PriceBookPage /></Box>;
       case 'admin-agreements':
