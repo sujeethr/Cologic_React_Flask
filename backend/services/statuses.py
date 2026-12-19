@@ -100,20 +100,7 @@ def current_primary(order):
     return from_text('primary', order.primary_order_status, ACCEPTED)
 
 
-_TRIP_DERIVED = """
-    SELECT t.trip_id, t.status_id,
-           CASE WHEN COUNT(o.order_no) FILTER (WHERE o.status_id <> 90) = 0 THEN 30
-                WHEN MIN(o.status_id) FILTER (WHERE o.status_id <> 90) >= 60 THEN 60
-                WHEN MIN(o.status_id) FILTER (WHERE o.status_id <> 90) >= 50 THEN 50
-                WHEN MIN(o.status_id) FILTER (WHERE o.status_id <> 90) >= 40
-                  OR MAX(o.status_id) FILTER (WHERE o.status_id <> 90) >= 50
-                  OR EXISTS (SELECT 1 FROM inventory.warehouseorders w WHERE w.trip_id = t.trip_id
-                             AND LOWER(COALESCE(w.wh_order_status, '')) IN ('completed', 'partially_loaded'))
-                THEN 40
-                ELSE 30 END AS derived
-    FROM inventory.trips t
-    LEFT JOIN inventory.secondaryorders o ON o.trip_assigned = t.trip_id
-"""
+from services.colo_trips import TRIP_DERIVED as _TRIP_DERIVED   # the one trips table (040)
 
 
 def sync_trip(session, trip_id):
@@ -130,10 +117,8 @@ def sync_trip(session, trip_id):
         return current
     new = derived if current is None else max(current, derived)
     if new != current:
-        session.execute(text("UPDATE inventory.trips SET status_id = :s WHERE trip_id = :t"), {'s': new, 't': trip_id})
-        if new >= LOADED_OUT:   # loaded out -> draft billing transaction(s); delivered -> completed (services/billing.py)
-            from services import billing
-            billing.safe(billing.capture_distribution_trip, trip_id)
+        session.execute(text("UPDATE inventory.colo_trips SET status_id = :s WHERE trip_id = :t"), {'s': new, 't': trip_id})
+        # (v1 billing hook removed 2026-12-19: trips are charged through usage, contracting v2)
     return new
 
 
@@ -162,7 +147,7 @@ def refresh_from_text(cur):
     # trips: from their orders; synced trips whose orders are all Completed count as completed
     cur.execute(f"""
         WITH d AS ({_TRIP_DERIVED} GROUP BY t.trip_id, t.status_id)
-        UPDATE inventory.trips t SET status_id = d.derived
+        UPDATE inventory.colo_trips t SET status_id = d.derived
         FROM d
         WHERE d.trip_id = t.trip_id
           AND (t.status_id IS NULL OR (t.status_id NOT IN (60, 90) AND d.derived > t.status_id))

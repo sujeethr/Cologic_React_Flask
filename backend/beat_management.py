@@ -240,8 +240,8 @@ def get_beat_assignments():
         
         logger.info(f"🔍 Get beat assignments - page={page}, search='{search}', status='{status}', city='{city}', dateFrom='{date_from}', dateTo='{date_to}'")
         
-        # Build query for ALL trips (removed assigned_driver filter)
-        query = db.session.query(Trip)
+        # Build query for ALL distribution trips (removed assigned_driver filter)
+        query = db.session.query(Trip).filter(Trip.kind == 'distribution')
         
         # Filter by date range
         if date_from:
@@ -315,8 +315,8 @@ def get_trips():
 
         logger.info(f"🔍 Get trips - warehouse={warehouse_id} city='{city}'")
 
-        # Build query
-        query = db.session.query(Trip)
+        # Build query (distribution trips only: black-box trips have no beat)
+        query = db.session.query(Trip).filter(Trip.kind == 'distribution')
 
         if warehouse_id:
             query = query.filter(Trip.warehouse_id == warehouse_id)

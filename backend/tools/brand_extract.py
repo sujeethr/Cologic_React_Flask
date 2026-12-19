@@ -51,8 +51,8 @@ SHARED = [
 SELF_REFS = {'transport_agreement_lines': ('parent_line_id', 'prev_line_id'), 'warehouse_agreement_lines': ('parent_line_id', 'prev_line_id'),
              'transport_txn_lines': ('covered_by_line_id',), 'storage_txn_lines': ('covered_by_line_id',)}
 # other tables pointing at agreement lines: cleared before the brand's lines are replaced
-LINE_REFS = [('fleet_vehicles', 'agreement_line_id'), ('vehicles', 'agreement_line_id'), ('transport_trips', 'agreement_line_id'),
-             ('transport_quote_lines', 'agreement_line_id'), ('transport_trips', 'txn_id')]
+LINE_REFS = [('fleet_vehicles', 'agreement_line_id'), ('vehicles', 'agreement_line_id'), ('colo_trips', 'agreement_line_id'),
+             ('transport_quote_lines', 'agreement_line_id'), ('colo_trips', 'txn_id')]
 
 
 def x(sql, **p):

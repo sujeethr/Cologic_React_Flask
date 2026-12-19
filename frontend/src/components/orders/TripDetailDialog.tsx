@@ -68,6 +68,48 @@ const linkSx = {
   fontSize: '0.8rem', '&:hover': { textDecoration: 'underline' },
 };
 
+const money = (v: any) => (v === null || v === undefined || v === '' ? '-' : `₹${Number(v).toLocaleString('en-IN')}`);
+
+/** An intra / inter-city trip (load is a black box): its stops and, for an Excel row, what the sheet said. */
+const BlackBoxTrip: React.FC<{ trip: any }> = ({ trip }) => {
+  const row = trip.import_row || {};
+  return (
+    <>
+      <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap' }} useFlexGap>
+        {row.amount !== undefined && <Chip variant="outlined" label={`Amount (sheet) ${money(row.amount)}`} />}
+        {row.cost !== undefined && <Chip variant="outlined" label={`Cost (sheet) ${money(row.cost)}`} />}
+        {(row.extras || []).map((x: any, i: number) => (
+          <Chip key={i} variant="outlined" label={`${x.name || 'Extra'} ${money(x.amount)}`} />
+        ))}
+        {row.status_text && <Chip variant="outlined" label={`Sheet status: ${row.status_text}`} />}
+        {row.row && <Chip variant="outlined" label={`${trip.import_batch} · row ${row.row}`} />}
+      </Stack>
+      <Section title="Stops" count={trip.stops.length}>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>#</TableCell>
+              <TableCell>Stop</TableCell>
+              <TableCell>Place</TableCell>
+              <TableCell>As written</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {trip.stops.map((st: any) => (
+              <TableRow key={st.seq}>
+                <TableCell>{st.seq}</TableCell>
+                <TableCell sx={{ fontSize: '0.8rem' }}>{st.kind}</TableCell>
+                <TableCell sx={{ fontSize: '0.8rem' }}>{st.place || '-'}</TableCell>
+                <TableCell sx={{ fontSize: '0.8rem', color: 'text.secondary' }}>{st.place_as_written || '-'}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Section>
+    </>
+  );
+};
+
 /** One trip: its orders, warehouse orders (loading), route plan, and links to each order's journal. */
 const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }> = ({ tripId, onClose }) => {
   const [trip, setTrip] = useState<any | null>(null);
@@ -117,12 +159,22 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
           <TruckIcon color="primary" />
           <Box sx={{ flexGrow: 1 }}>
             <Typography variant="h6" component="span">
-              Trip {tripId}
+              Trip {trip?.trip_no && trip.kind !== 'distribution' ? trip.trip_no : tripId}
             </Typography>
+            {trip && trip.kind !== 'distribution' && (
+              <Chip label={`${trip.kind === 'inter' ? 'Inter-city' : 'Intra-city'} · ${trip.source === 'excel' ? 'from Excel' : 'Trip Board'}`}
+                size="small" variant="outlined" sx={{ ml: 1, verticalAlign: 'middle' }} />
+            )}
             {trip && (
               <Chip label={trip.state} size="small" color={STATE_COLORS[trip.state] || 'default'} sx={{ ml: 1.5, verticalAlign: 'middle' }} />
             )}
-            {trip && (
+            {trip && trip.kind !== 'distribution' && (
+              <Typography variant="body2" color="text.secondary">
+                {fmtTripDate(trip.trip_date)} · {trip.city || 'no city'} · {trip.brand_name || 'no customer'}
+                {trip.size_name ? ` · ${trip.size_name}` : ''}{trip.vendor_name ? ` · Vendor: ${trip.vendor_name}` : ''}
+              </Typography>
+            )}
+            {trip && trip.kind === 'distribution' && (
               <Typography variant="body2" color="text.secondary">
                 {fmtTripDate(trip.trip_date)} · {trip.warehouse_name ? `${trip.warehouse_name} (${trip.city || 'no city'})` : trip.city || 'no warehouse'} · {trip.vehicle_name || trip.vehicle_id}
                 {trip.regn_no ? ` · ${trip.regn_no}` : ' · no truck on record'}
@@ -131,7 +183,7 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
               </Typography>
             )}
           </Box>
-          {trip && trip.status_id !== 60 && (
+          {trip && trip.kind === 'distribution' && trip.status_id !== 60 && (
             <Tooltip title={trip.can_complete ? 'Vehicle is back: close the trip' : 'Every order must be delivered first'}>
               <span>
                 <Button variant="contained" color="success" onClick={completeTrip}
@@ -162,6 +214,14 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
                   {trip.attention.join(' · ')}
                 </Alert>
               )}
+              {trip.kind !== 'distribution' && <BlackBoxTrip trip={trip} />}
+              {trip.import_row?.matched_rows && (
+                <Alert severity="info" sx={{ mb: 2 }}>
+                  Matched to Excel row(s): {trip.import_row.matched_rows.map((r: any) =>
+                    `row ${r.row} · ${r.supplier || 'no supplier'} · ${r.vehicle || ''} · amount ${r.amount ?? '-'} · cost ${r.cost ?? '-'}`).join('; ')}
+                </Alert>
+              )}
+              {trip.kind === 'distribution' && (<>
               <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap' }} useFlexGap>
                 <Chip variant="outlined" label={`${trip.secondary_orders.length} secondary orders · ${num(trip.totals.secondary_qty)} units`} />
                 {trip.primary_orders.length > 0 && (
@@ -315,6 +375,7 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
                   </TableBody>
                 </Table>
               </Section>
+              </>)}
             </Box>
           )}
         </DialogContent>

@@ -247,7 +247,7 @@ def quote_secondary_orders(order_nos):
                COALESCE(t.trip_vehicle_id, so.vehicle_id) AS vehicle_id,
                COALESCE(t.trip_date::date, so.delivery_reqd_date, so.booking_date::date) AS on_date
         FROM inventory.secondaryorders so
-        LEFT JOIN inventory.trips t ON t.trip_id = so.trip_assigned
+        LEFT JOIN inventory.colo_trips t ON t.trip_id = so.trip_assigned
         LEFT JOIN inventory.brands b ON b.brand_id = so.order_brand
         LEFT JOIN inventory.stores st ON st.store_id = so.store_id
         LEFT JOIN inventory.cities c ON c.city_id = so.order_city_id

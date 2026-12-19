@@ -16,7 +16,7 @@ _SQL = '''
      WHERE w.wh_type = 'own' AND COALESCE(w.active, true)
        AND (EXISTS (SELECT 1 FROM inventory.secondaryorders s WHERE s.origin_warehouse_id = w.warehouse_id)
             OR EXISTS (SELECT 1 FROM inventory.vehicles v WHERE v.home_warehouse_id = w.warehouse_id)
-            OR EXISTS (SELECT 1 FROM inventory.trips t WHERE t.warehouse_id = w.warehouse_id))
+            OR EXISTS (SELECT 1 FROM inventory.colo_trips t WHERE t.kind = 'distribution' AND t.warehouse_id = w.warehouse_id))
      ORDER BY c.city_name, w.warehouse_id'''
 
 

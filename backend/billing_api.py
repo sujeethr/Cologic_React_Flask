@@ -148,7 +148,7 @@ def _detail(kind, tid):
     else:
         h['transport_trips'] = [J(r) for r in rows("""
             SELECT t.trip_id, t.trip_no, t.stage, t.pickup_date, t.started_at, t.ended_at, t.regn_no, f.name AS from_name, d.name AS to_name
-              FROM inventory.transport_trips t JOIN inventory.locations f ON f.location_id = t.from_location_id
+              FROM inventory.colo_trips t JOIN inventory.locations f ON f.location_id = t.from_location_id
               JOIN inventory.locations d ON d.location_id = t.to_location_id
              WHERE t.txn_id = :t OR t.trip_id = :tt ORDER BY t.trip_id""", t=tid, tt=h.get('transport_trip_id') or 0)]
     return h

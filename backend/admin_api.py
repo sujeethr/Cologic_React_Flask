@@ -773,7 +773,7 @@ def _line_usage(m, line_id):
     out = {'txns': [{'txn_no': r['txn_no'], 'status': r['status'], 'month': jsonable(r['period_month'])} for r in months]}
     if m == 'transport':
         for key, sql in (('quotes', 'SELECT count(*) FROM inventory.transport_quote_lines WHERE agreement_line_id = :i'),
-                         ('trips', 'SELECT count(*) FROM inventory.transport_trips WHERE agreement_line_id = :i'),
+                         ('trips', 'SELECT count(*) FROM inventory.colo_trips WHERE agreement_line_id = :i'),
                          ('vehicles', 'SELECT count(*) FROM inventory.fleet_vehicles WHERE agreement_line_id = :i')):
             out[key] = q(sql, i=line_id).scalar()
     return out

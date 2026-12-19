@@ -154,7 +154,7 @@ def run():
     admin('post', f'/quotes/{qid}/stage', {'stage': 'Lost'}, 400)
     conf = admin('post', f'/quotes/{qid}/confirm')
     check(len(conf['trip_nos']) == 2 and all(n.startswith('TRP-') for n in conf['trip_nos']), f"2 trips {conf['trip_nos']}")
-    trips = sql("""SELECT t.trip_id FROM inventory.transport_trips t JOIN inventory.transport_quote_lines l ON l.line_id = t.quote_line_id
+    trips = sql("""SELECT t.trip_id FROM inventory.colo_trips t JOIN inventory.transport_quote_lines l ON l.line_id = t.quote_line_id
                     WHERE l.quote_id = :q ORDER BY t.trip_id""", q=qid).scalars().all()
     t1, t2 = trips
     board = admin('get', '/trips?bucket=Needs%20vendor')
@@ -229,7 +229,7 @@ def run():
     admin('post', f'/trips/{t2}/eway', {'action': 'verify'}, 400)                         # API not set up: plain refusal
 
     print('--- 7. billing')
-    sql("UPDATE inventory.transport_trips SET billing_note = '=HYPERLINK(1)' WHERE trip_id = :t", t=t1)
+    sql("UPDATE inventory.colo_trips SET billing_note = '=HYPERLINK(1)' WHERE trip_id = :t", t=t1)
     db.session.commit()
     r = admin('get', f'/billing/export?show=ToBill&trip_ids={t1}', raw=True)
     body = r.data.decode('utf-8')
@@ -240,7 +240,7 @@ def run():
     fut = (now_utc().astimezone(IST).date() + timedelta(days=2)).isoformat()
     admin('post', '/billing/mark-billed', {'trip_ids': [t1], 'invoice_no': 'INV-1', 'invoice_date': fut}, 400)
     admin('post', '/billing/mark-billed', {'trip_ids': [t1, t2], 'invoice_no': 'INV-1'}, 400)   # t2 not ended: all rolled back
-    check(sql('SELECT stage FROM inventory.transport_trips WHERE trip_id = :t', t=t1).scalar() == 'Ended', 'batch rolled back')
+    check(sql('SELECT stage FROM inventory.colo_trips WHERE trip_id = :t', t=t1).scalar() == 'Ended', 'batch rolled back')
     admin('post', '/billing/mark-billed', {'trip_ids': [t1], 'invoice_no': 'INV-1'})
     admin('post', '/billing/mark-billed', {'trip_ids': [t1], 'invoice_no': 'INV-2'}, 400)       # not twice
     check(any(x['trip_id'] == t1 for x in admin('get', '/billing?show=Billed&search=INV-1')), 'listed under Billed')
@@ -260,7 +260,7 @@ def run():
     admin('post', f'/quotes/{qid}/stage', {'stage': 'Draft'}, 400)
     q2 = admin('post', '/quotes', {'brand_id': bid, 'lines': [line]})
     t3 = admin('post', f"/quotes/{q2['quote_id']}/confirm")
-    t3id = sql("SELECT trip_id FROM inventory.transport_trips WHERE trip_no = :n", n=t3['trip_nos'][0]).scalar()
+    t3id = sql("SELECT trip_id FROM inventory.colo_trips WHERE trip_no = :n", n=t3['trip_nos'][0]).scalar()
     admin('post', f'/trips/{t3id}/drop', {}, 400)
     admin('post', f'/trips/{t3id}/drop', {'reason': 'customer cancelled'})
     admin('post', f'/trips/{t3id}/start', {}, 400)                                             # start a Lost trip

@@ -613,7 +613,7 @@ def cover_line(kind, line_id, user=None):
 # ------------------------------------------------------------------ 2. transport trips
 def _ttrip(tid):
     return one("""SELECT t.*, f.name AS from_name, d.name AS to_name, b.brand_name
-                  FROM inventory.transport_trips t JOIN inventory.locations f ON f.location_id = t.from_location_id
+                  FROM inventory.colo_trips t JOIN inventory.locations f ON f.location_id = t.from_location_id
                   JOIN inventory.locations d ON d.location_id = t.to_location_id JOIN inventory.brands b ON b.brand_id = t.brand_id
                   WHERE t.trip_id = :t""", t=tid)
 
@@ -636,7 +636,7 @@ def on_transport_trip_started(tid, user=None):
                     agreement_line_id=line['line_id'] if line else None, ref=t['trip_no'], user=user)
     if line:   # a trip on a contract is charged against the contract's month (covered, or over the committed quantity)
         cover_line('transport', main, user)
-    q('UPDATE inventory.transport_trips SET txn_id = :x WHERE trip_id = :t', x=txn, t=tid)
+    q('UPDATE inventory.colo_trips SET txn_id = :x WHERE trip_id = :t', x=txn, t=tid)
     return txn
 
 

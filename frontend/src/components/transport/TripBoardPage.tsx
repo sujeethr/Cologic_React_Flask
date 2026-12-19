@@ -46,7 +46,7 @@ const TripBoardPage: React.FC = () => {
           <TableBody>
             {board.data.items.map((r) => (
               <TableRow key={r.trip_id} hover sx={{ cursor: 'pointer' }} onClick={() => setOpenId(r.trip_id)}>
-                <TableCell><b>{r.trip_no}</b><Typography variant="caption" display="block" color="text.secondary">{r.quote_no || (r.source === 'hail' ? 'no quote (hailed)' : '')}</Typography></TableCell>
+                <TableCell><b>{r.trip_no}</b><Typography variant="caption" display="block" color="text.secondary">{r.quote_no || (r.booked_via === 'hail' ? 'no quote (hailed)' : '')}</Typography></TableCell>
                 <TableCell>{r.brand_name}</TableCell>
                 <TableCell>{route(r)}<Typography variant="caption" display="block" color="text.secondary">{r.city_name}{r.cologic_warehouse ? ` · ${r.cologic_warehouse}` : ''} · {r.service}</Typography></TableCell>
                 <TableCell>{dateText(r.pickup_date)}{r.pickup_time ? ` ${String(r.pickup_time).slice(0, 5)}` : ''}</TableCell>
@@ -110,7 +110,7 @@ const TripDrawer: React.FC<{ id: number; options: TOptions; onClose: () => void;
               <Box sx={{ flex: 1 }}>
                 <Typography variant="overline">Customer</Typography>
                 <Line k="Customer">{t.brand_name} ({t.customer_code})</Line>
-                <Line k="Quote">{t.quote_no || (t.source === 'hail' ? 'none (truck hailed)' : '—')}</Line>
+                <Line k="Quote">{t.quote_no || (t.booked_via === 'hail' ? 'none (truck hailed)' : '—')}</Line>
                 <Line k="Route">{(t.stops || []).map((s: Row) => `${s.name}${s.city_name ? ' (' + s.city_name + ')' : ''}`).join(' → ')}</Line>
                 <Line k="City">{t.city_name} · {t.service === 'inter' ? 'inter-city' : 'within the city'}{t.cologic_warehouse ? ` · via ${t.cologic_warehouse}` : ''}</Line>
                 <Line k="Pickup">{dateText(t.pickup_date)} {t.pickup_time ? String(t.pickup_time).slice(0, 5) : ''}</Line>
@@ -259,7 +259,7 @@ const AssignDialog: React.FC<{ trip: Row; options: TOptions; onClose: () => void
             </Typography>
           </Stack>
           {gap != null && gap > options.limit_pct && <Alert severity="warning">Above the limit: the rate will wait for an approver in Rate Approvals.</Alert>}
-          {trip.source === 'hail' && <Alert severity="info">This truck was hailed before a confirmed quote, so its rate needs approval.</Alert>}
+          {trip.booked_via === 'hail' && <Alert severity="info">This truck was hailed before a confirmed quote, so its rate needs approval.</Alert>}
           <TextField size="small" label="Note" value={v.note || ''} onChange={(e) => set({ note: e.target.value })} />
           {err && <Alert severity="error">{err}</Alert>}
         </Stack>

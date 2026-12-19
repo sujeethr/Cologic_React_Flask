@@ -25,7 +25,7 @@ Local-only tables are never touched (apart from trip_assignments of removed trip
 from datetime import date
 
 import psycopg2.extras
-from services import statuses, master_etl
+from services import statuses, master_etl, colo_trips
 from psycopg2 import sql
 
 from services import total_sync
@@ -44,19 +44,25 @@ def _ids(cur, query, params):
     return {r[0] for r in cur.fetchall() if r[0] is not None}
 
 
-def _scope_on(cur, d):
+# Local trips: the one trips table (040; live's trips and the ones planned in CoLo) plus the local copy of live's trips.
+LOCAL_TRIPS = """(SELECT trip_id, trip_date FROM {s}.colo_trips WHERE kind = 'distribution' AND source IN ('live', 'colo')
+                  UNION SELECT trip_id, trip_date FROM {s}.trips)"""
+
+
+def _scope_on(cur, d, local=False):
     """In-scope keys on one side (local or live)."""
     p = {'d': d}
-    trips = _ids(cur, 'SELECT trip_id FROM {s}.trips WHERE trip_date >= %(d)s', p)
+    tt = LOCAL_TRIPS if local else '{s}.trips'
+    trips = _ids(cur, 'SELECT trip_id FROM ' + tt + ' t WHERE trip_date >= %(d)s', p)
     so = _ids(cur, """
         SELECT order_no FROM {s}.secondaryorders WHERE booking_date >= %(d)s
-           OR trip_assigned IN (SELECT trip_id FROM {s}.trips WHERE trip_date >= %(d)s)
+           OR trip_assigned IN (SELECT trip_id FROM """ + tt + """ t WHERE trip_date >= %(d)s)
         UNION SELECT order_no FROM {s}.orderjournal WHERE date_time >= %(d)s AND ordertype = 'Secondary'
         """, p)
     po = _ids(cur, """
         SELECT primary_order_id FROM {s}.primaryorders WHERE primary_order_booking_date >= %(d)s
            OR primary_order_actual_date >= %(d)s
-           OR trip_assigned IN (SELECT trip_id FROM {s}.trips WHERE trip_date >= %(d)s)
+           OR trip_assigned IN (SELECT trip_id FROM """ + tt + """ t WHERE trip_date >= %(d)s)
         UNION SELECT order_no FROM {s}.orderjournal WHERE date_time >= %(d)s AND ordertype = 'Primary'
         """, p)
     return trips, so, po
@@ -109,6 +115,7 @@ def _status_counts(cur, table, status_col, key, keys):
 
 
 def run(local_conn, live_conn, d_from: date, dry_run=True, log=print):
+    colo_trips.check_sync_date(d_from)          # never before 1 Dec 2026
     lc, rc = local_conn.cursor(), live_conn.cursor()
     try:
         lc.execute('SET LOCAL session_replication_role = replica')
@@ -124,7 +131,7 @@ def run(local_conn, live_conn, d_from: date, dry_run=True, log=print):
             masters.append({'table': t, 'from_live': n, 'added': total_sync._count(lc, t) - before})
 
         # scope = union of local and live
-        l_tr, l_so, l_po = _scope_on(lc, d_from)
+        l_tr, l_so, l_po = _scope_on(lc, d_from, local=True)
         r_tr, r_so, r_po = _scope_on(rc, d_from)
         trips, so, po = l_tr | r_tr, l_so | r_so, l_po | r_po
         wo = _wo_scope(lc, d_from, so, po, trips) | _wo_scope(rc, d_from, so, po, trips)
@@ -144,6 +151,11 @@ def run(local_conn, live_conn, d_from: date, dry_run=True, log=print):
             'trip_assignments (local-only)': _delete(lc, 'trip_assignments', 'trip_id', trips),
             'trips': _delete(lc, 'trips', 'trip_id', trips),
         }
+        # the one trips table: distribution trips in scope (live's and those planned in CoLo); Excel / intra / inter stay
+        if trips:
+            lc.execute("""DELETE FROM inventory.colo_trips WHERE trip_id = ANY(%s) AND kind = 'distribution'
+                            AND source IN ('live', 'colo')""", (list(trips),))
+        removed['colo_trips (distribution)'] = lc.rowcount if trips else 0
         lc.execute(sql.SQL('DELETE FROM {} WHERE date_time >= %s').format(_q('inventoryjournal')), (d_from,))
         removed['inventoryjournal'] = lc.rowcount
         # Order journal: everything dated from D, plus every entry of the orders being reset
@@ -207,6 +219,7 @@ def run(local_conn, live_conn, d_from: date, dry_run=True, log=print):
             'orphan_references': orphans,
         }
         result['master_etl'] = master_etl.run(lc, log)   # CoLo's corrections to live's master data
+        result['trips'] = colo_trips.load_live_trips(lc, d_from)   # live's trips into the one trips table (040)
         result['status_refresh'] = statuses.refresh_from_text(lc)   # numeric statuses from live's text
         if dry_run:
             local_conn.rollback()

@@ -70,7 +70,15 @@ a Cologic warehouse. Status: Accepted (not yet received) -> Completed (inwarded)
 - Secondary orders (inventory.secondaryorders, numbers like S-11-2026-8620) deliver from a Cologic warehouse to a \
 store. Status flow: Accepted (booked, no trip) -> Planned (on a trip) -> Delivered (delivered to the store) -> \
 Completed (vehicle back, returns received). Line items: secondaryorderdetails (qty ordered, actual_qty delivered).
-- Trips (inventory.trips) group secondary orders on one vehicle on one day; secondaryorders.trip_assigned = trips.trip_id.
+- Trips: inventory.colo_trips is the one trips table (every trip CoLo knows, one row per vehicle run) with colo_trip_stops \
+(seq, kind pickup | drop, location_id -> locations, order_no / primary_order_id, brand_id, place_text = place as written). \
+kind distribution (orders on a Cologic vehicle from a warehouse; secondaryorders.trip_assigned, primaryorders.trip_assigned and \
+warehouseorders.trip_id = colo_trips.trip_id) | intra | inter (black-box loads for a customer). source live (live's trip, same id, \
+below 1,000,000; read from live from 1 Dec 2026) | colo (planned in CoLo, ids from 1,000,001) | excel (imported trip sheets; import_row \
+jsonb holds the sheet's amount, cost, extras, status_text; dup_of / dup_status open | same_trip | different = possible duplicate of a \
+distribution trip). Columns: trip_date, trip_vehicle_id, warehouse_id, city_id, brand_id, vendor_id / vendor_name, vehicle_type_id, \
+temperature, status_id (30 Planned, 40 Loaded out, 50 Delivered, 60 Completed, 90 Cancelled). Exclude status 90 and dup_status \
+'same_trip' when counting trips. inventory.trips is only live's raw copy: use colo_trips.
 - Warehouse orders (inventory.warehouseorders) are the stock movements created when trips are loaded and unloaded.
 - Stock on hand: inventory.inventories (quantity_available per warehouse, product and batch). Every stock movement \
 is in inventory.inventoryjournal (inward_quantity to destination_wh_id, outward_quantity from origin_wh_id).
@@ -118,24 +126,24 @@ B16 20 FT, B17 22 FT, B06 24 FT, B18 32 FT; storage measures B08 CFT, B09 Sq Ft,
 brand_id, warehouse_id = base, agreement_line_id, ownership, vendor, app_vehicleid = vehicles.vehicleid).
 - Locations: inventory.locations (view over inventory.stores) = every pickup / drop place: location_type_id 1 Cologic warehouse, \
 2 customer warehouse, 3 store (live's stores; store screens and orders use only these), 4 other address; warehouse_id links types 1-2 to warehouses.
-- Transport (point-to-point trucks for customers, quote -> trip -> bill; separate from the distribution trips in inventory.trips): \
+- Transport (Trip Board: point-to-point trucks for customers, quote -> trip; these trips are colo_trips rows with a stage): \
 inventory.transport_quotes (quote_no TQ-, brand_id, stage Draft | Sent | Confirmed | Lost, sales_owner = login id, followup_date) with \
 transport_quote_lines (service intra | inter, from_location_id / to_location_id -> locations, stops, resource_code = truck size, temperature, \
 est_km, quoted_rate, price_basis agreement | city_rate | vehicle_km | manual, trip_id once confirmed) and transport_quote_history (old versions); \
-inventory.transport_trips (trip_no TRP-, source quote | contract_run | hail, brand_id, city_id = the pickup's city (not a warehouse), \
+colo_trips with stage set (trip_no TRP-, booked_via quote | contract_run | hail, brand_id, city_id = the pickup's city (not a warehouse), \
 from / to_location_id, stage Confirmed | Started | Ended | Billed | Lost, billing_mode individual | monthly, rate_approval Auto | Pending | \
-Approved | Renegotiate | Dropped | NotNeeded, quoted_rate, vendor_id, regn_no, vehicleid, driver_id, vendor_rate, rate_gap_pct, extras_billed, \
+Approved | Renegotiate | Dropped | NotNeeded, quoted_rate, vendor_id, regn_no, trip_vehicle_id, driver_id, vendor_rate, rate_gap_pct, extras_billed, \
 bill_value, cost, margin, started_at / ended_at (stored UTC, shown IST), start_km / end_km, lr_no, eway_bill_no, invoice_no, txn_id = its billing \
-transaction); transport_trip_stops; transport_trip_charges (extras: addon_code, qty, rate, amount billed, billable, paid_amount = our cost, \
+transaction); colo_trip_stops; transport_trip_charges (extras: addon_code, qty, rate, amount billed, billable, paid_amount = our cost, \
 decided_by, why); transport_rate_decisions; transport_alerts; transport_trip_positions (GPS points: lat, lng, at, source device | driver_app | \
 simulated); inventory.drivers (name, phone, vendor_id; blank vendor = our employee). Driver licence and Aadhaar numbers, vendor GPS logins and \
 uploaded trip documents are not available to you: never query them. Roles: colo_roles / colo_login_roles (admin, sales, operations, \
 transport_approver, finance). Board bucket: Lost / Billed / Ended = Delivered / Started = On road / Pending = Pending approval / \
 Auto or Approved = Ready to start / else Needs vendor.
-- Billing (migration 028; built Dec 2026, screens being added): every service Cologic gives is a transaction on an agreement. \
+- Billing (migration 028; OLD design, being replaced by contracting v2; its tables were emptied 19 Dec 2026): every service Cologic gives is a transaction on an agreement. \
 inventory.transport_txns (txn_no TT-YYMM-NNNN, source contract_month | transport_trip | distribution_trip | manual, brand_id, agreement_id, \
 agreement_line_id = the line it bills (empty = card rate), city_id, warehouse_id, period_month = 1st of the month it belongs to, service_date, \
-transport_trip_id, trip_id = distribution trip (inventory.trips), status draft | completed | cancelled, card_rate, amount = sum of its lines) with \
+transport_trip_id, trip_id = distribution trip (colo_trips), status draft | completed | cancelled, card_rate, amount = sum of its lines) with \
 transport_txn_lines (line_kind main | extra_km | extra_hours | addon | additional_vehicle | drop | trip_on_contract (old) | other, description, \
 agreement_line_id, addon_code, qty, unit, rate, amount, rate_source agreement | city_card | truck_rate | actuals | contract | quote | manual | \
 included, ref = trip / order / LR No). inventory.storage_txns (ST-YYMM-NNNN, source contract_month | inward | manual, brand_id, agreement_id -> \
@@ -143,7 +151,7 @@ warehouse_agreements, agreement_line_id, warehouse_id, city_id, period_month, st
 status, card_rate, amount) with storage_txn_lines (line_kind storage | storage_days | inward | outward | addon | consumable | other, qty, unit, \
 days, rate, amount, rate_source, movement_id). inventory.material_movements = inward / outward at our warehouses (direction in | out, kind \
 itemised = an order says what | bulk = a full load, only the LR known; full_loads, packages, boxes, pallets, cft, lr_no, primary_order_id, \
-warehouse_order_id, transport_trip_id, storage_txn_id). trips.txn_id and transport_trips.txn_id = the transaction that captured the trip. \
+warehouse_order_id, transport_trip_id, storage_txn_id). colo_trips.txn_id = the transaction that captured the trip. \
 Rules: contract lines are seeded per month (source contract_month, the full month's value on the 1st: commit_qty x rate); a trip (transport or \
 distribution) creates a draft transaction when it starts and the transaction is completed when the trip ends; storage without a contract is \
 billed per day (storage_days); bulk (LR-only) inward is counted in full loads; a new customer gets a standard (card-rate) agreement \

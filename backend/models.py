@@ -419,8 +419,8 @@ class SecondaryOrderDetail(db.Model):
 
 
 class Trip(db.Model):
-    """Maps to existing inventory.trips table in PostgreSQL"""
-    __tablename__ = 'trips'
+    """The one trips table (inventory.colo_trips, migration 040): every trip, live's and CoLo's (services/colo_trips.py)"""
+    __tablename__ = 'colo_trips'
     __table_args__ = {'schema': 'inventory'}
     
     trip_id = db.Column('trip_id', db.Integer, primary_key=True)
@@ -432,6 +432,8 @@ class Trip(db.Model):
     trip_status = db.Column('trip_status', db.Text, default='planned')   # live text, never updated
     status_id = db.Column('status_id', db.SmallInteger)                    # services/statuses.py (local-only)
     warehouse_id = db.Column('warehouse_id', db.Integer)                   # Cologic warehouse it leaves from (local, 026)
+    kind = db.Column('kind', db.Text, default='distribution')              # distribution | intra | inter (040)
+    source = db.Column('source', db.Text, default='colo')                  # live | colo | excel (040)
 
     # Relationships
     driver = db.relationship('AppUser', foreign_keys=[assigned_driver], backref='assigned_trips')
@@ -602,7 +604,7 @@ class TripAssignment(db.Model):
     assignment_id = db.Column('assignment_id', db.Integer, primary_key=True)
     
     # Foreign keys
-    trip_id = db.Column('trip_id', db.Integer, db.ForeignKey('inventory.trips.trip_id'), nullable=False)
+    trip_id = db.Column('trip_id', db.Integer, db.ForeignKey('inventory.colo_trips.trip_id'), nullable=False)
     store_id = db.Column('store_id', db.Integer, db.ForeignKey('inventory.stores.store_id'), nullable=False)
     invoice_id = db.Column('invoice_id', db.String(50), nullable=False)
     

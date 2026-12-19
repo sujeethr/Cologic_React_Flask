@@ -86,7 +86,7 @@ def _load(wh, planning_date):
         SELECT t.trip_vehicle_id, o.store_id, o.order_brand,
                COALESCE(NULLIF(TRIM(s.store_locality), ''), NULLIF(TRIM(o.order_locality), '')), t.trip_date::date
         FROM inventory.secondaryorders o
-        JOIN inventory.trips t ON t.trip_id = o.trip_assigned
+        JOIN inventory.colo_trips t ON t.trip_id = o.trip_assigned
         LEFT JOIN inventory.stores s ON s.store_id = o.store_id
         WHERE o.origin_warehouse_id = :wh AND t.trip_vehicle_id IS NOT NULL
           AND o.booking_date >= now() - make_interval(days => :days)'''),

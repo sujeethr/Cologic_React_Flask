@@ -175,7 +175,7 @@ class LoadoutService:
                     wh_dest.warehouse_name as destination_warehouse_name
                     
                 FROM inventory.warehouseorders wo
-                LEFT JOIN inventory.trips t ON wo.trip_id = t.trip_id
+                LEFT JOIN inventory.colo_trips t ON wo.trip_id = t.trip_id
                 LEFT JOIN inventory.vehicles v ON (
                     t.trip_vehicle_id ~ '^[0-9]+$' AND t.trip_vehicle_id::integer = v.vehicleiid
                 )
@@ -305,7 +305,7 @@ class LoadoutService:
                     
                 FROM inventory.warehouseorders wo
                 LEFT JOIN inventory.warehouses wh ON wo.origin_wh_id = wh.warehouse_id
-                LEFT JOIN inventory.trips t ON wo.trip_id = t.trip_id  
+                LEFT JOIN inventory.colo_trips t ON wo.trip_id = t.trip_id  
                 WHERE wo.wh_order_id = %s
             """
             
@@ -513,7 +513,7 @@ class LoadoutService:
                 SELECT o.order_no, COALESCE(t.trip_vehicle_id, s.vehicle_id, '') AS vehicle
                 FROM orders o
                 JOIN inventory.secondaryorders s ON s.order_no = o.order_no
-                LEFT JOIN inventory.trips t ON t.trip_id = s.trip_assigned
+                LEFT JOIN inventory.colo_trips t ON t.trip_id = s.trip_assigned
                 WHERE NOT EXISTS (SELECT 1 FROM inventory.orderjournal j
                                   WHERE j.ordertype = 'Secondary' AND j.order_no = o.order_no
                                     AND j.description_text LIKE '%has been dispatched through vehicle%')

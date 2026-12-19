@@ -1,5 +1,7 @@
 """
-Trips (read-only review).
+Trips: every trip in the one trips table (inventory.colo_trips, migration 040; services/colo_trips.py): distribution trips
+(live's and CoLo's) and intra / inter black-box trips (Trip Board, Excel imports). Possible duplicates of imported trips are
+decided here (GET /trips/duplicates, POST /trips/<id>/duplicate).
 
 GET /api/v1/trips?start_date=&end_date=&city=&state=&search=&attention=1
 GET /api/v1/trips/<trip_id>
@@ -40,6 +42,8 @@ _SEARCH_MATCH = '''(
                  AND (o.order_number ILIKE :like OR o.invoice_id ILIKE :like OR s.store_name ILIKE :like
                       OR b.brand_name ILIKE :like OR s.store_locality ILIKE :like OR o.order_locality ILIKE :like))
     OR EXISTS (SELECT 1 FROM inventory.primaryorders p WHERE p.trip_assigned = t.trip_id AND p.order_number ILIKE :like)
+    OR t.trip_no ILIKE :like OR t.vendor_name ILIKE :like OR tb.name ILIKE :like OR fl.store_name ILIKE :like
+    OR tl.store_name ILIKE :like
 )'''
 
 # What a search matched on, per trip (first matching field wins)
@@ -67,7 +71,7 @@ SELECT t.trip_id,
           ORDER BY o.order_number ILIKE :like DESC, o.invoice_id ILIKE :like DESC
           LIMIT 1)
   END
-FROM inventory.trips t
+FROM inventory.colo_trips t
 LEFT JOIN inventory.vehicles v ON v.vehicleid = t.trip_vehicle_id
 LEFT JOIN inventory.appusers u ON u.user_id = t.assigned_driver
 WHERE t.trip_id = ANY(:ids)
@@ -80,12 +84,20 @@ _LIST_SQL = '''
 WITH t AS (
     SELECT t.trip_id, t.trip_date, t.trip_city, t.trip_type, t.trip_vehicle_id, t.status_id AS trip_status, t.assigned_driver,
            COALESCE(wc.city_name, NULLIF(t.trip_city, ''), v.city) AS city, u.name AS driver_name, t.warehouse_id, tw.warehouse_name,
-           v.vehicle_name, (SELECT p.regn_no FROM inventory.vehicle_regn_periods p WHERE p.vehicleid = t.trip_vehicle_id AND t.trip_date::date BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31') LIMIT 1) AS regn_no
-    FROM inventory.trips t
+           v.vehicle_name, (SELECT p.regn_no FROM inventory.vehicle_regn_periods p WHERE p.vehicleid = t.trip_vehicle_id AND t.trip_date::date BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31') LIMIT 1) AS regn_no,
+           t.kind, t.source, t.trip_no, tb.name AS brand_name, COALESCE(vp.name, t.vendor_name) AS vendor_name, vt.name AS size_name,
+           fl.store_name AS from_name, tl.store_name AS to_name, t.dup_of, t.dup_status,
+           t.import_row->>'amount' AS amount, t.import_row->>'cost' AS cost
+    FROM inventory.colo_trips t
     LEFT JOIN inventory.vehicles v ON v.vehicleid = t.trip_vehicle_id
     LEFT JOIN inventory.appusers u ON u.user_id = t.assigned_driver
     LEFT JOIN inventory.warehouses tw ON tw.warehouse_id = t.warehouse_id      -- the trip's Cologic warehouse (026)
-    LEFT JOIN inventory.cities wc ON wc.city_id = tw.warehouse_parent_city_id  -- city derived from it
+    LEFT JOIN inventory.cities wc ON wc.city_id = COALESCE(tw.warehouse_parent_city_id, t.city_id)  -- city derived from it
+    LEFT JOIN inventory.parties tb ON tb.party_id = t.brand_id
+    LEFT JOIN inventory.parties vp ON vp.party_id = t.vendor_id
+    LEFT JOIN inventory.vehicle_types vt ON vt.vehicle_type_id = t.vehicle_type_id
+    LEFT JOIN inventory.stores fl ON fl.store_id = t.from_location_id
+    LEFT JOIN inventory.stores tl ON tl.store_id = t.to_location_id
     WHERE {where}
 ),
 so AS (
@@ -112,7 +124,8 @@ SELECT t.trip_id, t.trip_date, t.city, t.trip_type, t.trip_vehicle_id, t.trip_st
        COALESCE(so.n, 0), COALESCE(so.qty, 0), COALESCE(so.completed, 0), COALESCE(so.delivered, 0),
        so.first_booked, so.last_booked, COALESCE(so.brands, 0), COALESCE(so.stores, 0),
        COALESCE(po.n, 0), COALESCE(po.qty, 0), COALESCE(wo.n, 0), COALESCE(wo.loaded, 0), t.vehicle_name, t.regn_no,
-       t.warehouse_id, t.warehouse_name
+       t.warehouse_id, t.warehouse_name, t.kind, t.source, t.trip_no, t.brand_name, t.vendor_name, t.size_name, t.from_name,
+       t.to_name, t.dup_of, t.dup_status, t.amount, t.cost
 FROM t
 LEFT JOIN so ON so.trip_id = t.trip_id
 LEFT JOIN po ON po.trip_id = t.trip_id
@@ -122,7 +135,9 @@ LIMIT 1000
 '''
 
 
-def _state(so_n, completed, delivered, po_n, wo_loaded, trip_status_id=None):
+def _state(so_n, completed, delivered, po_n, wo_loaded, trip_status_id=None, kind='distribution'):
+    if kind != 'distribution':            # black-box trip: its own status
+        return statuses.label('trip', trip_status_id or statuses.PLANNED)
     if so_n == 0 and po_n == 0:
         return 'Empty'
     if trip_status_id is not None:
@@ -140,8 +155,11 @@ def _state(so_n, completed, delivered, po_n, wo_loaded, trip_status_id=None):
     return 'Planned'
 
 
-def _attention(trip_date, city, so_n, po_n, wo_n, first_booked, last_booked):
+def _attention(trip_date, city, so_n, po_n, wo_n, first_booked, last_booked, kind='distribution', dup_of=None,
+               dup_status=None):
     flags = []
+    if dup_status == 'open':
+        flags.append(f'Possible duplicate of trip {dup_of}')
     today = date.today()
     d = trip_date.date() if trip_date else None
     if not d:
@@ -152,7 +170,7 @@ def _attention(trip_date, city, so_n, po_n, wo_n, first_booked, last_booked):
         if first_booked and last_booked:
             if d > last_booked.date() + timedelta(days=DATE_GAP_DAYS) or d < first_booked.date() - timedelta(days=DATE_GAP_DAYS):
                 flags.append(f"Trip date is far from its orders' booking dates ({first_booked.date().isoformat()})")
-    if so_n == 0 and po_n == 0:
+    if so_n == 0 and po_n == 0 and kind == 'distribution':
         flags.append('No orders on it' + (f' but {wo_n} warehouse order(s)' if wo_n else ''))
     if not city:
         flags.append('No city')
@@ -180,8 +198,16 @@ def list_trips():
         where.append('t.trip_date >= :start AND t.trip_date < :end_excl')
         params.update(start=start, end_excl=end + timedelta(days=1))
     wh = operating_warehouses.arg(a)
+    if not search and a.get('kind') and a.get('kind') != 'All':
+        where.append('t.kind = :kind')
+        params['kind'] = a['kind']
+    if not search and a.get('source') and a.get('source') != 'All':
+        where.append('t.source = :source')
+        params['source'] = a['source']
     if not search and wh:
-        where.append('t.warehouse_id = :wh')
+        # distribution trips leave from the warehouse; a black-box trip counts in the warehouse's city
+        where.append("""(t.warehouse_id = :wh OR (t.kind <> 'distribution' AND t.warehouse_id IS NULL AND t.city_id =
+                         (SELECT warehouse_parent_city_id FROM inventory.warehouses WHERE warehouse_id = :wh)))""")
         params['wh'] = wh
     elif not search and a.get('city') and a.get('city') != 'All':
         where.append("COALESCE(wc.city_name, NULLIF(t.trip_city, ''), v.city) = :city")
@@ -195,9 +221,10 @@ def list_trips():
     trips = []
     for r in rows:
         (trip_id, tdate, city, ttype, vehicle, tstatus, driver, so_n, so_qty, completed, delivered,
-         first_b, last_b, brands, stores, po_n, po_qty, wo_n, wo_loaded, vehicle_name, regn_no, wh_id, wh_name) = r
-        state = _state(so_n, completed, delivered, po_n, wo_loaded, tstatus)
-        flags = _attention(tdate, city, so_n, po_n, wo_n, first_b, last_b)
+         first_b, last_b, brands, stores, po_n, po_qty, wo_n, wo_loaded, vehicle_name, regn_no, wh_id, wh_name,
+         kind, source, trip_no, brand_name, vendor_name, size_name, from_name, to_name, dup_of, dup_status, amount, cost) = r
+        state = _state(so_n, completed, delivered, po_n, wo_loaded, tstatus, kind)
+        flags = _attention(tdate, city, so_n, po_n, wo_n, first_b, last_b, kind, dup_of, dup_status)
         trips.append({
             'trip_id': trip_id, 'trip_date': tdate.isoformat() if tdate else None, 'city': city,
             'warehouse_id': wh_id, 'warehouse_name': wh_name,
@@ -206,7 +233,10 @@ def list_trips():
             'state': state, 'secondary_orders': so_n, 'secondary_qty': int(so_qty), 'completed': completed,
             'delivered': delivered, 'brands': brands, 'stores': stores, 'primary_orders': po_n,
             'primary_qty': int(po_qty), 'warehouse_orders': wo_n, 'warehouse_loaded': wo_loaded,
-            'attention': flags,
+            'attention': flags, 'kind': kind, 'source': source, 'trip_no': trip_no, 'brand_name': brand_name,
+            'vendor_name': vendor_name, 'size_name': size_name, 'from_name': from_name, 'to_name': to_name,
+            'dup_of': dup_of, 'dup_status': dup_status,
+            'amount': float(amount) if amount not in (None, '') else None, 'cost': float(cost) if cost not in (None, '') else None,
         })
     if search:
         if trips:
@@ -231,12 +261,16 @@ def trip_detail(trip_id):
     head = q('''SELECT t.trip_id, t.trip_date, COALESCE(wc.city_name, NULLIF(t.trip_city, ''), v.city), t.trip_type, t.trip_vehicle_id,
                        COALESCE(v.vehicle_name, v.vehiclename), v.vehicletype, v.vehiclecapacity, t.status_id, u.name, u.phone,
                        (SELECT p.regn_no FROM inventory.vehicle_regn_periods p WHERE p.vehicleid = t.trip_vehicle_id AND t.trip_date::date BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31') LIMIT 1),
-                       t.warehouse_id, tw.warehouse_name
-                FROM inventory.trips t
+                       t.warehouse_id, tw.warehouse_name, t.kind, t.source, t.trip_no, tb.name, COALESCE(vp.name, t.vendor_name),
+                       vt.name, t.import_row, t.dup_of, t.dup_status, t.import_batch
+                FROM inventory.colo_trips t
                 LEFT JOIN inventory.vehicles v ON v.vehicleid = t.trip_vehicle_id
                 LEFT JOIN inventory.appusers u ON u.user_id = t.assigned_driver
                 LEFT JOIN inventory.warehouses tw ON tw.warehouse_id = t.warehouse_id
-                LEFT JOIN inventory.cities wc ON wc.city_id = tw.warehouse_parent_city_id
+                LEFT JOIN inventory.cities wc ON wc.city_id = COALESCE(tw.warehouse_parent_city_id, t.city_id)
+                LEFT JOIN inventory.parties tb ON tb.party_id = t.brand_id
+                LEFT JOIN inventory.parties vp ON vp.party_id = t.vendor_id
+                LEFT JOIN inventory.vehicle_types vt ON vt.vehicle_type_id = t.vehicle_type_id
                 WHERE t.trip_id = :t''')
     if not head:
         return jsonify({'isSuccess': False, 'message': f'Trip {trip_id} not found'}), 404
@@ -282,24 +316,20 @@ def trip_detail(trip_id):
     delivered = sum(1 for o in secondary if o['status_id'] == statuses.DELIVERED)
     loaded = sum(1 for w in warehouse if (w['status'] or '').lower() in ('completed', 'partially_loaded'))
     booked = [o['booking_date'] for o in secondary if o['booking_date']]
-    state = _state(so_n, completed, delivered, len(primary), loaded, h[8])
+    kind = h[14]
+    state = _state(so_n, completed, delivered, len(primary), loaded, h[8], kind)
     flags = _attention(h[1], h[2], so_n, len(primary), len(warehouse), min(booked) if booked else None,
-                       max(booked) if booked else None)
+                       max(booked) if booked else None, kind, h[21], h[22])
+    stops = [dict(zip(['seq', 'kind', 'place', 'place_as_written', 'order_no', 'brand'], r)) for r in q('''
+        SELECT st.seq, st.kind, s.store_name, st.place_text, st.order_no, b.name
+        FROM inventory.colo_trip_stops st LEFT JOIN inventory.stores s ON s.store_id = st.location_id
+        LEFT JOIN inventory.parties b ON b.party_id = st.brand_id
+        WHERE st.trip_id = :t ORDER BY st.seq''')]
 
     def iso(v):
         return v.isoformat() if hasattr(v, 'isoformat') else v
 
-    # what the brands are charged for this trip's drops (Contract Management pricing)
-    charge_total = None
-    try:
-        from services import order_charges
-        charges = order_charges.charges_for([o['order_no'] for o in secondary])
-        for o in secondary:
-            o['charge'] = charges.get(o['order_no'])
-        charge_total = order_charges.trip_totals([trip_id]).get(trip_id)
-    except Exception as e:
-        db.session.rollback()
-        print(f"⚠️ Could not price trip {trip_id}: {e}")
+    charge_total = None   # old price book retired; trips are charged through usage (contracting v2)
 
     for coll in (secondary, primary, warehouse):
         for row in coll:
@@ -315,6 +345,8 @@ def trip_detail(trip_id):
                                 if o['status_id'] != statuses.CANCELLED),
         'driver': h[9], 'driver_phone': h[10], 'state': state, 'attention': flags,
         'secondary_orders': secondary, 'primary_orders': primary, 'warehouse_orders': warehouse, 'route': route,
+        'kind': kind, 'source': h[15], 'trip_no': h[16], 'brand_name': h[17], 'vendor_name': h[18], 'size_name': h[19],
+        'import_row': h[20], 'dup_of': h[21], 'dup_status': h[22], 'import_batch': h[23], 'stops': stops,
         'totals': {'secondary_qty': sum(int(o['quantity'] or 0) for o in secondary),
                    'primary_qty': sum(int(o['quantity'] or 0) for o in primary),
                    'charges': charge_total},
@@ -327,7 +359,7 @@ def complete_trip(trip_id):
     """A user closes the trip (vehicle back): every order must be delivered; its Delivered
     orders become Completed and the trip Completed."""
     try:
-        trip = db.session.execute(text('SELECT trip_id, status_id FROM inventory.trips WHERE trip_id = :t'),
+        trip = db.session.execute(text('SELECT trip_id, status_id FROM inventory.colo_trips WHERE trip_id = :t'),
                                   {'t': trip_id}).fetchone()
         if not trip:
             return jsonify({'isSuccess': False, 'message': f'Trip {trip_id} not found'}), 404
@@ -350,10 +382,9 @@ def complete_trip(trip_id):
             WHERE trip_assigned = :t AND status_id = :delivered"""),
             {'done': statuses.COMPLETED, 'txt': statuses.live_text('secondary', statuses.COMPLETED),
              't': trip_id, 'delivered': statuses.DELIVERED})
-        db.session.execute(text('UPDATE inventory.trips SET status_id = :s WHERE trip_id = :t'),
+        db.session.execute(text('UPDATE inventory.colo_trips SET status_id = :s WHERE trip_id = :t'),
                            {'s': statuses.COMPLETED, 't': trip_id})
-        from services import billing   # the trip's billing transactions follow it (never blocks the completion)
-        billing.safe(billing.capture_distribution_trip, trip_id, user_label(get_jwt_identity()))
+        # (v1 billing hook removed 2026-12-19: trips are charged through usage, contracting v2)
         db.session.commit()
         print(f"Trip {trip_id} completed by {user_label(get_jwt_identity())}")
         return jsonify({'isSuccess': True, 'message': f'Trip {trip_id} completed',
@@ -361,3 +392,54 @@ def complete_trip(trip_id):
     except Exception as e:
         db.session.rollback()
         return jsonify({'isSuccess': False, 'message': f'Could not complete trip: {e}'}), 500
+
+
+@trips_bp.route('/duplicates', methods=['GET'])
+@jwt_required()
+def list_duplicates():
+    """Imported trips that may be the same run as a distribution trip (same date, city and brand), with both sides."""
+    rows = db.session.execute(text('''
+        SELECT x.trip_id, x.trip_no, x.trip_date, b.name, COALESCE(c.city_name, x.trip_city), x.kind, vt.name,
+               COALESCE(vp.name, x.vendor_name), fl.store_name, tl.store_name, x.import_row->>'amount', x.import_row->>'cost',
+               d.trip_id, d.trip_vehicle_id, v.vehicle_name, d.source,
+               (SELECT COUNT(*) FROM inventory.secondaryorders o WHERE o.trip_assigned = d.trip_id),
+               (SELECT string_agg(DISTINCT s.store_name, ', ') FROM inventory.secondaryorders o
+                  JOIN inventory.stores s ON s.store_id = o.store_id WHERE o.trip_assigned = d.trip_id AND o.order_brand = x.brand_id)
+        FROM inventory.colo_trips x
+        JOIN inventory.colo_trips d ON d.trip_id = x.dup_of
+        LEFT JOIN inventory.parties b ON b.party_id = x.brand_id
+        LEFT JOIN inventory.cities c ON c.city_id = x.city_id
+        LEFT JOIN inventory.vehicle_types vt ON vt.vehicle_type_id = x.vehicle_type_id
+        LEFT JOIN inventory.parties vp ON vp.party_id = x.vendor_id
+        LEFT JOIN inventory.stores fl ON fl.store_id = x.from_location_id
+        LEFT JOIN inventory.stores tl ON tl.store_id = x.to_location_id
+        LEFT JOIN inventory.vehicles v ON v.vehicleid = d.trip_vehicle_id
+        WHERE x.dup_status = 'open'
+        ORDER BY x.trip_date, x.trip_id''')).fetchall()
+    keys = ['trip_id', 'trip_no', 'trip_date', 'brand', 'city', 'kind', 'size', 'vendor', 'from', 'to', 'amount', 'cost',
+            'dup_trip_id', 'dup_vehicle_id', 'dup_vehicle_name', 'dup_source', 'dup_orders', 'dup_stores']
+    out = []
+    for r in rows:
+        d = dict(zip(keys, r))
+        d['trip_date'] = d['trip_date'].date().isoformat() if d['trip_date'] else None
+        for k in ('amount', 'cost'):
+            d[k] = float(d[k]) if d[k] not in (None, '') else None
+        out.append(d)
+    return jsonify({'isSuccess': True, 'data': out, 'count': len(out)})
+
+
+@trips_bp.route('/<int:trip_id>/duplicate', methods=['POST'])
+@jwt_required()
+def decide_duplicate(trip_id):
+    """Body {decision: 'same_trip' | 'different'} (services/trip_import.decide_duplicate)."""
+    from services import trip_import, colo_trips
+    decision = (request.get_json() or {}).get('decision')
+    try:
+        trip_import.decide_duplicate(colo_trips.cursor_of(db.session), trip_id, decision)
+        db.session.commit()
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'isSuccess': False, 'message': str(e)}), 400
+    print(f"🔀 Trip {trip_id} duplicate: {decision} by {user_label(get_jwt_identity())}")
+    return jsonify({'isSuccess': True, 'message': 'Same trip: details copied onto the distribution trip, the imported one cancelled'
+                    if decision == 'same_trip' else 'Kept as two trips'})

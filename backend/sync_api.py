@@ -8,7 +8,7 @@ import os
 from urllib.parse import quote_plus
 from dotenv import load_dotenv
 import psycopg2
-from services import total_sync, replay_sync, catchup_sync
+from services import total_sync, replay_sync, catchup_sync, colo_trips
 
 load_dotenv()
 
@@ -162,6 +162,9 @@ def replay_from_date():
         if d_from > d_to:
             return jsonify({'isSuccess': False, 'message': 'From date cannot be in the future',
                             'errors': {'date': ['from_date after today']}}), 400
+        if d_from < colo_trips.SYNC_START:
+            return jsonify({'isSuccess': False, 'message': f'Syncs start on {colo_trips.SYNC_START:%d %b %Y}: choose that date or later',
+                            'errors': {'date': ['before the sync start']}}), 400
         dry_run = data.get('dry_run', True) is not False
         print(f"🔁 Replay {'preview' if dry_run else 'run'} {d_from}..{d_to} by {get_jwt_identity()}")
         live_conn = _live_psycopg_conn()
@@ -200,6 +203,9 @@ def catch_up_from_date():
         except ValueError:
             return jsonify({'isSuccess': False, 'message': 'From date must be YYYY-MM-DD',
                             'errors': {'date': ['Invalid date format']}}), 400
+        if d_from < colo_trips.SYNC_START:
+            return jsonify({'isSuccess': False, 'message': f'Syncs start on {colo_trips.SYNC_START:%d %b %Y}: choose that date or later',
+                            'errors': {'date': ['before the sync start']}}), 400
         dry_run = data.get('dry_run', True) is not False
         print(f"⏩ Catch-up {'preview' if dry_run else 'run'} from {d_from} by {get_jwt_identity()}")
         live_conn = _live_psycopg_conn()

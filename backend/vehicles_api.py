@@ -37,8 +37,8 @@ VEHICLES_SQL = f"""
            COALESCE(l.resource_code, (SELECT c.resource_code FROM inventory.transport_bundle_components c
                                        JOIN inventory.transport_bundles tb ON tb.bundle_id = c.bundle_id
                                       WHERE tb.code = l.bundle_code AND c.resource_code IS NOT NULL LIMIT 1)) AS line_size,
-           (SELECT COUNT(*) FROM inventory.trips t WHERE t.trip_vehicle_id = v.vehicleid) AS trips,
-           (SELECT MAX(t.trip_date)::date FROM inventory.trips t WHERE t.trip_vehicle_id = v.vehicleid) AS last_trip
+           (SELECT COUNT(*) FROM inventory.colo_trips t WHERE t.trip_vehicle_id = v.vehicleid) AS trips,
+           (SELECT MAX(t.trip_date)::date FROM inventory.colo_trips t WHERE t.trip_vehicle_id = v.vehicleid) AS last_trip
       FROM inventory.vehicles v
       LEFT JOIN inventory.cities ci ON ci.city_id = v.city_id
       LEFT JOIN inventory.warehouses hw ON hw.warehouse_id = v.home_warehouse_id
@@ -233,7 +233,7 @@ def release(vid):
 def periods(vid):
     return _ok(clean(rows(f"""SELECT p.period_id, p.regn_no, p.from_date, p.to_date, r.size, {SIZE_NAME} AS size_name, r.temperature,
                                      vd.name AS vendor_name,
-                                     (SELECT COUNT(*) FROM inventory.trips t WHERE t.trip_vehicle_id = p.vehicleid
+                                     (SELECT COUNT(*) FROM inventory.colo_trips t WHERE t.trip_vehicle_id = p.vehicleid
                                          AND t.trip_date::date BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31')) AS trips
                                 FROM inventory.vehicle_regn_periods p JOIN inventory.registrations r USING (regn_no)
                                 JOIN inventory.parties vd ON vd.party_id = r.owner_vendor_id

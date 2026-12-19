@@ -10,6 +10,7 @@ from services import order_journal
 from services import order_charges
 from services import statuses
 from services import operating_warehouses
+from services import colo_trips
 from services import live_content
 
 # Configure logging
@@ -1365,9 +1366,9 @@ def get_available_vehicles():
         # assign-trip adds orders to (same vehicle + same date)
         existing_trips = db.session.execute(text('''
             SELECT DISTINCT ON (t.trip_vehicle_id) t.trip_vehicle_id, t.trip_id, COUNT(s.order_no) AS orders_count
-              FROM inventory.trips t
+              FROM inventory.colo_trips t
               LEFT JOIN inventory.secondaryorders s ON s.trip_assigned = t.trip_id
-             WHERE (CAST(:wh AS INTEGER) IS NULL OR t.warehouse_id = :wh)
+             WHERE t.kind = 'distribution' AND (CAST(:wh AS INTEGER) IS NULL OR t.warehouse_id = :wh)
                AND t.trip_date::date = COALESCE(CAST(:d AS DATE), CURRENT_DATE + 1)
              GROUP BY t.trip_vehicle_id, t.trip_id
              ORDER BY t.trip_vehicle_id, t.trip_id DESC'''),
@@ -1465,6 +1466,7 @@ def assign_orders_to_trip():
         
         # Check if vehicle already has a trip for this date
         existing_trip = db.session.query(Trip).filter(
+            Trip.kind == 'distribution',
             Trip.trip_vehicle_id == vehicle_id,
             func.date(Trip.trip_date) == tomorrow.date()
         ).first()
@@ -1474,15 +1476,15 @@ def assign_orders_to_trip():
             trip = existing_trip
             print(f"📋 Using existing trip: {trip.trip_id}")
         else:
-            # Generate next trip_id manually since table doesn't have auto-increment
-            max_trip_id = db.session.query(db.func.max(Trip.trip_id)).scalar() or 0
-            next_trip_id = max_trip_id + 1
+            # CoLo trip ids come from the one trips table's sequence (from 1,000,001; live's own ids stay below)
+            next_trip_id = colo_trips.next_trip_id(colo_trips.cursor_of(db.session))
             
             # Create new trip: from the planning warehouse (else the vehicle's home); city text = that warehouse's city
             if not warehouse and vehicle.home_warehouse_id:
                 warehouse = operating_warehouses.get(vehicle.home_warehouse_id)
             trip = Trip(
                 trip_id=next_trip_id,
+                kind='distribution', source='colo',
                 trip_date=tomorrow,
                 warehouse_id=warehouse['warehouse_id'] if warehouse else None,
                 trip_city=(warehouse or {}).get('city_name') or city or vehicle.city,
@@ -1547,6 +1549,7 @@ def assign_orders_to_trip():
         for journal_order_no in order_updates:
             order_journal.trip_assigned(journal_order_no, trip.trip_id, trip.trip_date)
         
+        colo_trips.refresh_stops(colo_trips.cursor_of(db.session), [trip.trip_id])   # drops follow the orders
         # Commit all changes
         db.session.commit()
         
@@ -1927,6 +1930,8 @@ def unassign_orders_from_trip():
             SecondaryOrder.trip_assigned == trip_id
         ).count()
         
+        db.session.flush()
+        colo_trips.refresh_stops(colo_trips.cursor_of(db.session), [trip_id])   # drops follow the orders
         # Commit the order changes first
         db.session.commit()
         

@@ -31,7 +31,6 @@ from flask_jwt_extended import get_jwt_identity, jwt_required
 
 from admin_api import ApiError, _ok, clean, db, handled, jsonable, next_code, parse, q, rows
 from models import user_label
-from services import billing as billing_svc
 from services.transport import eway, pricing
 from services.transport.rules import (BUCKETS, MAX_RATE, bucket, csv_safe, ist, money, now_utc, parse_ist, rate_check,
                                       round2, today_ist, what_to_do)
@@ -270,7 +269,7 @@ LINE_SQL = """
       JOIN inventory.locations fl ON fl.location_id = l.from_location_id
       JOIN inventory.locations tl ON tl.location_id = l.to_location_id
       LEFT JOIN inventory.transport_resources r ON r.code = l.resource_code
-      LEFT JOIN inventory.transport_trips t ON t.trip_id = l.trip_id"""
+      LEFT JOIN inventory.colo_trips t ON t.trip_id = l.trip_id"""
 
 
 @transport_bp.route('/quotes', methods=['GET'])
@@ -444,7 +443,7 @@ def confirm_quote(qid):
                                                   'quoted_rate', 'all_inclusive', 'agreement_line_id')},
                             'source': 'quote', 'quote_line_id': ln['line_id'], 'brand_id': cur['brand_id']}, ln['stops'] or [])
         q('UPDATE inventory.transport_quote_lines SET trip_id = :t WHERE line_id = :l', t=tid, l=ln['line_id'])
-        nos.append(q('SELECT trip_no FROM inventory.transport_trips WHERE trip_id = :t', t=tid).scalar())
+        nos.append(q('SELECT trip_no FROM inventory.colo_trips WHERE trip_id = :t', t=tid).scalar())
         _alert(tid, qid, 'Confirmed', 'Customer confirmed; the trip needs a vendor.', why='The quote was confirmed.',
                todo='Operations: find a vendor and truck (Trip Board › Needs vendor).')
     q("UPDATE inventory.transport_quotes SET stage = 'Confirmed', confirmed_at = now(), updated_at = now() WHERE quote_id = :i", i=qid)
@@ -454,13 +453,17 @@ def confirm_quote(qid):
 
 def _create_trip(v, stops):
     a = pricing.location(v['from_location_id'])
-    vals = dict(v, city_id=a['city_id'] if a else None, created_by=me_label())
-    tid = q(f"""INSERT INTO inventory.transport_trips ({', '.join(vals)}) VALUES ({', '.join(':' + k for k in vals)})
+    v = dict(v)
+    v['trip_date'] = v.pop('pickup_date', None)            # one trips table (040): live's column names
+    v['booked_via'] = v.pop('source', None)                # quote / hail / contract_run
+    vals = dict(v, city_id=a['city_id'] if a else None, created_by=me_label(), stage='Confirmed', source='colo',
+                kind='inter' if v.get('service') == 'inter' else 'intra')
+    tid = q(f"""INSERT INTO inventory.colo_trips ({', '.join(vals)}) VALUES ({', '.join(':' + k for k in vals)})
                 RETURNING trip_id""", **vals).scalar()
-    q("UPDATE inventory.transport_trips SET trip_no = 'TRP-' || lpad(trip_id::text, 5, '0') WHERE trip_id = :t", t=tid)
+    q("UPDATE inventory.colo_trips SET trip_no = 'TRP-' || lpad((trip_id - 1000000)::text, 5, '0') WHERE trip_id = :t", t=tid)
     seq = [(v['from_location_id'], 'pickup')] + [(s, 'drop') for s in stops] + [(v['to_location_id'], 'drop')]
     for i, (loc, kind) in enumerate(seq, 1):
-        q('INSERT INTO inventory.transport_trip_stops (trip_id, seq, location_id, kind) VALUES (:t, :s, :l, :k)',
+        q('INSERT INTO inventory.colo_trip_stops (trip_id, seq, location_id, kind) VALUES (:t, :s, :l, :k)',
           t=tid, s=i, l=loc, k=kind)
     q('UPDATE inventory.stores SET last_used = now() WHERE store_id = ANY(:ids)', ids=[x for x, _ in seq])
     return tid
@@ -491,7 +494,8 @@ def _alert(trip_id, quote_id, stage, headline, why='', todo=''):
 
 # ---------------------------------------------------------------- trips
 TRIP_SQL = """
-    SELECT t.*, b.brand_name, b.customer_code, ci.city_name, fl.name AS from_name, fl.city_name AS from_city,
+    SELECT t.*, t.trip_date::date AS pickup_date, t.trip_vehicle_id AS vehicleid,
+           b.brand_name, b.customer_code, ci.city_name, fl.name AS from_name, fl.city_name AS from_city,
            tl.name AS to_name, tl.city_name AS to_city, r.name AS size_name, vd.name AS vendor_name, dr.name AS driver_name,
            dr.phone AS driver_phone, v.vehicle_name, ql.quote_id, qt.quote_no, qt.sales_owner,
            lg."LoginEmailID" AS sales_owner_email,
@@ -499,7 +503,7 @@ TRIP_SQL = """
            COALESCE((SELECT w.warehouse_name FROM inventory.warehouses w WHERE w.warehouse_id = fl.warehouse_id AND fl.location_type_id = 1),
                     (SELECT w.warehouse_name FROM inventory.warehouses w WHERE w.warehouse_id = tl.warehouse_id AND tl.location_type_id = 1))
                AS cologic_warehouse
-      FROM inventory.transport_trips t
+      FROM inventory.colo_trips t
       JOIN inventory.brands b ON b.brand_id = t.brand_id
       LEFT JOIN inventory.cities ci ON ci.city_id = t.city_id
       JOIN inventory.locations fl ON fl.location_id = t.from_location_id
@@ -507,7 +511,7 @@ TRIP_SQL = """
       LEFT JOIN inventory.transport_resources r ON r.code = t.resource_code
       LEFT JOIN inventory.vendors vd ON vd.vendor_id = t.vendor_id
       LEFT JOIN inventory.drivers dr ON dr.driver_id = t.driver_id
-      LEFT JOIN inventory.vehicles v ON v.vehicleid = t.vehicleid
+      LEFT JOIN inventory.vehicles v ON v.vehicleid = t.trip_vehicle_id
       LEFT JOIN inventory.transport_quote_lines ql ON ql.line_id = t.quote_line_id
       LEFT JOIN inventory.transport_quotes qt ON qt.quote_id = ql.quote_id
       LEFT JOIN admin."Logins" lg ON lg."LoginIID" = qt.sales_owner"""
@@ -533,7 +537,7 @@ def ist_s(v):
 
 
 def _lock(tid):
-    t = one('SELECT * FROM inventory.transport_trips WHERE trip_id = :t FOR UPDATE', t=tid)
+    t = one('SELECT * FROM inventory.colo_trips WHERE trip_id = :t FOR UPDATE', t=tid)
     if not t:
         raise ApiError('trip not found', 404)
     return t
@@ -547,10 +551,11 @@ def list_trips():
     b = request.args.get('bucket') or ''
     s = (request.args.get('search') or '').strip()
     found = [_with_bucket(r) for r in rows(TRIP_SQL + """
-        WHERE (:s = '' OR t.trip_no ILIKE '%' || :s || '%' OR b.brand_name ILIKE '%' || :s || '%'
+        WHERE t.stage IS NOT NULL   -- Trip Board trips (imported / distribution trips are on the Trips screen)
+          AND (:s = '' OR t.trip_no ILIKE '%' || :s || '%' OR b.brand_name ILIKE '%' || :s || '%'
                OR qt.quote_no ILIKE '%' || :s || '%' OR t.regn_no ILIKE '%' || :s || '%' OR fl.name ILIKE '%' || :s || '%'
                OR tl.name ILIKE '%' || :s || '%' OR vd.name ILIKE '%' || :s || '%')
-        ORDER BY t.pickup_date NULLS LAST, t.trip_id""", s=s)]
+        ORDER BY t.trip_date NULLS LAST, t.trip_id""", s=s)]
     counts = {k: 0 for k in BUCKETS}
     for r in found:
         counts[r['bucket']] += 1
@@ -565,7 +570,7 @@ def _trip_full(tid):
     s = settings()
     out['limit_pct'] = float(s['TRANSPORT_RATE_APPROVAL_LIMIT_PCT'] or 0)
     out['stops'] = clean(rows("""SELECT st.seq, st.kind, st.location_id, l.name, l.city_name, l.location_type
-                                   FROM inventory.transport_trip_stops st JOIN inventory.locations l ON l.location_id = st.location_id
+                                   FROM inventory.colo_trip_stops st JOIN inventory.locations l ON l.location_id = st.location_id
                                   WHERE st.trip_id = :t ORDER BY st.seq""", t=tid))
     out['charges'] = clean(rows('SELECT * FROM inventory.transport_trip_charges WHERE trip_id = :t ORDER BY charge_id', t=tid))
     out['decisions'] = [jsonrow(r) for r in rows("""SELECT * FROM inventory.transport_rate_decisions WHERE trip_id = :t
@@ -581,8 +586,7 @@ def _trip_full(tid):
 def get_trip(tid):
     need('trips')
     out = _trip_full(tid)
-    out['txn'] = jsonrow(one("""SELECT txn_id, txn_no, status, amount, source FROM inventory.transport_txns
-                                WHERE txn_id = (SELECT txn_id FROM inventory.transport_trips WHERE trip_id = :t)""", t=tid))
+    out['txn'] = None   # v1 billing transactions retired (040)
     return _ok(out)
 
 
@@ -595,7 +599,7 @@ def track(tid):
     t = one("""SELECT t.trip_id, t.trip_no, t.stage, t.started_at, t.ended_at, t.est_km,
                       f.name AS from_name, f.latitude AS from_lat, f.longitude AS from_lng, f.address AS from_address, f.city_name AS from_city,
                       d.name AS to_name, d.latitude AS to_lat, d.longitude AS to_lng, d.address AS to_address, d.city_name AS to_city
-                 FROM inventory.transport_trips t JOIN inventory.locations f ON f.location_id = t.from_location_id
+                 FROM inventory.colo_trips t JOIN inventory.locations f ON f.location_id = t.from_location_id
                  JOIN inventory.locations d ON d.location_id = t.to_location_id WHERE t.trip_id = :t""", t=tid)
     if not t:
         raise ApiError('trip not found', 404)
@@ -612,7 +616,7 @@ def add_position(tid):
     need('trips')
     d = request.get_json() or {}
     lat, lng = num(d.get('lat'), 'latitude', -90, 90, True), num(d.get('lng'), 'longitude', -180, 180, True)
-    t = one('SELECT stage FROM inventory.transport_trips WHERE trip_id = :t', t=tid)
+    t = one('SELECT stage FROM inventory.colo_trips WHERE trip_id = :t', t=tid)
     if not t:
         raise ApiError('trip not found', 404)
     if t['stage'] != 'Started':
@@ -683,7 +687,7 @@ def assign(tid):
                       LEFT JOIN inventory.vehicle_regn_periods p ON p.vehicleid = v.vehicleid
                             AND COALESCE(CAST(:d AS date), CURRENT_DATE) BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31')
                       LEFT JOIN inventory.registrations r ON r.regn_no = p.regn_no
-                     WHERE v.vehicleid = :v""", v=vehicleid, d=t['pickup_date'])
+                     WHERE v.vehicleid = :v""", v=vehicleid, d=t['trip_date'])
         if not veh:
             raise ApiError('vehicle not found')
         regn_no = regn_no or veh['regn_no']
@@ -706,11 +710,11 @@ def assign(tid):
     s = settings()
     decision, gap, why = rate_check(t['quoted_rate'], rate, s['TRANSPORT_RATE_APPROVAL_LIMIT_PCT'] or 0,
                                     flag(s, 'TRANSPORT_APPROVE_LOW_RATES'), s['TRANSPORT_LOW_RATE_LIMIT_PCT'] or 0)
-    if t['source'] == 'hail' and flag(s, 'TRANSPORT_HAIL_NEEDS_APPROVAL'):
+    if t['booked_via'] == 'hail' and flag(s, 'TRANSPORT_HAIL_NEEDS_APPROVAL'):
         decision, why = 'Pending', 'Truck hailed before the customer confirmed, so the rate needs approval. ' + why
     if size_warn:
         why += ' Note: ' + '; '.join(size_warn) + '.'
-    q("""UPDATE inventory.transport_trips SET vehicleid = :vid, regn_no = :rn, vendor_id = :vd, driver_id = :dr, vendor_rate = :rate,
+    q("""UPDATE inventory.colo_trips SET trip_vehicle_id = :vid, regn_no = :rn, vendor_id = :vd, driver_id = :dr, vendor_rate = :rate,
              advance_paid = :adv, rate_gap_pct = :gap, rate_approval = :dec, rate_reason = :why, assigned_by = :by,
              assigned_at = now(), updated_at = now() WHERE trip_id = :t""",
       vid=vehicleid, rn=regn_no, vd=vendor, dr=driver, rate=rate, adv=adv, gap=gap, dec=decision, why=why, by=me_label(), t=tid)
@@ -744,12 +748,12 @@ def start(tid):
     if at > now_utc() + timedelta(hours=1):
         raise ApiError('The start time cannot be more than 1 hour in the future.')
     km = num(d.get('start_km'), 'start km', 0, 10000000)
-    q("""UPDATE inventory.transport_trips SET stage = 'Started', started_at = :at, start_km = :km, start_note = :n,
+    q("""UPDATE inventory.colo_trips SET stage = 'Started', started_at = :at, start_km = :km, start_note = :n,
              lr_no = COALESCE(:lr, lr_no), updated_at = now() WHERE trip_id = :t""",
       at=at, km=km, n=(d.get('note') or '').strip() or None, lr=(d.get('lr_no') or '').strip() or None, t=tid)
     _alert(tid, None, 'Started', 'Trip started (on road).', why=f'Started at {ist(at)} IST.',
            todo='Operations ends it on delivery with the extras.')
-    billing_svc.safe(billing_svc.on_transport_trip_started, tid, me_label())   # draft billing transaction (or its contract's month)
+    # (v1 billing hook removed 2026-12-19: trips are charged through usage, contracting v2)
     db.session.commit()
     return _ok(_trip_full(tid))
 
@@ -779,7 +783,7 @@ def _end_values(t, d):
 def price_extras(tid):
     """End Trip preview: the extras priced and the money, nothing saved."""
     need('trips')
-    t = one('SELECT * FROM inventory.transport_trips WHERE trip_id = :t', t=tid)
+    t = one('SELECT * FROM inventory.colo_trips WHERE trip_id = :t', t=tid)
     if not t:
         raise ApiError('trip not found', 404)
     _at, _km, charges, m = _end_values(dict(t, started_at=None), request.get_json() or {})
@@ -803,13 +807,13 @@ def end(tid):
                                                            decided_by, why)
              VALUES (:t, :addon_code, :name, :qty, :unit, :rate, :amount, :billable, :paid_amount, :decided_by, :why)""", t=tid, **c)
     first = t['stage'] == 'Started'
-    q("""UPDATE inventory.transport_trips SET stage = 'Ended', ended_at = :at, end_km = :km, end_note = :n,
+    q("""UPDATE inventory.colo_trips SET stage = 'Ended', ended_at = :at, end_km = :km, end_note = :n,
              extras_billed = :extras_billed, bill_value = :bill_value, cost = :cost, margin = :margin, updated_at = now()
           WHERE trip_id = :t""", at=at, km=km, n=(d.get('note') or '').strip() or None, t=tid, **m)
     if first:
         _alert(tid, None, 'Ended', 'Trip delivered.', why=f'Ended at {ist(at)} IST; bill {m["bill_value"]:,.2f}, margin {m["margin"]:,.2f}.',
                todo='Finance bills it in Transport Billing.')
-    billing_svc.safe(billing_svc.on_transport_trip_ended, tid, me_label())     # extras on the transaction; completed
+    # (v1 billing hook removed 2026-12-19: trips are charged through usage, contracting v2)
     db.session.commit()
     return _ok({'billed': float(m['extras_billed']), 'bill_value': float(m['bill_value']), 'cost': float(m['cost']),
                 'margin': float(m['margin']), 'extras': charges, 'trip': _trip_full(tid)})
@@ -827,7 +831,7 @@ def drop(tid):
     t = _lock(tid)
     if t['stage'] != 'Confirmed':
         raise ApiError(f'This trip is {t["stage"]}. Only a trip that has not started can be dropped.')
-    q("""UPDATE inventory.transport_trips SET stage = 'Lost', lost_reason = :r, updated_at = now() WHERE trip_id = :t""", r=reason, t=tid)
+    q("""UPDATE inventory.colo_trips SET stage = 'Lost', lost_reason = :r, updated_at = now() WHERE trip_id = :t""", r=reason, t=tid)
     _alert(tid, None, 'Lost', 'Trip dropped.', why=reason, todo='Tell the customer if they were expecting it.')
     db.session.commit()
     return _ok(_trip_full(tid))
@@ -861,7 +865,7 @@ def eway_bill(tid):
         raise ApiError(str(e))
     except ValueError as e:
         raise ApiError(str(e))
-    q("""UPDATE inventory.transport_trips SET eway_bill_no = :n, eway_valid_until = :v, eway_status = :s, updated_at = now()
+    q("""UPDATE inventory.colo_trips SET eway_bill_no = :n, eway_valid_until = :v, eway_status = :s, updated_at = now()
           WHERE trip_id = :t""", n=no, v=valid, s=status, t=tid)
     db.session.commit()
     return _ok(_trip_full(tid))
@@ -894,7 +898,7 @@ def _driver_vals(d):
 @handled
 def list_drivers():
     return _ok(clean(rows("""SELECT d.*, v.name AS vendor_name,
-                                   (SELECT COUNT(*) FROM inventory.transport_trips t WHERE t.driver_id = d.driver_id) AS trips
+                                   (SELECT COUNT(*) FROM inventory.colo_trips t WHERE t.driver_id = d.driver_id) AS trips
                               FROM inventory.drivers d LEFT JOIN inventory.vendors v ON v.vendor_id = d.vendor_id
                              ORDER BY d.active DESC, d.name""")))
 
@@ -941,8 +945,8 @@ def approvals():
                                                 WHERE trip_id = :t AND decision = 'Renegotiate' ORDER BY decided_at DESC LIMIT 1""",
                                             t=r['trip_id']).scalar())
         r['route_history'] = clean(rows("""
-            SELECT t2.trip_no, t2.pickup_date, t2.vendor_rate, t2.quoted_rate, vd.name AS vendor_name
-              FROM inventory.transport_trips t2 LEFT JOIN inventory.vendors vd ON vd.vendor_id = t2.vendor_id
+            SELECT t2.trip_no, t2.trip_date::date AS pickup_date, t2.vendor_rate, t2.quoted_rate, vd.name AS vendor_name
+              FROM inventory.colo_trips t2 LEFT JOIN inventory.vendors vd ON vd.vendor_id = t2.vendor_id
              WHERE t2.trip_id <> :t AND t2.resource_code = :res AND t2.rate_approval IN ('Auto', 'Approved')
                AND t2.from_location_id IN (SELECT store_id FROM inventory.stores WHERE city_id = (SELECT city_id FROM inventory.stores WHERE store_id = :f))
                AND t2.to_location_id IN (SELECT store_id FROM inventory.stores WHERE city_id = (SELECT city_id FROM inventory.stores WHERE store_id = :to))
@@ -951,7 +955,7 @@ def approvals():
         pending.append(r)
     history = [jsonrow(r) for r in rows("""
         SELECT d.*, t.trip_no, b.brand_name FROM inventory.transport_rate_decisions d
-          JOIN inventory.transport_trips t ON t.trip_id = d.trip_id JOIN inventory.brands b ON b.brand_id = t.brand_id
+          JOIN inventory.colo_trips t ON t.trip_id = d.trip_id JOIN inventory.brands b ON b.brand_id = t.brand_id
          WHERE d.decision IN ('Approved', 'Renegotiate', 'Dropped') ORDER BY d.decided_at DESC LIMIT 50""")]
     roles = approver_roles(s)
     ok = can_decide(s)
@@ -984,14 +988,14 @@ def decide():
          VALUES (:t, :qr, :vr, :g, :l, :dec, :by, :n)""", t=tid, qr=t['quoted_rate'], vr=t['vendor_rate'], g=t['rate_gap_pct'],
       l=s['TRANSPORT_RATE_APPROVAL_LIMIT_PCT'] or 0, dec=dec, by=me_label(), n=note or None)
     if dec == 'Approved':
-        q("UPDATE inventory.transport_trips SET rate_approval = 'Approved', updated_at = now() WHERE trip_id = :t", t=tid)
+        q("UPDATE inventory.colo_trips SET rate_approval = 'Approved', updated_at = now() WHERE trip_id = :t", t=tid)
         _alert(tid, None, 'Rate', 'Vendor rate approved.', why=note or 'Approved.', todo='Start the trip when the truck leaves.')
     elif dec == 'Renegotiate':
-        q("""UPDATE inventory.transport_trips SET rate_approval = 'Renegotiate', vendor_rate = NULL, rate_gap_pct = NULL,
+        q("""UPDATE inventory.colo_trips SET rate_approval = 'Renegotiate', vendor_rate = NULL, rate_gap_pct = NULL,
                  rate_reason = :n, updated_at = now() WHERE trip_id = :t""", n=f'Renegotiate: {note}', t=tid)
         _alert(tid, None, 'Rate', 'Renegotiate the vendor rate.', why=note, todo='Agree a lower rate (or another vendor) and Assign again.')
     else:
-        q("""UPDATE inventory.transport_trips SET stage = 'Lost', rate_approval = 'Dropped', lost_reason = :n, updated_at = now()
+        q("""UPDATE inventory.colo_trips SET stage = 'Lost', rate_approval = 'Dropped', lost_reason = :n, updated_at = now()
               WHERE trip_id = :t""", n=note, t=tid)
         _alert(tid, None, 'Lost', 'Trip dropped at approval.', why=note, todo='Tell the customer.')
     db.session.commit()
@@ -1094,7 +1098,7 @@ def mark_billed():
         if t['stage'] != 'Ended':
             db.session.rollback()
             raise ApiError(f'{t["trip_no"]} is not waiting to be billed (already billed, or not ended). Refresh the list.')
-        q("""UPDATE inventory.transport_trips SET stage = 'Billed', invoice_no = :inv, billed_date = :on, billing_note = :n,
+        q("""UPDATE inventory.colo_trips SET stage = 'Billed', invoice_no = :inv, billed_date = :on, billing_note = :n,
                  updated_at = now() WHERE trip_id = :t""", inv=inv, on=on, n=(d.get('note') or '').strip() or None, t=tid)
         _alert(tid, None, 'Billed', f'Billed on invoice {inv}.', why=f'Invoice {inv} dated {on}.', todo='Nothing; follow the payment.')
     db.session.commit()
@@ -1179,7 +1183,7 @@ def alerts():
     mine = request.args.get('mine') in ('1', 'true')
     return _ok([jsonrow(r) for r in rows("""
         SELECT a.*, t.trip_no, qt.quote_no FROM inventory.transport_alerts a
-          LEFT JOIN inventory.transport_trips t ON t.trip_id = a.trip_id
+          LEFT JOIN inventory.colo_trips t ON t.trip_id = a.trip_id
           LEFT JOIN inventory.transport_quotes qt ON qt.quote_id = a.quote_id
          WHERE (NOT :mine OR a.recipient = :me) ORDER BY a.created_at DESC LIMIT 100""", mine=mine, me=me() or 0)])
 

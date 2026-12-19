@@ -212,6 +212,8 @@ const CatchUpSummary: React.FC<{ r: CatchUpResult }> = ({ r }) => {
   );
 };
 
+/** Transactions booked in live are read from this date on (backend services/colo_trips.SYNC_START). */
+const SYNC_START = '2026-12-01';
 interface SyncRun {  id: number;  run_at: string;  from_date: string | null;  to_date: string | null;  run_by: string | null;}interface SyncStatus {  active_replay: SyncRun | null;  last_replay: SyncRun | null;  last_catch_up: SyncRun | null;  last_total_sync: SyncRun | null;}const fmtDate = (d: string | null) =>  d ? new Date(d + 'T00:00:00').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : '-';const fmtDateTime = (d: string) =>  new Date(d).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 // Local calendar date (YYYY-MM-DD), not UTC
 const today = () => {
@@ -587,6 +589,8 @@ const SyncFromLive: React.FC = () => {
               type="date"
               value={replayFrom}
               onChange={(e) => setReplayFrom(e.target.value)}
+              inputProps={{ min: SYNC_START }}
+              helperText="Syncs start on 1 Dec 2026"
               InputLabelProps={{ shrink: true }}
               size="small"
             />
@@ -664,6 +668,8 @@ const SyncFromLive: React.FC = () => {
               type="date"
               value={catchUpFrom}
               onChange={(e) => setCatchUpFrom(e.target.value)}
+              inputProps={{ min: SYNC_START }}
+              helperText="Syncs start on 1 Dec 2026"
               InputLabelProps={{ shrink: true }}
               size="small"
             />

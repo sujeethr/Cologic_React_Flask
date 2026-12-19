@@ -24,7 +24,7 @@ nothing). Local-only tables other than trip_assignments are never touched.
 from datetime import date, timedelta
 
 import psycopg2.extras
-from services import statuses, master_etl
+from services import statuses, master_etl, colo_trips
 from psycopg2 import sql
 
 from services import total_sync
@@ -205,6 +205,7 @@ def _replay(lc, live_conn, d_from, d_to):
 
 
 def run(local_conn, live_conn, d_from: date, d_to: date, dry_run=True, log=print):
+    colo_trips.check_sync_date(d_from)          # never before 1 Dec 2026
     if d_from > d_to:
         raise ValueError('from_date must be on or before to_date')
     lc = local_conn.cursor()
@@ -222,7 +223,7 @@ def run(local_conn, live_conn, d_from: date, d_to: date, dry_run=True, log=print
         replayed = _replay(lc, live_conn, d_from, d_to)
         lc.execute(sql.SQL("""SELECT COUNT(*) FROM {so} s JOIN {t} t ON t.trip_id = s.trip_assigned
                                WHERE s.booking_date < %s AND t.trip_date >= %s""").format(
-            so=_q('secondaryorders'), t=_q('trips')), (d_from, d_from))
+            so=_q('secondaryorders'), t=_q('colo_trips')), (d_from, d_from))
         earlier_on_later_trips = lc.fetchone()[0]
         total_sync._bump_sequences(lc, log)
         orphans = total_sync._orphan_report(lc)
@@ -233,6 +234,7 @@ def run(local_conn, live_conn, d_from: date, d_to: date, dry_run=True, log=print
             'orphan_references': orphans,
         }
         result['master_etl'] = master_etl.run(lc, log)   # CoLo's corrections to live's master data
+        result['trips'] = colo_trips.load_live_trips(lc, d_from)   # unused trips from D go; live's earlier trips stay (040)
         result['status_refresh'] = statuses.refresh_from_text(lc)   # numeric statuses from live's text
         if dry_run:
             local_conn.rollback()

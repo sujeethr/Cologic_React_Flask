@@ -235,13 +235,31 @@ table / view / column the build made unused (§7 of the doc). Apply migrations w
   `vehicle_types`); a trigger keeps the old `registrations.size` B-code in step both ways (v1 pricing still reads it). parties.state_code
   follows the GSTIN (trigger). `/admin/options` has `vehicle_types` and `parties`.
 
+## One trips table + live from 1 Dec 2026 (built 2026-12-19)
+
+What is old / live / kept / v2: `docs/schema_map.md`. **Only live's orders and inventory are real**; CoLo's agreements, Trip Board and
+billing data are dev data (old billing / quote tables emptied by migration 040; the v1 billing hooks are gone).
+- **`inventory.colo_trips`** (was transport_trips) + `colo_trip_stops` hold every trip: kind distribution / intra / inter, source live
+  (live's id) / colo (ids from 1,000,001) / excel. Trip Planning, Vehicle Assignment, Loadout, Driver Assignment and the Trips screen
+  read and write it (`models.Trip`); filter `kind = 'distribution'` where only vehicle runs with orders make sense. The order tables'
+  trip ids point here (their FKs to `inventory.trips` were dropped). `inventory.trips` = live's raw copy, never written by CoLo.
+- **Syncs start 1 Dec 2026** (`colo_trips.SYNC_START`; Catch-up / Replay refuse earlier dates, API and screen). After each one
+  `colo_trips.load_live_trips` upserts live's trips from that date (and older ones still carrying orders), drops CoLo-only
+  distribution trips in scope with nothing on them, rebuilds drops and re-flags duplicates.
+- **Trip sheets:** `backend/tools/import_trips_excel.py <xlsx> [--sheet AdHoc] [--batch NAME] [--apply]` (rules in
+  `services/trip_import.py`: a row = a trip; dates before Dec 2026 read as December; unknown suppliers / places created and flagged in
+  `import_note`; blank customer held; re-run adds only new rows). The AdHoc sheet (226 trips, batch "AdHoc Dec 2026") was loaded
+  2026-12-19. Possible duplicates (same date + city + customer as a distribution trip) are decided on the Trips screen: "Same trip"
+  copies the sheet row onto the distribution trip and cancels the Excel one; nothing merges by itself.
+- Trip Board (`transport_api.py`) shows only trips with a `stage`; its old `source` column is `booked_via`, `pickup_date` → `trip_date`.
+
 ## Known gaps / ideas not done yet
 
 - Settle Routes page is a placeholder, so the end-of-day "received into warehouse" step (which makes
   orders Completed) can't be practised locally.
 - Planning assistant phase B (AI for "needs you" orders, plain-English rules); capacity checks
   need product weights.
-- CoLo phase 2 (actions with approval cards); Trips screen is read-only.
+- CoLo phase 2 (actions with approval cards); Trips screen is read-only (apart from Complete trip and duplicate decisions).
 
 ## Shell gotchas (Windows)
 

@@ -32,7 +32,7 @@ REPORT_TABLES = [
     'registrations', 'vehicle_regn_periods', 'vendors',
     # Transport: quote -> trip -> bill (027)
     'location_types', 'locations', 'drivers', 'transport_quotes', 'transport_quote_lines', 'transport_quote_history',
-    'transport_trips', 'transport_trip_stops', 'transport_trip_charges', 'transport_rate_decisions', 'transport_alerts',
+    'colo_trips', 'colo_trip_stops', 'transport_trip_charges', 'transport_rate_decisions', 'transport_alerts',
     'colo_roles', 'colo_login_roles',
     # Billing transactions (028)
     'transport_txns', 'transport_txn_lines', 'storage_txns', 'storage_txn_lines', 'material_movements',
@@ -152,7 +152,7 @@ def get_order(order_number):
            FROM inventory.secondaryorders o
            LEFT JOIN inventory.brands b ON b.brand_id = o.order_brand
            LEFT JOIN inventory.stores s ON s.store_id = o.store_id
-           LEFT JOIN inventory.trips t ON t.trip_id = o.trip_assigned
+           LEFT JOIN inventory.colo_trips t ON t.trip_id = o.trip_assigned
            WHERE o.order_number = %s OR o.order_no::text = %s""", (num, num), 5)
     if head['rows']:
         order_no = head['rows'][0][0]
