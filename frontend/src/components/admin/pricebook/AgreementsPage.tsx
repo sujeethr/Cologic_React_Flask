@@ -179,7 +179,7 @@ const ItemEditor: React.FC<{ model: Model; line: Row; o: Options; bundles: Row[]
     const same = v.line_type === 'a-la-carte' ? bundlesMatching(v, bundles, model) : [];
     const [err, setErr] = useState('');
     const [ask, setAsk] = useState<Row | null>(null);
-    // versioning: off while the brand's book is being set up (until tools/confirm_agreement_book.py)
+    // versioning: off while the brand's book is being set up (until a row in agreement_books)
     const [mode, setMode] = useState<'version' | 'correct'>(versioning && !preset ? 'version' : 'correct');
     const [nv, setNv] = useState<Row>({ effective_date: '', rate: line.rate ?? '', commit_qty: line.commit_qty ?? '', note: line.note || '' });
     const set = (k: string, x: any) => setV({ ...v, [k]: x });
@@ -319,7 +319,7 @@ const AgreementsPage: React.FC = () => {
     ])).catch(() => setDelUse([]));   // a main line's add-ons are checked by the server when deleting
   }, [delLine, model]);
   const [openHist, setOpenHist] = useState<Record<number, boolean>>({});
-  // a brand's book is set up until confirmed (tools/confirm_agreement_book.py): edits correct in place and main lines can be deleted;
+  // a brand's book is set up until confirmed (a row in agreement_books): edits correct in place and main lines can be deleted;
   // once confirmed, changes are versions
   const vers = useLoad<Row>('/agreement-versioning', { all: false, confirmed: {} });
   const bookOn = (brandId: any) => !!vers.data.all || !!vers.data.confirmed?.[String(brandId)];
