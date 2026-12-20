@@ -34,9 +34,9 @@ interface DroppableVehicleCardProps {
 const chargeLine = (c: ChargeTotal, estimate: boolean) => (
   <Typography variant="caption" display="block" sx={{ mt: 0.5 }}>
     Charges {estimate ? '≈ ' : ''}<b>₹{c.amount.toLocaleString('en-IN')}</b>
-    {c.drops !== undefined ? ` · ${c.drops} drop${c.drops === 1 ? '' : 's'}` : ''}
-    {c.included ? ` · ${c.included} in contract` : ''}
-    {c.unpriced > 0 && <span style={{ color: '#ed6c02' }}> · {c.unpriced} without a rate</span>}
+    {c.customers !== undefined ? ` · ${c.customers} customer${c.customers === 1 ? '' : 's'}` : ''}
+    {c.included ? ` · ${c.included} dedicated` : ''}
+    {c.unpriced > 0 && <span style={{ color: '#ed6c02' }}> · {c.unpriced} not priced</span>}
   </Typography>
 );
 

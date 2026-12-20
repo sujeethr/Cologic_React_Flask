@@ -25,7 +25,7 @@ from psycopg2 import sql
 SCHEMA = 'inventory'
 
 # city_id columns without a foreign key to cities (local-only or untyped) that also need remapping
-_CITY_COLUMNS_WITHOUT_FK = [('appusers', 'city_id'), ('order_charges', 'city_id')]
+_CITY_COLUMNS_WITHOUT_FK = [('appusers', 'city_id')]
 
 
 def _city_name(cur, city_id):

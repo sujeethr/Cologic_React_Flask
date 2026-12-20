@@ -125,4 +125,5 @@ def load_live_trips(cur, d_from=None):
     out['Excel trips flagged as possible duplicates'] = trip_import.flag_duplicates(cur)
     from services import usage                              # sheet usage follows the duplicate flags (044)
     out['sheet usage rebuilt'] = usage.build_sheet_trips(cur, 'sync')['usage rows']
+    out['distribution usage rebuilt'] = usage.build_distribution_trips(cur, SYNC_START, 'sync')['usage rows']   # per trip (v2)
     return out

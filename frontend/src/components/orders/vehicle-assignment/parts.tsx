@@ -14,7 +14,6 @@ import {
 } from '@mui/icons-material';
 import { Vehicle, ChargeTotal } from '../../../services/tripPlanningService';
 import { Suggestion } from '../../../services/planningService';
-import { ChargeCell } from '../ChargeInfo';
 import { PlanItem } from './useAssignmentPlan';
 
 export const rupees = (n: number) => '₹' + Math.round(n).toLocaleString('en-IN');
@@ -81,8 +80,6 @@ export const OrderRow: React.FC<OrderRowProps> = ({ item, selected, dragKeys, st
     data: { keys: dragKeys },
   });
   const isGroup = item.kind === 'group';
-  const groupCharge = isGroup ? (item.raw as any).charge as ChargeTotal | null | undefined : undefined;
-  const orderCharge = !isGroup ? (item.raw as any).charge : undefined;
 
   const subtitle = isGroup
     ? `${item.orderCount} orders · ${item.stores.length} store${item.stores.length === 1 ? '' : 's'}`
@@ -141,16 +138,7 @@ export const OrderRow: React.FC<OrderRowProps> = ({ item, selected, dragKeys, st
         <Typography variant="body2" fontWeight={500}>
           {item.units.toLocaleString('en-IN')} <Typography component="span" variant="caption" color="text.secondary">units</Typography>
         </Typography>
-        {orderCharge ? (
-          <Box onClick={(e) => e.stopPropagation()}>
-            <ChargeCell charge={orderCharge} />
-          </Box>
-        ) : groupCharge ? (
-          <Typography variant="caption" color={groupCharge.unpriced ? 'warning.main' : 'text.secondary'}>
-            ~{rupees(groupCharge.amount)}
-            {groupCharge.unpriced ? ` · ${groupCharge.unpriced} no rate` : ''}
-          </Typography>
-        ) : item.invoiceAmount ? (
+        {item.invoiceAmount ? (
           <Typography variant="caption" color="text.secondary">
             Inv {rupees(item.invoiceAmount)}
           </Typography>
@@ -269,9 +257,9 @@ export const VehicleTile: React.FC<VehicleTileProps> = ({
           {trip.charge && (
             <Typography variant="caption" color="text.secondary" component="div">
               Charges {rupees(trip.charge.amount)}
-              {trip.charge.drops !== undefined ? ` · ${trip.charge.drops} drop${trip.charge.drops === 1 ? '' : 's'}` : ''}
-              {trip.charge.included ? ` · ${trip.charge.included} in contract` : ''}
-              {trip.charge.unpriced > 0 && <Box component="span" sx={{ color: 'warning.main' }}> · {trip.charge.unpriced} no rate</Box>}
+              {trip.charge.customers !== undefined ? ` · ${trip.charge.customers} customer${trip.charge.customers === 1 ? '' : 's'}` : ''}
+              {trip.charge.included ? ` · ${trip.charge.included} dedicated` : ''}
+              {trip.charge.unpriced > 0 && <Box component="span" sx={{ color: 'warning.main' }}> · {trip.charge.unpriced} not priced</Box>}
             </Typography>
           )}
         </Box>
@@ -309,7 +297,7 @@ export const VehicleTile: React.FC<VehicleTileProps> = ({
           </Box>
           {stagedCharge && stagedCharge.unpriced > 0 && (
             <Typography variant="caption" color="warning.main" sx={{ px: 1, pb: 0.5, display: 'block' }}>
-              {stagedCharge.unpriced} drop{stagedCharge.unpriced === 1 ? '' : 's'} without a rate
+              {stagedCharge.unpriced} customer{stagedCharge.unpriced === 1 ? '' : 's'} not priced{stagedCharge.truck ? '' : ' (no truck recorded on the vehicle)'}
             </Typography>
           )}
         </Box>

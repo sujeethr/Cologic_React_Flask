@@ -24,7 +24,6 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 from models import db
-from services import pricing, order_charges
 
 contracts_bp = Blueprint('contracts', __name__)
 
@@ -973,84 +972,23 @@ def delete_draft_contract(contract_id):
 
 
 # ---------------------------------------------------------------------------
-# quotes (price calculator: services/pricing.py)
+# staged trip plan charges (contracting v2: services/distribution_pricing.py; the per-drop quotes were removed 2026-12-20)
 # ---------------------------------------------------------------------------
-@contracts_bp.route('/quote/item', methods=['GET'])
-@jwt_required()
-def quote_item_api():
-    """Price an item for a brand in a city on a date: ?brand_id&city_id&service_item_id&date&qty"""
-    try:
-        a = request.args
-        for f in ('brand_id', 'city_id', 'service_item_id'):
-            if not a.get(f):
-                raise ApiError(f'{f} is required')
-        return _ok(pricing.quote_item(int(a['brand_id']), int(a['city_id']), int(a['service_item_id']),
-                                      _parse_date(a.get('date'), 'date', required=False),
-                                      float(a.get('qty') or 1)))
-    except ValueError as e:
-        return _fail(ApiError(str(e)))
-    except Exception as e:
-        return _fail(e)
-
-
-@contracts_bp.route('/quote/drop', methods=['GET'])
-@jwt_required()
-def quote_drop_api():
-    """Price one drop: ?brand_id&city_id&date&vehicle_id (vehicle optional → estimate)"""
-    try:
-        a = request.args
-        for f in ('brand_id', 'city_id'):
-            if not a.get(f):
-                raise ApiError(f'{f} is required')
-        return _ok(pricing.quote_drop(int(a['brand_id']), int(a['city_id']),
-                                      _parse_date(a.get('date'), 'date', required=False),
-                                      a.get('vehicle_id') or None))
-    except Exception as e:
-        return _fail(e)
-
-
-@contracts_bp.route('/quote/orders', methods=['GET', 'POST'])
-@jwt_required()
-def quote_orders_api():
-    """Price secondary orders: ?order_no=1&order_no=2 or POST {"order_nos": [...]}"""
-    try:
-        nos = (request.get_json(silent=True) or {}).get('order_nos') if request.method == 'POST' \
-            else request.args.getlist('order_no')
-        if not nos:
-            raise ApiError('order_nos is required')
-        if len(nos) > 2000:
-            raise ApiError('At most 2000 orders at a time')
-        data = pricing.quote_secondary_orders(nos)
-        return _ok(data, count=len(data))
-    except Exception as e:
-        return _fail(e)
-
-
 @contracts_bp.route('/quote/plan', methods=['POST'])
 @jwt_required()
 def quote_plan_api():
     """Staged trip plan: {"date": "...", "vehicles": {"<vehicle_id>": ["S-11-2026-1", ...]}}
-    → charges per vehicle as if those orders went on it (nothing saved)."""
+    -> per vehicle: one charge per customer, per trip by the truck's size, as if those orders went on it (nothing saved)."""
     try:
+        from services import distribution_pricing
+        from services.colo_trips import cursor_of
         data = request.get_json(silent=True) or {}
         on = _parse_date(data.get('date'), 'date', required=False)
+        cur = cursor_of(db.session)
         out = {}
         for vehicle_id, numbers in (data.get('vehicles') or {}).items():
             if numbers:
-                out[vehicle_id] = order_charges.quote_plan(vehicle_id, on, numbers)
+                out[vehicle_id] = distribution_pricing.plain(distribution_pricing.plan_charges(cur, vehicle_id, on, numbers))
         return _ok(out)
-    except Exception as e:
-        return _fail(e)
-
-
-@contracts_bp.route('/charges/orders', methods=['POST'])
-@jwt_required()
-def order_charges_api():
-    """Stored charges for secondary orders: {"order_nos": [...]} (recomputed unless final)."""
-    try:
-        nos = (request.get_json(silent=True) or {}).get('order_nos') or []
-        if len(nos) > 2000:
-            raise ApiError('At most 2000 orders at a time')
-        return _ok({str(k): v for k, v in order_charges.charges_for(nos).items()})
     except Exception as e:
         return _fail(e)

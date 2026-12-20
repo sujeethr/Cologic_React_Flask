@@ -103,6 +103,18 @@ def current_primary(order):
 from services.colo_trips import TRIP_DERIVED as _TRIP_DERIVED   # the one trips table (040)
 
 
+def usage_for_trip(session, trip_id):
+    """Rebuild the trip's usage (delivered customers charged per trip, services/distribution_pricing.py) in a savepoint:
+    pricing never blocks operations."""
+    from services import usage
+    from services.colo_trips import cursor_of
+    try:
+        with session.begin_nested():
+            usage.build_for_trip(cursor_of(session), trip_id, 'trip status')
+    except Exception as e:                                       # noqa: BLE001
+        print(f'usage for trip {trip_id} not rebuilt: {e}')
+
+
 def sync_trip(session, trip_id):
     """Move a trip forward from its orders (Planned → Loaded out → Delivered). Never completes
     it (a user does that) and never moves it back past a user's Completed / Cancelled."""
@@ -118,7 +130,7 @@ def sync_trip(session, trip_id):
     new = derived if current is None else max(current, derived)
     if new != current:
         session.execute(text("UPDATE inventory.colo_trips SET status_id = :s WHERE trip_id = :t"), {'s': new, 't': trip_id})
-        # (v1 billing hook removed 2026-12-19: trips are charged through usage, contracting v2)
+    usage_for_trip(session, trip_id)          # a customer is charged once all its orders on the trip are delivered
     return new
 
 

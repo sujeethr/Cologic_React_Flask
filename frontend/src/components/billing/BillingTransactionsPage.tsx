@@ -26,17 +26,11 @@ const BillingTransactionsPage: React.FC = () => {
     return s ? list.data.filter((r) => [r.txn_no, r.brand_name, r.customer_code, r.agreement_code, r.agreement_no, r.note].join(' ').toLowerCase().includes(s)) : list.data;
   }, [list.data, search]);
   const total = shown.filter((r) => r.status !== 'cancelled').reduce((a, r) => a + Number(r.amount || 0), 0);
-  const capture = async () => {
-    setBusy(true);
-    try { const r = await bapi('post', '/capture-trips'); notify(`${r.trips} distribution trip(s) brought up to date`, true); list.reload(); } catch (e) { notify(errMsg(e)); }
-    setBusy(false);
-  };
   return (
     <>
       <PageTitle title="Transactions" hint={<>Every service we give is a transaction on the customer's agreement: <b>contract months</b> (seeded before the month),
         <b> trips</b> (in progress when started, completed when they end) and <b>storage</b> (per day without a contract). Open one to add an add-on we
         performed, send it, or share a UPI QR.</>}>
-        <Button variant="outlined" startIcon={<Sync />} onClick={capture} disabled={busy}>Capture distribution trips</Button>
         <Button variant="contained" startIcon={<Add />} onClick={() => setNewT({ type: 'transport', date: new Date().toISOString().slice(0, 10) })}>New transaction</Button>
       </PageTitle>
       {list.error && <Alert severity="error" sx={{ mb: 2 }}>{list.error}</Alert>}

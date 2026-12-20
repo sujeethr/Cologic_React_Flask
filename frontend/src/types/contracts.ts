@@ -116,26 +116,3 @@ export interface Vehicle {
   contract_id: number | null;
   contract_brand: string | null;
 }
-
-/** What a secondary order (drop) is charged — backend/services/order_charges.py */
-export interface OrderCharge {
-  stage: 'estimate' | 'planned' | 'final';
-  basis: 'included' | 'contract' | 'rate_contract' | 'city_rate' | 'market' | 'not_offered' | 'no_contract' | 'no_item';
-  basis_label: string;
-  service_name: string | null;
-  unit: string | null;
-  qty: number | null;
-  rate: number | null;
-  amount: number | null;
-  city_rate: number | null;
-  discount_perc: number | null;
-  contract_id: number | null;
-  vehicle_id: string | null;
-  vehicle_name?: string | null;
-  trip_id?: number | null;
-  on_date?: string | null;
-  same_drop_as: string | null;
-  warning: string | null;
-  note?: string | null;
-  estimate?: boolean;
-}

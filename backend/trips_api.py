@@ -329,7 +329,15 @@ def trip_detail(trip_id):
     def iso(v):
         return v.isoformat() if hasattr(v, 'isoformat') else v
 
-    charge_total = None   # old price book retired; trips are charged through usage (contracting v2)
+    charge_total = None   # distribution trips: per trip by the truck's size, one charge per customer (distribution_pricing, v2)
+    if kind == 'distribution':
+        try:
+            from services import distribution_pricing
+            from services.colo_trips import cursor_of
+            charge_total = distribution_pricing.plain(distribution_pricing.trip_charges(cursor_of(db.session), trip_id))
+        except Exception as e:                                   # noqa: BLE001
+            db.session.rollback()
+            print(f'⚠️ Could not price trip {trip_id}: {e}')
 
     for coll in (secondary, primary, warehouse):
         for row in coll:
@@ -384,7 +392,7 @@ def complete_trip(trip_id):
              't': trip_id, 'delivered': statuses.DELIVERED})
         db.session.execute(text('UPDATE inventory.colo_trips SET status_id = :s WHERE trip_id = :t'),
                            {'s': statuses.COMPLETED, 't': trip_id})
-        # (v1 billing hook removed 2026-12-19: trips are charged through usage, contracting v2)
+        statuses.usage_for_trip(db.session, trip_id)
         db.session.commit()
         print(f"Trip {trip_id} completed by {user_label(get_jwt_identity())}")
         return jsonify({'isSuccess': True, 'message': f'Trip {trip_id} completed',

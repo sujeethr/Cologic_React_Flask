@@ -115,7 +115,7 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
   const [loadedMode, setLoadedMode] = useState<'brand' | 'invoice' | null>(null); // mode the loaded orders are in
   const [rulesOpen, setRulesOpen] = useState(false);
 
-  // Delivery charges of the staged (not yet committed) plan, per vehicle
+  // Trip charges of the staged (not yet committed) plan, per vehicle (per customer, by the truck's size)
   const [stagedCharges, setStagedCharges] = useState<Map<string, ChargeTotal>>(new Map());
   useEffect(() => {
     const byVehicle: Record<string, string[]> = {};
@@ -138,7 +138,7 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
           if (cancelled) return;
           const m = new Map<string, ChargeTotal>();
           Object.entries(r.data || {}).forEach(([v, c]: [string, any]) =>
-            m.set(v, { amount: c.amount, drops: c.drops, unpriced: c.unpriced }));
+            m.set(v, { amount: c.amount, customers: (c.customers || []).length, unpriced: c.unpriced, included: c.included, truck: c.truck }));
           setStagedCharges(m);
         })
         .catch(() => { if (!cancelled) setStagedCharges(new Map()); });

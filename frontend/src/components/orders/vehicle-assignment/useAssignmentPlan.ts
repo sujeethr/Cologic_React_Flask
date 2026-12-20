@@ -166,7 +166,7 @@ export function useAssignmentPlan() {
           if (cancelled) return;
           const m = new Map<string, ChargeTotal>();
           Object.entries(r.data || {}).forEach(([v, c]: [string, any]) =>
-            m.set(v, { amount: c.amount, drops: c.drops, unpriced: c.unpriced })
+            m.set(v, { amount: c.amount, customers: (c.customers || []).length, unpriced: c.unpriced, included: c.included, truck: c.truck })
           );
           setStagedCharges(m);
         })

@@ -22,7 +22,7 @@ REPORT_TABLES = [
     'cities', 'inventories', 'inventoryjournal', 'trips', 'vehicles',
     # Contract Management (price book)
     'servicecategories', 'serviceitems', 'citypricelist', 'brandpricelist',
-    'brand_contracts', 'brand_contract_lines', 'order_charges', 'status_codes', 'orderjournal', 'planning_rules',
+    'brand_contracts', 'brand_contract_lines', 'status_codes', 'orderjournal', 'planning_rules',
     # New price book (migrations 007-021)
     'price_lookups', 'service_terms', 'billed_reference', 'billed_vs_colo', 'transport_resources', 'transport_addons', 'transport_bundles',
     'transport_bundle_components', 'transport_city_rates', 'transport_agreements', 'transport_agreement_lines',

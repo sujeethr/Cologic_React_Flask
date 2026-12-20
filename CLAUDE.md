@@ -106,7 +106,7 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
 - **Invoice extraction**: Vertex AI `gemini-2.5-flash-lite` (`backend/config/vertex_ai_config.py`;
   2.0-flash was retired); the prompt lives in `inventory.settings` (`VERTEX_SECONDARY_PROMPT`).
 
-- **Old price book** (its screens were retired 2026-12-06; pricing still runs on it until the switch-over): `backend/contracts.py`, `frontend/src/components/contracts/PriceCheckTab.tsx`
+- **Old price book** (screens retired 2026-12-06; nothing prices on it since 2026-12-20; tables dropped at the clean-up): `backend/contracts.py`, `frontend/src/components/contracts/PriceCheckTab.tsx`
   (Items, City Rates, Rate Contracts, Contracts tabs); schema in `migrations/002_price_book.sql`.
   Items have `pricing_type` contract | rate (ad-hoc) | market, a unit, an "over the allowance" ad-hoc
   item and (per-drop items) vehicle types. City rates and rate contracts are dated rows (empty to_date =
@@ -116,12 +116,8 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
   `quote_drop`, `quote_secondary_orders`; API `/contracts/quote/*`; "Price Check" tab). A drop = one
   store + trip + brand; dedicated contract vehicle → included, else per-drop item for the vehicle type
   (4W assumed before a vehicle is assigned) at city rate − rate-contract discount; no rate → warn only.
-  Charges per order: `inventory.order_charges` (local-only, `migrations/003_order_charges.sql`),
-  kept by `backend/services/order_charges.py` (`charges_for`, `trip_totals`, `quote_plan`): recomputed
-  whenever orders are shown, frozen once Delivered/Completed and priced; a synced/replaced order is
-  detected (order_number/status/trip) and recomputed, so syncs need no cleanup. Shown in the Secondary
-  Orders "Charges" column, order view, booking form (estimate), Trip Planning (groups, trips, staged
-  plan via `/contracts/quote/plan`) and the Trips detail. `secondaryorders.cologic_charges` (live, 0) is unused.
+  The per-drop pricing (`services/pricing.py`, `order_charges.py`, table `order_charges`, the per-order Charges column) was removed
+  2026-12-20: distribution is priced on v2 (see "Distribution on v2" below).
 
 - **Store coordinates** (batch job): `backend/geocode_stores.py` + `backend/services/store_geocoding.py`,
   table `inventory.store_geocodes` (`migrations/004_store_geocodes.sql`). Per store: `stores.address` if
@@ -330,6 +326,20 @@ payments PV/ knocked off oldest due first. No TDS / GST yet. A period already ap
 invoicing). `build_for_trip` leaves a trip on an approved vendor bill alone and drops a draft bill holding it. API
 `backend/payables_api.py` at `/api/v1/admin/payables`; screens Billing › Vendor bills (`VendorBillsPage.tsx`) and Vendor accounts
 (`VendorAccountsPage.tsx`). Check `admin_check.py payables`.
+
+## Distribution on v2 (2026-12-20)
+
+Distribution trips are priced **per trip by the truck's size, one charge per customer on the trip** (drops not counted): the intra-city
+trip item (`items.duration = 'TRIP'`) for the truck on the trip date (`vehicle_regn_periods` → `registrations` size + temperature);
+the customer's sell agreement line for it > Rate Card (item × the trip's city, from its warehouse) > not priced (no vehicle / truck /
+item / rate, said in the note). A vehicle dedicated to the customer (`vehicles.agreement_line_id`) = included ₹0 on that line; other
+customers on it still pay. `backend/services/distribution_pricing.py` (`quote`, `trip_charges`, `trip_totals`, `plan_charges`).
+Usage: one main row per customer whose orders on the trip are all delivered (`usage._distribution`; a customer billed by a matched sheet
+row is skipped), rebuilt by `statuses.sync_trip` / Complete trip (`statuses.usage_for_trip`, savepoint) and every sync. Shown in the
+Trips detail (Trip charges per customer), Trip Planning / Vehicle Assignment (trip and staged plan via `POST /contracts/quote/plan`).
+Migration 047 dropped `order_charges` (backup `db_backups/cologictest_before_drop_order_charges_20261220.dump`). Check
+`tools/distribution_check.py`. **No December distribution vehicle has a truck recorded yet**: they price once trucks are added
+on Admin › Vehicles.
 
 ## Known gaps / ideas not done yet
 

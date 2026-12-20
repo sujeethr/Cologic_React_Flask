@@ -664,58 +664,7 @@ def on_transport_trip_ended(tid, user=None):
     return txn
 
 
-# ------------------------------------------------------------------ 2b. distribution trips (inventory.trips)
-def capture_distribution_trip(trip_id, user=None):
-    """Draft per customer when the trip is loaded out (status 40+), completed when delivered (50+), cancelled at 90.
-    Drops are priced by the order charges (the old price book until the switch-over). Trips before BILLING_START_DATE are left alone."""
-    t = one('SELECT trip_id, trip_date, warehouse_id, status_id, trip_vehicle_id FROM inventory.trips WHERE trip_id = :t', t=trip_id)
-    if not t or t['status_id'] is None or t['status_id'] < 40 or not t['trip_date'] or t['trip_date'].date() < billing_start():
-        return []
-    from services import order_charges   # late import: order_charges imports pricing / models
-    orders = rows("""SELECT order_no, order_number, order_brand AS brand_id FROM inventory.secondaryorders WHERE trip_assigned = :t ORDER BY order_no""",
-                  t=trip_id)
-    if not orders:
-        return []
-    charges = order_charges.charges_for([o['order_no'] for o in orders], commit=False)
-    on = t['trip_date'].date()
-    wh = t['warehouse_id']
-    city = city_of(wh) if wh else None
-    status = 'cancelled' if t['status_id'] == 90 else 'completed' if t['status_id'] >= 50 else 'draft'
-    ids = []
-    for brand in sorted({o['brand_id'] for o in orders}):
-        r = q("""SELECT txn_id FROM inventory.transport_txns WHERE source = 'distribution_trip' AND trip_id = :t AND brand_id = :b""",
-              t=trip_id, b=brand).first()
-        if r:
-            txn = r[0]
-            q("DELETE FROM inventory.transport_txn_lines WHERE txn_id = :x AND line_kind = 'drop'", x=txn)
-        else:
-            ag = agreement_for('transport', brand, wh, city, user=user)
-            txn = create_txn('transport', source='distribution_trip', brand_id=brand, agreement_id=ag, city_id=city, warehouse_id=wh,
-                             period_month=month_start(on), service_date=on, trip_id=trip_id,
-                             note=f"Trip {trip_id} · {t['trip_vehicle_id'] or ''}".strip(' ·'), user=user)
-        for o in (o for o in orders if o['brand_id'] == brand):
-            c = charges.get(o['order_no']) or {}
-            shared = c.get('same_drop_as')
-            amt = 0 if shared or c.get('amount') is None else c['amount']
-            desc = f"Drop · order {o['order_number']}" + (f" (same drop as {shared})" if shared else '') + \
-                (f" · {c['basis_label']}" if c.get('basis_label') else '') + (' · not priced' if c.get('amount') is None and not shared else '')
-            add_line('transport', txn, line_kind='drop', description=desc, qty=1, rate=amt, amount=amt, unit='drop',
-                     rate_source='included' if c.get('basis') == 'included' else 'city_card' if c.get('basis') == 'city_rate'
-                     else 'agreement' if c.get('basis') in ('contract', 'rate_contract') else 'manual', ref=o['order_number'], user=user)
-        set_status('transport', txn, status, user)
-        ids.append(txn)
-    q('UPDATE inventory.trips SET txn_ids = :ids WHERE trip_id = :t', ids=ids, t=trip_id)
-    return ids
-
-
-def capture_distribution_trips(since=None, user=None):
-    """Bring every distribution trip from the billing start date (loaded out or later) up to date."""
-    since = since or billing_start()
-    done = 0
-    for (tid,) in q('SELECT trip_id FROM inventory.trips WHERE trip_date >= :s AND status_id >= 40 ORDER BY trip_id', s=since).fetchall():
-        if capture_distribution_trip(tid, user):
-            done += 1
-    return done
+# (2b. distribution trips: removed 2026-12-20 with the per-drop price book; distribution trips are charged through usage, v2)
 
 
 # ------------------------------------------------------------------ 3. storage: inward / outward

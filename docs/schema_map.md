@@ -28,14 +28,14 @@ Local-only columns on live tables (kept by the syncs): `status_id` on secondaryo
 
 | Area | Tables | Replaced by |
 |---|---|---|
-| First price book | serviceitems, servicecategories, citypricelist, brandpricelist, brand_contracts, brand_contract_lines, order_charges | items, rate_card, agreements, usage |
+| First price book | serviceitems, servicecategories, citypricelist, brandpricelist, brand_contracts, brand_contract_lines (order_charges dropped 2026-12-20, migration 047) | items, rate_card, agreements, usage |
 | v1 catalogue | price_lookups, service_terms, transport_resources, warehouse_resources, transport_bundles, transport_bundle_components, warehouse_bundles, warehouse_bundle_components, transport_addons, warehouse_addons, transport_city_rates, warehouse_city_rates, storage_capacity | vehicle_types, items, item_addons, rate_card |
 | v1 agreements | transport_agreements, transport_agreement_lines, warehouse_agreements, warehouse_agreement_lines, agreement_books | agreements, agreement_lines, agreement_line_prices |
 | v1 billing | transport_txns, transport_txn_lines, storage_txns, storage_txn_lines, material_movements; columns `colo_trips.txn_id`, `trips.txn_ids` (emptied 19 Dec 2026, migration 040) | usage, invoices, invoice_lines |
 | Trip Board pricing (on v2 since 043; tables kept until quotes move to v2 quotes) | transport_quotes, transport_quote_lines, transport_quote_history, transport_rate_decisions, transport_trip_charges; pricing columns of colo_trips (quoted_rate, all_inclusive, extras_billed, bill_value, cost, margin, rate_gap_pct, rate_approval, rate_reason) | quotes, quote_lines, approvals, usage |
 | Reference / old fleet | billed_reference + view billed_vs_colo (October bills), fleet_vehicles | — / registrations |
 
-Code that only serves B goes with it: `backend/contracts.py`, `services/pricing.py`, `services/order_charges.py`,
+Code that only serves B goes with it: `backend/contracts.py`, (`services/pricing.py`, `services/order_charges.py` deleted 2026-12-20),
 `services/agreement_import.py`, `services/october_form.py`, the v1 parts of `billing.py`, `transport_api.py` (pricing) and
 `admin_api.py`, PriceCheckTab and the v1 Price Book / Agmt & Contracts tabs.
 

@@ -16,16 +16,16 @@ export interface PendingOrder {
   invoice_id?: string;
   invoice_amount?: number;
   invoice_date?: string;
-  charge?: import('../types/contracts').OrderCharge | null;
 }
 
 /** Charge totals for a group of drops (brand group, trip or staged plan). */
+/** Trip charges (contracting v2, distribution_pricing.py): per trip by the truck's size, one charge per customer. */
 export interface ChargeTotal {
   amount: number;
-  unpriced: number;
-  drops?: number;
-  included?: number;
-  priced?: boolean;
+  unpriced: number;      // customers without a price (no truck / item / rate)
+  customers?: number;
+  included?: number;     // customers on a vehicle dedicated to them
+  truck?: string | null;
 }
 
 export interface BrandGroup {

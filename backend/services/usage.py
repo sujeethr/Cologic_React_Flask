@@ -244,7 +244,47 @@ def _build(cur, trip_id, user):
     rows = list(row.get('matched_rows') or [])                    # sheet rows matched onto this (distribution) trip
     if t['source'] == 'excel' and t['status_id'] != 90 and t['dup_status'] != 'open' and row.get('row'):
         rows.append(row)
-    return sum(1 for r in rows if _sheet_row(cur, t, r, user))
+    n = sum(1 for r in rows if _sheet_row(cur, t, r, user))
+    if t['kind'] == 'distribution' and t['status_id'] != 90:
+        n += _distribution(cur, t, {r.get('party_id') for r in rows if r.get('party_id')}, user)
+    return n
+
+
+def _distribution(cur, t, sheet_parties, user):
+    """A distribution trip: one usage row per customer whose orders on it are delivered, priced per trip by vehicle size
+    (services/distribution_pricing.py); a customer billed by a matched trip-sheet row is not charged twice."""
+    from services import distribution_pricing as dp
+    trip = _one(cur, dp.TRIP_SQL, t=t['trip_id'])
+    day = trip['trip_date'].date() if hasattr(trip['trip_date'], 'date') else trip['trip_date']
+    tr = dp.truck(cur, t['trip_vehicle_id'], day)
+    n = 0
+    for c in dp.trip_customers(cur, t['trip_id']):
+        if not c['delivered'] or c['party_id'] in sheet_parties or not c['party_id']:
+            continue
+        q = dp.quote(cur, c['party_id'], trip['city_id'], t['trip_vehicle_id'], day)
+        src = {'included': 'agreement', 'agreement': 'agreement', 'rate_card': 'rate_card'}.get(q['basis'], 'none')
+        _insert(cur, usage_date=day, party_id=c['party_id'], item_id=q['item_id'], qty=1, unit='TRIP', source_type='trip',
+                trip_id=t['trip_id'], description=f"Distribution trip {t['trip_no'] or t['trip_id']} · {c['drops']} drop{'s' if c['drops'] != 1 else ''}"
+                + (f" · {q['truck']}" if q['truck'] else ''),
+                sell_line_id=q['sell_line_id'], sell_rate=q['rate'], sell_amount=q['amount'], rate_source=src,
+                book_note=q['warning'], vendor_id=t['vendor_id'] or (tr or {}).get('owner_vendor_id'), vehicleid=t['trip_vehicle_id'],
+                note=None if q['amount'] is not None else q['basis_label'], created_by=user)
+        n += 1
+    return n
+
+
+def build_distribution_trips(cur, since, user=None):
+    """Rebuild usage of every distribution trip from `since` (syncs; a trip on an issued invoice / approved bill is left alone)."""
+    cur.execute("""SELECT trip_id FROM inventory.colo_trips WHERE kind = 'distribution' AND trip_date >= %s ORDER BY trip_id""", (since,))
+    out = {'trips': 0, 'usage rows': 0, 'left alone (invoiced)': 0}
+    for (tid,) in cur.fetchall():
+        n = build_for_trip(cur, tid, user)
+        if n is None:
+            out['left alone (invoiced)'] += 1
+        elif n:
+            out['trips'] += 1
+            out['usage rows'] += n
+    return out
 
 
 def build_sheet_trips(cur, user=None):

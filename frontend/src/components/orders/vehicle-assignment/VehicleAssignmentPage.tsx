@@ -338,7 +338,7 @@ const VehicleAssignmentPage: React.FC<Props> = ({ onOpenClassic }) => {
             icon={<CurrencyRupee />}
             label="Plan charges (estimate)"
             value={stagedOrders ? rupees(planCharges.amount) : '—'}
-            hint={planCharges.unpriced ? `${planCharges.unpriced} drop${planCharges.unpriced === 1 ? '' : 's'} without a rate` : 'from Contract Management'}
+            hint={planCharges.unpriced ? `${planCharges.unpriced} customer charge${planCharges.unpriced === 1 ? '' : 's'} not priced` : 'per trip by truck size, per customer'}
             tone="warning.main"
           />
         </Stack>
@@ -530,7 +530,7 @@ const VehicleAssignmentPage: React.FC<Props> = ({ onOpenClassic }) => {
               </Typography>
               <Typography variant="caption" sx={{ opacity: 0.75 }}>
                 {stagedUnits.toLocaleString('en-IN')} units · ≈ {rupees(planCharges.amount)}
-                {planCharges.unpriced ? ` · ${planCharges.unpriced} without a rate` : ''} · not saved yet
+                {planCharges.unpriced ? ` · ${planCharges.unpriced} not priced` : ''} · not saved yet
               </Typography>
             </Box>
             <Button size="small" onClick={p.clearStaging} disabled={p.committing} sx={{ color: 'grey.300', textTransform: 'none' }}>

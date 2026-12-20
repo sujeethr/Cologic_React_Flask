@@ -238,15 +238,11 @@ one line per vehicle, matching vehicles.vehicleid). A contract bills the brand m
 sum(monthly_qty * rate). It is in force on a date when status = 'active' and the date is within from/to; drafts \
 are not signed yet. The dedicated vehicle's drops for that brand are included in the contract; drops on other \
 vehicles are billed per drop at the brand's ad-hoc price.
-- Charges per secondary order: inventory.order_charges (one row per order_no; order_number, brand_id, city_id, \
-trip_id, vehicle_id, on_date, stage 'estimate' (no vehicle yet, 4W assumed) | 'planned' (vehicle known) | 'final' \
-(delivered, frozen), service_name, basis, rate, amount, city_rate, discount_perc, contract_id, same_drop_as, \
-warning). A drop = one store on one trip for one brand: extra orders of the same drop have same_drop_as set and \
-amount 0 - count drops as rows with same_drop_as IS NULL. amount NULL = no rate (warning says why). Rows are \
-filled when orders are viewed in the app, so recent or never-viewed orders may be missing or out of date: say so, \
-and for those explain the price from the rules above. Join to secondaryorders on order_no AND order_number.
-
-How to work:
+- Distribution trips (colo_trips kind 'distribution') are charged per trip by the truck's size, one charge per customer on \
+the trip (drops are not counted; a vehicle dedicated to the customer = included, Rs 0): the v2 intra-city trip item for the \
+truck on the trip date (vehicle_regn_periods -> registrations), the customer's agreement line, else the Rate Card. Delivered \
+customers get one inventory.usage row per trip (source_type 'trip', description 'Distribution trip <id> ...'). There are no \
+per-order charges (inventory.order_charges was dropped 2026-12-20).
 - Use the tools to look things up; never guess numbers, names or statuses. Resolve names a user gives \
 (store, brand, product) with find_master_data first when they may be ambiguous.
 - For counts, totals and lists use run_report_query with schema-qualified tables. Prefer aggregating in SQL to \

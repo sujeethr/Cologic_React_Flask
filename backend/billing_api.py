@@ -342,10 +342,3 @@ def revenue():
     return _ok({'current': cur, 'previous': {'month': prev['month'], 'total': prev['total'], 'days': prev['days']}})
 
 
-@billing_bp.route('/capture-trips', methods=['POST'])
-@jwt_required()
-@handled
-def capture_trips():
-    n = run(B.capture_distribution_trips, None, who())
-    db.session.commit()
-    return _ok({'trips': n})

@@ -52,7 +52,6 @@ import RouteOptimizationModal from './RouteOptimizationModal';
 import InvoiceUploader from '../InvoiceUploader';
 import InvoiceProcessor from './InvoiceProcessor';
 import OrderViewDialog from './OrderViewDialog';
-import ChargeCell from './ChargeInfo';
 import OrderJournalDialog, { JournalTarget } from './OrderJournalDialog';
 
 // Resizable Table Cell Component
@@ -661,12 +660,6 @@ const SecondaryOrders: React.FC = () => {
                     Amount
                   </ResizableTableCell>
                   <ResizableTableCell
-                    width={columnWidths.cologic_charges}
-                    onResize={(width) => handleColumnResize('cologic_charges', width)}
-                  >
-                    Charges
-                  </ResizableTableCell>
-                  <ResizableTableCell
                     width={columnWidths.driver}
                     onResize={(width) => handleColumnResize('driver', width)}
                     sortable
@@ -738,7 +731,7 @@ const SecondaryOrders: React.FC = () => {
               <TableBody>
                 {loading ? (
                   <TableRow>
-                    <TableCell colSpan={14} align="center" sx={{ py: 4 }}>
+                    <TableCell colSpan={13} align="center" sx={{ py: 4 }}>
                       <CircularProgress size={32} />
                       <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
                         Loading orders...
@@ -747,7 +740,7 @@ const SecondaryOrders: React.FC = () => {
                   </TableRow>
                 ) : filteredOrders.length === 0 ? (
                   <TableRow>
-                    <TableCell colSpan={14} align="center" sx={{ py: 4 }}>
+                    <TableCell colSpan={13} align="center" sx={{ py: 4 }}>
                       <Typography variant="body2" color="text.secondary">
                         No orders found
                       </Typography>
@@ -791,9 +784,6 @@ const SecondaryOrders: React.FC = () => {
                       </TableCell>
                       <TableCell align="right" sx={{ fontSize: '0.8rem', fontWeight: 500 }}>
                         {order.invoice_amount || '-'}
-                      </TableCell>
-                      <TableCell align="right" sx={{ fontSize: '0.8rem', fontWeight: 500 }}>
-                        <ChargeCell charge={order.charge} />
                       </TableCell>
                       <TableCell sx={{ fontSize: '0.8rem' }}>
                         {order.driver && order.driver !== '-' ? (

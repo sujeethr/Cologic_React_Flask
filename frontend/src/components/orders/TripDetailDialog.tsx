@@ -23,7 +23,6 @@ import {
 import { Close as CloseIcon, Map as MapIcon, LocalShipping as TruckIcon } from '@mui/icons-material';
 import OrderJournalDialog, { JournalTarget } from './OrderJournalDialog';
 import RouteOptimizationModal from './RouteOptimizationModal';
-import ChargeCell from './ChargeInfo';
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api/v1';
 
@@ -229,12 +228,48 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
                 )}
                 {trip.totals.charges && (
                   <Chip color={trip.totals.charges.unpriced ? 'warning' : 'success'} variant="outlined"
-                    label={`Delivery charges ₹${Number(trip.totals.charges.amount).toLocaleString('en-IN')} · ${trip.totals.charges.drops} drops`
-                      + (trip.totals.charges.included ? ` · ${trip.totals.charges.included} in contract` : '')
-                      + (trip.totals.charges.unpriced ? ` · ${trip.totals.charges.unpriced} without a rate` : '')} />
+                    label={`Trip charges ₹${Number(trip.totals.charges.amount).toLocaleString('en-IN')} · ${trip.totals.charges.customers.length} customer${trip.totals.charges.customers.length === 1 ? '' : 's'}`
+                      + (trip.totals.charges.included ? ` · ${trip.totals.charges.included} dedicated` : '')
+                      + (trip.totals.charges.unpriced ? ` · ${trip.totals.charges.unpriced} not priced` : '')} />
                 )}
                 <Chip variant="outlined" label={`${trip.warehouse_orders.length} warehouse orders`} />
               </Stack>
+
+              {trip.totals.charges && trip.totals.charges.customers.length > 0 && (
+                <Section title="Trip charges (per customer, by the truck's size)" count={trip.totals.charges.customers.length}>
+                  <Table size="small">
+                    <TableHead>
+                      <TableRow>
+                        <TableCell>Customer</TableCell>
+                        <TableCell align="right">Orders</TableCell>
+                        <TableCell align="right">Drops</TableCell>
+                        <TableCell>Billed as</TableCell>
+                        <TableCell>From</TableCell>
+                        <TableCell align="right">Charge (₹)</TableCell>
+                        <TableCell>Delivered</TableCell>
+                      </TableRow>
+                    </TableHead>
+                    <TableBody>
+                      {trip.totals.charges.customers.map((c: any) => (
+                        <TableRow key={c.party_id}>
+                          <TableCell sx={{ fontSize: '0.8rem' }}>{c.name}</TableCell>
+                          <TableCell align="right">{c.orders}</TableCell>
+                          <TableCell align="right">{c.drops}</TableCell>
+                          <TableCell sx={{ fontSize: '0.8rem' }}>{c.item_name || '-'}</TableCell>
+                          <TableCell sx={{ fontSize: '0.8rem' }}>
+                            <Tooltip title={c.warning || ''}><span>{c.basis_label}</span></Tooltip>
+                          </TableCell>
+                          <TableCell align="right">{c.amount != null ? num(c.amount) : <Typography variant="caption" color="warning.main">not priced</Typography>}</TableCell>
+                          <TableCell sx={{ fontSize: '0.8rem' }}>{c.delivered ? 'yes (in usage)' : 'not yet'}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  {trip.totals.charges.truck && (
+                    <Typography variant="caption" color="text.secondary" sx={{ px: 1 }}>Truck: {trip.totals.charges.truck}</Typography>
+                  )}
+                </Section>
+              )}
 
               <Section title="Secondary orders" count={trip.secondary_orders.length}>
                 <Table size="small">
@@ -248,7 +283,6 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
                       <TableCell align="right">Qty</TableCell>
                       <TableCell>Invoice</TableCell>
                       <TableCell align="right">Amount (₹)</TableCell>
-                      <TableCell align="right">Charge</TableCell>
                       <TableCell>Booked</TableCell>
                     </TableRow>
                   </TableHead>
@@ -274,7 +308,6 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
                         <TableCell align="right">{num(o.quantity)}</TableCell>
                         <TableCell sx={{ fontSize: '0.8rem' }}>{o.invoice_id || '-'}</TableCell>
                         <TableCell align="right">{num(o.invoice_amount)}</TableCell>
-                        <TableCell align="right"><ChargeCell charge={o.charge} /></TableCell>
                         <TableCell sx={{ fontSize: '0.8rem' }}>{fmtTripDate(o.booking_date)}</TableCell>
                       </TableRow>
                     ))}
