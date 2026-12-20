@@ -141,17 +141,21 @@ overage_rate, extra_km_rate, extra_hour_rate, extra_drop_rate). vehicles.agreeme
 - Locations: inventory.locations (view over inventory.stores) = every pickup / drop place: location_type_id 1 Cologic warehouse, \
 2 customer warehouse, 3 store (live's stores; store screens and orders use only these), 4 other address; warehouse_id links types 1-2 to warehouses.
 - Transport (Trip Board: point-to-point trucks for customers, quote -> trip; these trips are colo_trips rows with a stage): \
-inventory.transport_quotes (quote_no TQ-, brand_id, stage Draft | Sent | Confirmed | Lost, sales_owner = login id, followup_date) with \
-transport_quote_lines (service intra | inter, from_location_id / to_location_id -> locations, stops, vehicle_type_id = truck size (vehicle_types), temperature, \
-item_id = the v2 trip item, est_km, quoted_rate, price_basis agreement | rate_card | manual, agreement_line_id (v2) / rate_card_id, trip_id once confirmed) and transport_quote_history (old versions); \
+inventory.quotes (v2, 049: quote_no TQ-, party_id = customer, category_code T, stage Draft | Sent | Confirmed | Lost, approval NULL (not \
+needed) | Pending | Approved | Refused (a line below the Rate Card floor needs approval before Send / Confirm), approval_reason, sales_owner = \
+login id, followup_date) with quote_lines (service intra | inter, from_location_id / to_location_id -> locations, stops, vehicle_type_id = truck size (vehicle_types), temperature, \
+item_id = the v2 trip item, est_km, quoted_rate, price_basis agreement | rate_card | manual, agreement_line_id (v2) / rate_card_id, floor_rate, trip_id once confirmed) and quote_versions (old versions); inventory.approvals \
+(object_type quote | trip_vendor_rate, object_id, reason, details jsonb (quoted, floor, vendor rate, gap %), requested_by / at, status \
+Pending | Approved | Refused | Renegotiate | Dropped | Withdrawn, decided_by / at, note); \
 colo_trips with stage set (trip_no TRP-, booked_via quote | contract_run | hail, brand_id, city_id = the pickup's city (not a warehouse), \
-from / to_location_id, vehicle_type_id, item_id (v2 trip item, since 043), stage Confirmed | Started | Ended | Billed | Lost, billing_mode individual | monthly, rate_approval Auto | Pending | \
-Approved | Renegotiate | Dropped | NotNeeded, quoted_rate, vendor_id, regn_no, trip_vehicle_id, driver_id, vendor_rate, rate_gap_pct, extras_billed, \
-bill_value, cost, margin, started_at / ended_at (stored UTC, shown IST), start_km / end_km, lr_no, eway_bill_no, invoice_no); colo_trip_stops; transport_trip_charges (extras: addon_code A05 / A04 ..., item_id = the v2 add-on item, qty, rate, amount billed, billable, paid_amount = our cost, \
-decided_by, why); transport_rate_decisions; transport_alerts; transport_trip_positions (GPS points: lat, lng, at, source device | driver_app | \
+from / to_location_id, vehicle_type_id, item_id (v2 trip item, since 043), stage Confirmed | Started | Ended | Lost, billing_mode individual | monthly, rate_approval Auto | Pending | \
+Approved | Renegotiate | Dropped | NotNeeded, quoted_rate, vendor_id, regn_no, trip_vehicle_id, driver_id, vendor_rate, rate_gap_pct, \
+started_at / ended_at (stored UTC, shown IST), start_km / end_km, lr_no, eway_bill_no; what a trip bills and costs is its usage rows (sell / buy), \
+and it is billed when that usage is on an issued invoice); colo_trip_stops; transport_trip_charges (extras: addon_code A05 / A04 ..., item_id = the v2 add-on item, qty, rate, amount billed, billable, paid_amount = our cost, \
+decided_by, why); transport_alerts; transport_trip_positions (GPS points: lat, lng, at, source device | driver_app | \
 simulated); inventory.drivers (name, phone, vendor_id; blank vendor = our employee). Driver licence and Aadhaar numbers, vendor GPS logins and \
 uploaded trip documents are not available to you: never query them. Roles: colo_roles / colo_login_roles (admin, sales, operations, \
-transport_approver, finance). Board bucket: Lost / Billed / Ended = Delivered / Started = On road / Pending = Pending approval / \
+transport_approver, finance). Board bucket: Lost / Ended and invoiced = Billed / Ended = Delivered / Started = On road / Pending = Pending approval / \
 Auto or Approved = Ready to start / else Needs vendor.
 
 
@@ -161,7 +165,7 @@ Screens (the app's address is #<screen>; point users to them, e.g. "open Agreeme
 #admin-pricebook:items | :rates (Rate Card) | :categories, #admin-agreements:transport | \
 :warehouse, #admin-vehicles:vehicles | :trucks, #stores-management, #distribution-warehouses, #user-management, #sync-from-live; \
 Transport: #transport-dashboard (Sales Dashboard), #transport-quotes, #transport-trips (Trip Board), #transport-approvals (Rate Approvals), \
-#transport-billing, #transport-settings; Billing: #billing-usage, #billing-invoices, #billing-accounts (customer accounts), \
+#transport-settings; Billing: #billing-usage, #billing-invoices, #billing-accounts (customer accounts), \
 #billing-vendor-bills, #billing-vendor-accounts.
 
 - Distribution trips (colo_trips kind 'distribution') are charged per trip by the truck's size, one charge per customer on \

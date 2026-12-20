@@ -5,8 +5,6 @@
 Everything runs inside one outer transaction that is rolled back at the end; the app's own commits and rollbacks become
 savepoints (join_transaction_mode='create_savepoint'), so a refused action rolls back only itself, as in real use.
 """
-import csv
-import io
 import os
 import sys
 from datetime import timedelta
@@ -164,11 +162,12 @@ def run():
     qt = admin('post', '/quotes', {'quote_id': qid, 'brand_id': bid, 'lines': [line, dict(line, quantity='20 pallets')],
                                    'change_note': 'qty', 'followup_date': (now_utc().date() - timedelta(days=2)).isoformat()})
     check(len(qt['history']) == 1 and qt['history'][0]['version_no'] == 1, 'history shows version 1')
+    check(qt['approval'] is None and qt['party_id'] == bid, 'well above the floor: no approval needed; v2 quote (party_id)')
     admin('post', f'/quotes/{qid}/stage', {'stage': 'Sent'})
     admin('post', f'/quotes/{qid}/stage', {'stage': 'Lost'}, 400)
     conf = admin('post', f'/quotes/{qid}/confirm')
     check(len(conf['trip_nos']) == 2 and all(n.startswith('TRP-') for n in conf['trip_nos']), f"2 trips {conf['trip_nos']}")
-    trips = sql("""SELECT t.trip_id FROM inventory.colo_trips t JOIN inventory.transport_quote_lines l ON l.line_id = t.quote_line_id
+    trips = sql("""SELECT t.trip_id FROM inventory.colo_trips t JOIN inventory.quote_lines l ON l.line_id = t.quote_line_id
                     WHERE l.quote_id = :q ORDER BY t.trip_id""", q=qid).scalars().all()
     t1, t2 = trips
     board = admin('get', '/trips?bucket=Needs%20vendor')
@@ -177,6 +176,35 @@ def run():
     check(n_conf == 2, '2 Confirmed alerts')
     check(admin('get', f'/trips/{t1}')['city_name'] == 'Mumbai', "trip city = the pickup's city")
     check(admin('get', f'/trips/{t1}')['item_code'] == 'T-INTRA-T-14FT-F', 'the trip is billed as the v2 trip item')
+
+    print('--- 2b. quote below the Rate Card floor (v2 approvals)')
+    sql("""UPDATE inventory.rate_card SET floor_rate = 8000 WHERE item_id = :i AND city_id = :c AND vehicle_type_id IS NULL
+            AND CURRENT_DATE BETWEEN from_date AND COALESCE(to_date, '9999-12-31')""", i=item('T-INTRA-T-14FT-F'), c=city)
+    db.session.commit()
+    low = dict(line, quoted_rate=7500, price_basis='rate_card')
+    fq = admin('post', '/quotes', {'brand_id': bid, 'lines': [low]})
+    fid = fq['quote_id']
+    check(fq['approval'] == 'Pending' and fq['lines'][0]['floor_rate'] == 8000 and 'floor' in fq['approval_reason'],
+          f"7500 below the 8000 floor -> Pending ({fq['approval_reason']})")
+    admin('post', f'/quotes/{fid}/stage', {'stage': 'Sent'}, 400)                          # not before approval
+    admin('post', f'/quotes/{fid}/confirm', None, 400)
+    check(any(x['quote_id'] == fid for x in admin('get', '/approvals')['quotes']), 'listed in Rate Approvals')
+    other('post', '/approvals/decide', {'quote_id': fid, 'decision': 'Approved'}, 403)
+    admin('post', '/approvals/decide', {'quote_id': fid, 'decision': 'Refused'}, 400)      # reason needed
+    rf = admin('post', '/approvals/decide', {'quote_id': fid, 'decision': 'Refused', 'note': 'too low'})
+    check(rf['approval'] == 'Refused', 'refused')
+    admin('post', f'/quotes/{fid}/stage', {'stage': 'Sent'}, 400)                          # refused: change it first
+    fq = admin('post', '/quotes', {'quote_id': fid, 'brand_id': bid, 'lines': [dict(low, quoted_rate=7800)]})
+    check(fq['approval'] == 'Pending', 'edited -> asks again')
+    ok = admin('post', '/approvals/decide', {'quote_id': fid, 'decision': 'Approved'})
+    check(ok['approval'] == 'Approved', 'approved')
+    fq = admin('post', '/quotes', {'quote_id': fid, 'brand_id': bid, 'lines': [dict(low, quoted_rate=7800)], 'change_note': 'same'})
+    check(fq['approval'] == 'Approved', 'saved again unchanged: stays approved')
+    admin('post', f'/quotes/{fid}/stage', {'stage': 'Sent'})
+    ag_q = admin('post', '/quotes', {'brand_id': bid, 'lines': [dict(low, price_basis='agreement')]})
+    check(ag_q['approval'] is None, 'a line priced on the customer agreement needs no floor approval')
+    check(sql("SELECT count(*) FROM inventory.approvals WHERE object_type = 'quote' AND object_id = :q", q=fid).scalar() == 2,
+          'approvals log: the refused request and the approved one')
 
     print('--- 3. rates')
     vendor = sql('SELECT vendor_id FROM inventory.vendors WHERE active ORDER BY vendor_id LIMIT 1').scalar()
@@ -252,22 +280,23 @@ def run():
     check(ew['eway_bill_no'] == '341012345678' and ew['eway_valid_until'], f"recorded, valid until {ew['eway_valid_until']}")
     admin('post', f'/trips/{t2}/eway', {'action': 'verify'}, 400)                         # API not set up: plain refusal
 
-    print('--- 7. billing')
-    sql("UPDATE inventory.colo_trips SET billing_note = '=HYPERLINK(1)' WHERE trip_id = :t", t=t1)
+    print('--- 7. billed through the customer invoice (v2)')
+    from services import invoicing
+    month = sql('SELECT to_char(trip_date, \'YYYY-MM\') FROM inventory.colo_trips WHERE trip_id = :t', t=t1).scalar()
+    invoicing.build_month(month, bid, 'check')
+    iid = sql("""SELECT DISTINCT il.invoice_id FROM inventory.usage u JOIN inventory.invoice_lines il ON il.line_id = u.invoice_line_id
+                  WHERE u.trip_id = :t AND u.parent_usage_id IS NULL""", t=t1).scalar()
+    check(iid is not None, 'the ended trip is on the draft invoice')
+    tb = admin('get', f'/trips/{t1}')
+    check(tb['bucket'] == 'Delivered' and not tb['billed'] and tb['bill_value'] == e2['bill_value'],
+          f"draft invoice: still Delivered; bill value {tb['bill_value']} from usage")
+    invoicing.issue(iid, now_utc().astimezone(IST).date(), 'check')
     db.session.commit()
-    r = admin('get', f'/billing/export?show=ToBill&trip_ids={t1}', raw=True)
-    body = r.data.decode('utf-8')
-    rows_ = list(csv.reader(io.StringIO(body.lstrip('﻿'))))
-    check(body.startswith('﻿') and rows_[0][0] == 'Trip no' and len(rows_[0]) == 31, 'CSV: BOM and the 31 columns')
-    check(len(rows_) == 2 and rows_[1][-1].startswith("'="), 'CSV: a note starting with = is escaped')
-    admin('post', '/billing/mark-billed', {'trip_ids': [t1], 'invoice_no': ''}, 400)
-    fut = (now_utc().astimezone(IST).date() + timedelta(days=2)).isoformat()
-    admin('post', '/billing/mark-billed', {'trip_ids': [t1], 'invoice_no': 'INV-1', 'invoice_date': fut}, 400)
-    admin('post', '/billing/mark-billed', {'trip_ids': [t1, t2], 'invoice_no': 'INV-1'}, 400)   # t2 not ended: all rolled back
-    check(sql('SELECT stage FROM inventory.colo_trips WHERE trip_id = :t', t=t1).scalar() == 'Ended', 'batch rolled back')
-    admin('post', '/billing/mark-billed', {'trip_ids': [t1], 'invoice_no': 'INV-1'})
-    admin('post', '/billing/mark-billed', {'trip_ids': [t1], 'invoice_no': 'INV-2'}, 400)       # not twice
-    check(any(x['trip_id'] == t1 for x in admin('get', '/billing?show=Billed&search=INV-1')), 'listed under Billed')
+    tb = admin('get', f'/trips/{t1}')
+    check(tb['bucket'] == 'Billed' and tb['invoice_no'] and tb['invoice_no'].startswith('CL/'), f"issued -> Billed on {tb['invoice_no']}")
+    check(tb['margin'] == round(tb['bill_value'] - tb['cost'], 2), f"margin {tb['margin']} = bill - cost (usage)")
+    admin('post', f'/trips/{t1}/end', dict(ext, waiting_hours=5), 400)                        # billed: no more corrections
+    admin('post', f'/trips/{t1}/eway', {'action': 'record', 'eway_bill_no': '341012345679'}, 400)
 
     print('--- 8. dashboard')
     dash = admin('get', '/dashboard?days=30')
@@ -295,12 +324,12 @@ def run():
 
     print('--- 10. access')
     admin('post', '/settings', {'TRANSPORT_ENFORCE_SCREEN_ROLES': True})
-    for path in ('/quotes', '/trips', '/approvals', '/billing', '/dashboard', '/settings'):
+    for path in ('/quotes', '/trips', '/approvals', '/dashboard', '/settings'):
         other('get', path, expect=403)
     admin('get', '/quotes')
     admin('post', '/settings/roles', {'login_id': 3, 'role_code': 'sales'})
     other('get', '/quotes')
-    other('get', '/billing', expect=403)
+    other('get', '/trips', expect=403)
     admin('post', '/settings/roles', {'login_id': 2, 'role_code': 'admin', 'grant': False}, 400)
 
 

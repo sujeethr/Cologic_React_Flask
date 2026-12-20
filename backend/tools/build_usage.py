@@ -28,7 +28,7 @@ def main():
     try:
         cur = c.cursor()
         print('Sheet trips:', usage.build_sheet_trips(cur, 'build_usage tool'))
-        cur.execute("SELECT trip_id FROM inventory.colo_trips WHERE stage IN ('Ended', 'Billed')")
+        cur.execute("SELECT trip_id FROM inventory.colo_trips WHERE stage = 'Ended'")
         tb = [usage.build_for_trip(cur, t, 'build_usage tool') for (t,) in cur.fetchall()]
         print(f'Trip Board trips: {len(tb)}')
         cur.execute("""SELECT count(*) FILTER (WHERE parent_usage_id IS NULL), count(*) FILTER (WHERE parent_usage_id IS NOT NULL),

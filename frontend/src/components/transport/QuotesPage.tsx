@@ -53,7 +53,7 @@ const QuotesPage: React.FC = () => {
                   <TableCell><b>{r.quote_no}</b></TableCell>
                   <TableCell>{r.brand_name} <Typography component="span" variant="caption" color="text.secondary">{r.customer_code}</Typography></TableCell>
                   <TableCell>{r.contact_name || '—'}</TableCell>
-                  <TableCell><StageChip stage={r.stage} />{r.stage === 'Lost' && r.lost_reason && <Typography variant="caption" display="block" color="text.secondary">{r.lost_reason}</Typography>}</TableCell>
+                  <TableCell><StageChip stage={r.stage} />{r.approval && r.approval !== 'Approved' && <Chip size="small" sx={{ ml: 0.5 }} color={r.approval === 'Pending' ? 'warning' : 'error'} label={r.approval === 'Pending' ? 'needs approval' : 'price refused'} />}{r.stage === 'Lost' && r.lost_reason && <Typography variant="caption" display="block" color="text.secondary">{r.lost_reason}</Typography>}</TableCell>
                   <TableCell align="right">{r.lines}</TableCell>
                   <TableCell align="right">{rupees(r.total_rate)}</TableCell>
                   <TableCell sx={{ color: due ? 'error.main' : undefined, fontWeight: due ? 600 : undefined }}>{dateText(r.followup_date)}</TableCell>
@@ -210,6 +210,12 @@ const QuoteEditor: React.FC<{ id: number | null; options: TOptions; reloadOption
                   {l.suggested_rate && Number(l.quoted_rate) !== Number(l.suggested_rate) && (
                     <Typography variant="caption" color="warning.main">quoted {rupees(l.quoted_rate)} vs price book {rupees(l.suggested_rate)}</Typography>
                   )}
+                  {(prices[i]?.floor_rate ?? l.floor_rate) != null && (
+                    <Typography variant="caption" color={l.price_basis !== 'agreement' && Number(l.quoted_rate) < Number(prices[i]?.floor_rate ?? l.floor_rate) ? 'error.main' : 'text.secondary'}>
+                      floor {rupees(prices[i]?.floor_rate ?? l.floor_rate)}
+                      {l.price_basis !== 'agreement' && Number(l.quoted_rate) < Number(prices[i]?.floor_rate ?? l.floor_rate) ? ' · below: needs approval before sending' : ''}
+                    </Typography>
+                  )}
                 </Stack>
               )}
             </Card>
@@ -233,19 +239,22 @@ const QuoteEditor: React.FC<{ id: number | null; options: TOptions; reloadOption
               </Table>
             </Box>
           )}
+          {q.approval === 'Pending' && <Alert severity="warning" sx={{ mt: 2 }}>Waiting for approval (Rate Approvals): {q.approval_reason} It cannot be sent or confirmed until approved.</Alert>}
+          {q.approval === 'Refused' && <Alert severity="error" sx={{ mt: 2 }}>The price below the floor was refused{(q.approvals || [])[0]?.note ? `: ${(q.approvals || [])[0].note}` : ''}. Change the rates and save to ask again.</Alert>}
+          {q.approval === 'Approved' && q.stage !== 'Confirmed' && <Alert severity="success" sx={{ mt: 2 }}>The price below the floor was approved{(q.approvals || [])[0]?.decided_by ? ` by ${(q.approvals || [])[0].decided_by}` : ''}.</Alert>}
           {q.stage === 'Confirmed' && <Alert severity="success" sx={{ mt: 2 }}>Confirmed; the trips are on the Trip Board ({(q.lines || []).map((l: Row) => l.trip_no).join(', ')}). A confirmed quote cannot change.</Alert>}
           {q.stage === 'Lost' && <Alert severity="warning" sx={{ mt: 2 }}>Lost: {q.lost_reason}</Alert>}
           {err && <Alert severity="error" sx={{ mt: 2 }}>{err}</Alert>}
         </DialogContent>
         <DialogActions>
-          {q.quote_id && q.stage === 'Draft' && <Button onClick={() => stage('Sent')}>Mark sent</Button>}
+          {q.quote_id && q.stage === 'Draft' && <Button disabled={['Pending', 'Refused'].includes(q.approval)} onClick={() => stage('Sent')}>Mark sent</Button>}
           {q.quote_id && q.stage === 'Sent' && <Button onClick={() => stage('Draft')}>Back to draft</Button>}
           {q.quote_id && editable && <Button color="error" onClick={() => setLostOpen(true)}>Lost…</Button>}
           {q.stage === 'Lost' && <Button onClick={() => stage('Draft')}>Reopen</Button>}
           <Box sx={{ flex: 1 }} />
           <Button onClick={onClose}>Close</Button>
           {editable && <Button variant="outlined" disabled={busy} onClick={save}>Save</Button>}
-          {editable && <Button variant="contained" color="success" disabled={busy} onClick={confirm}>Confirm (create trips)</Button>}
+          {editable && <Button variant="contained" color="success" disabled={busy || ['Pending', 'Refused'].includes(q.approval)} onClick={confirm}>Confirm (create trips)</Button>}
         </DialogActions>
         {lostOpen && <ReasonDialog title="Why was the quote lost?" onClose={() => setLostOpen(false)} onOk={(r) => { setLostOpen(false); stage('Lost', { lost_reason: r }); }} />}
         {addCust && <QuickCustomer onClose={() => setAddCust(false)} onSaved={(c) => { setAddCust(false); reloadOptions(); set({ brand_id: c.brand_id }); notify(`Added ${c.brand_name} (${c.customer_code})`, true); }} />}

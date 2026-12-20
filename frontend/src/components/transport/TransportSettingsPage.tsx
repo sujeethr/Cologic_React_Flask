@@ -5,7 +5,7 @@ import {
 } from '@mui/material';
 import { errMsg, PageTitle, Row, Section, tapi, useNotice, useT, useTOptions } from './tkit';
 
-const STAGES = ['Confirmed', 'Started', 'Ended', 'Billed', 'Rate', 'Lost'];
+const STAGES = ['Confirmed', 'Started', 'Ended', 'Rate', 'Lost'];
 
 /** Transport › Settings: approval limits, who approves, alerts, e-way bill provider, CoLo roles per login, drivers. */
 const TransportSettingsPage: React.FC = () => {

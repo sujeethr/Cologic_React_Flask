@@ -139,7 +139,7 @@ sync's orphan report, to be added by hand.
 ## Transport: quote → trip → bill (phase 1 built 2026-12-07)
 
 Point-to-point trucks for customers, separate from distribution trips (`inventory.trips`). Menu **Transport** (Sales Dashboard,
-Quotes, Trip Board, Rate Approvals, Transport Billing, Transport Settings), `frontend/src/components/transport/`, API
+Quotes, Trip Board, Rate Approvals, Transport Settings), `frontend/src/components/transport/`, API
 `backend/transport_api.py` at `/api/v1/transport`, rules / price-book pricing / e-way bill adapter in `backend/services/transport/`,
 tables in migration 027. Rules from the developer brief (`primary-transport-quote-to-bill-react-brief.md`) copied as is; design
 `docs/transport_trips_design.md`; every call taken while building, with alternatives: `docs/transport_decisions.md`.
@@ -294,8 +294,19 @@ its trigger (temperature now a CHECK on TA / TC / TF), `agreement_lines.legacy_l
 Code removed with them: `contracts.py`, `billing_api.py`, `services/billing.py`, `agreement_import.py`, `october_form.py`,
 `tools/brand_extract.py`, the v1 `/admin/*` routes (bundles, city rates, capacity, agreements, import), the screens Transactions, Revenue
 Dashboard, Inward / Outward. Staged plan charges moved to `POST /trips/plan-charges`. **Kept on purpose:** the `brands` / `vendors` views
-(much code still reads them; switch to parties later) and the Trip Board's quote tables + Transport Billing (until quotes move to v2).
-Old design docs (`docs/billing_design.md`, `docs/price_book_schema.md`) are history.
+(much code still reads them; switch to parties later). Old design docs (`docs/billing_design.md`, `docs/price_book_schema.md`) are history.
+
+## Quotes on v2 (2026-12-20, migration 049)
+
+Undo `migrations/049_v2_quotes_down.sql` or `db_backups/cologictest_before_v2_quotes_step_20261220.dump`. The Trip Board's quote tables are
+now **`quotes`** (party_id, category_code T, approval NULL | Pending | Approved | Refused, approval_reason), **`quote_lines`** (+ floor_rate)
+and **`quote_versions`** (snapshot per edit); **`approvals`** is the generic log (object_type quote | trip_vendor_rate, later usage / credit
+notes; one Pending row per object) and replaced transport_rate_decisions. A quote line below the Rate Card floor (`rate_card.floor_rate`,
+`pricing.floor_for`; not for a line priced on the customer's agreement) makes the quote Pending: Send and Confirm are refused until an approver
+approves it on Rate Approvals (Refused = change the rates; re-saving unchanged keeps an approval). Transport Billing and the trip bill columns
+are gone, and so is the stage 'Billed': `TRIP_SQL` works out bill value / extras / cost / margin from usage and invoice no. / Billed from an
+issued invoice holding the trip's usage; a billed trip can no longer be corrected at End or get a new e-way bill. Check `transport_check.py`
+(§2b floor approvals, §7 billed via invoice).
 
 ## Known gaps / ideas not done yet
 

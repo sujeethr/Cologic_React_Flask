@@ -3,10 +3,12 @@ import { Alert, Box, Button, Card, Stack, Table, TableBody, TableCell, TableHead
 import { ReasonDialog } from './QuotesPage';
 import { dateText, errMsg, istText, PageTitle, route, Row, rupees, Section, tapi, useNotice, useT } from './tkit';
 
-/** Transport › Rate Approvals: vendor rates above the limit (and hailed trucks) wait here for an approver. */
+/** Transport › Rate Approvals: quotes below the Rate Card floor and vendor rates above the limit (and hailed trucks) wait here
+ *  for an approver (v2 approvals log, 049). */
 const RateApprovalsPage: React.FC = () => {
-  const ap = useT<Row>('/approvals', { pending: [], history: [], can_decide: false, approver_roles: [], limit_pct: 10, message: '' });
+  const ap = useT<Row>('/approvals', { pending: [], quotes: [], history: [], can_decide: false, approver_roles: [], limit_pct: 10, message: '' });
   const [ask, setAsk] = useState<{ trip: Row; decision: string } | null>(null);
+  const [refuse, setRefuse] = useState<Row | null>(null);
   const [notice, notify] = useNotice();
   const decide = async (trip: Row, decision: string, note = '') => {
     try {
@@ -15,13 +17,33 @@ const RateApprovalsPage: React.FC = () => {
     } catch (e) { notify(errMsg(e)); }
     ap.reload();
   };
+  const decideQuote = async (qt: Row, decision: string, note = '') => {
+    try {
+      await tapi('post', '/approvals/decide', { quote_id: qt.quote_id, decision, note });
+      notify(`${qt.quote_no}: ${decision}`, true);
+    } catch (e) { notify(errMsg(e)); }
+    ap.reload();
+  };
   const d = ap.data;
   return (
     <Box>
-      <PageTitle title="Rate Approvals" hint={`A vendor rate more than ${d.limit_pct}% above the quote waits here. Approve, ask operations to renegotiate (reason needed), or drop the trip (reason needed).`} />
+      <PageTitle title="Rate Approvals" hint={`A quote below the Rate Card floor waits here before it can be sent (approve or refuse, reason needed). A vendor rate more than ${d.limit_pct}% above the quote waits here too: approve, ask operations to renegotiate (reason needed), or drop the trip (reason needed).`} />
       {ap.error && <Alert severity="error" sx={{ mb: 1 }}>{ap.error}</Alert>}
       {d.message && <Alert severity="info" sx={{ mb: 1.5 }}>{d.message}</Alert>}
-      {!ap.loading && !d.pending.length && <Alert severity="success" sx={{ mb: 2 }}>Nothing waiting for approval.</Alert>}
+      {d.quotes.map((qt: Row) => (
+        <Card key={`q${qt.quote_id}`} sx={{ p: 2, mb: 1.5 }}>
+          <Typography variant="h6">{qt.quote_no} · {qt.brand_name} <Typography component="span" variant="body2" color="text.secondary">quote below the floor</Typography></Typography>
+          <Typography variant="body2" sx={{ mt: 0.5 }}>{qt.reason}</Typography>
+          <Typography variant="caption" color="text.secondary">
+            {qt.lines} trip(s), total {rupees(qt.total_rate)} · asked by {qt.requested_by} on {istText(qt.requested_at)} · waiting {qt.days_waiting ?? 0} day(s)
+          </Typography>
+          <Stack direction="row" spacing={1} sx={{ mt: 1.5 }}>
+            <Button variant="contained" color="success" disabled={!d.can_decide} onClick={() => decideQuote(qt, 'Approved')}>Approve price</Button>
+            <Button color="error" disabled={!d.can_decide} onClick={() => setRefuse(qt)}>Refuse…</Button>
+          </Stack>
+        </Card>
+      ))}
+      {!ap.loading && !d.pending.length && !d.quotes.length && <Alert severity="success" sx={{ mb: 2 }}>Nothing waiting for approval.</Alert>}
       {d.pending.map((t: Row) => (
         <Card key={t.trip_id} sx={{ p: 2, mb: 1.5 }}>
           <Stack direction={{ xs: 'column', md: 'row' }} spacing={3}>
@@ -61,12 +83,13 @@ const RateApprovalsPage: React.FC = () => {
       ))}
       <Section title="Decided">
         <Table size="small">
-          <TableHead><TableRow><TableCell>When</TableCell><TableCell>Trip</TableCell><TableCell>Customer</TableCell><TableCell>Decision</TableCell>
+          <TableHead><TableRow><TableCell>When</TableCell><TableCell>Trip / quote</TableCell><TableCell>Customer</TableCell><TableCell>Decision</TableCell>
             <TableCell align="right">Vendor / quote</TableCell><TableCell>By</TableCell><TableCell>Note</TableCell></TableRow></TableHead>
           <TableBody>
             {d.history.map((h: Row) => (
-              <TableRow key={h.decision_id}><TableCell>{istText(h.decided_at)}</TableCell><TableCell>{h.trip_no}</TableCell><TableCell>{h.brand_name}</TableCell>
-                <TableCell>{h.decision}</TableCell><TableCell align="right">{rupees(h.vendor_rate)} / {rupees(h.quoted_rate)} ({h.gap_pct}%)</TableCell>
+              <TableRow key={h.approval_id}><TableCell>{istText(h.decided_at)}</TableCell><TableCell>{h.ref}</TableCell><TableCell>{h.brand_name}</TableCell>
+                <TableCell>{h.decision}</TableCell>
+                <TableCell align="right">{h.object_type === 'quote' ? 'below floor' : `${rupees(h.vendor_rate)} / ${rupees(h.quoted_rate)} (${h.gap_pct}%)`}</TableCell>
                 <TableCell>{h.decided_by}</TableCell><TableCell>{h.note}</TableCell></TableRow>
             ))}
             {!d.history.length && <TableRow><TableCell colSpan={7}><Typography color="text.secondary">No decisions yet.</Typography></TableCell></TableRow>}
@@ -77,6 +100,10 @@ const RateApprovalsPage: React.FC = () => {
         <ReasonDialog title={ask.decision === 'Renegotiate' ? `Renegotiate ${ask.trip.trip_no}: why?` : `Drop ${ask.trip.trip_no}: why?`}
           okLabel={ask.decision === 'Renegotiate' ? 'Renegotiate' : 'Drop trip'} onClose={() => setAsk(null)}
           onOk={(r) => { const a = ask; setAsk(null); decide(a.trip, a.decision, r); }} />
+      )}
+      {refuse && (
+        <ReasonDialog title={`Refuse the price on ${refuse.quote_no}: why?`} okLabel="Refuse" onClose={() => setRefuse(null)}
+          onOk={(r) => { const qt = refuse; setRefuse(null); decideQuote(qt, 'Refused', r); }} />
       )}
       {notice}
     </Box>

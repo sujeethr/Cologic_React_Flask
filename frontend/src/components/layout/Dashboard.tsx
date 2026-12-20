@@ -73,7 +73,6 @@ import StoresManagement from '../stores/StoresManagement';
 import QuotesPage from '../transport/QuotesPage';
 import TripBoardPage from '../transport/TripBoardPage';
 import RateApprovalsPage from '../transport/RateApprovalsPage';
-import TransportBillingPage from '../transport/TransportBillingPage';
 import SalesDashboardPage from '../transport/SalesDashboardPage';
 import TransportSettingsPage from '../transport/TransportSettingsPage';
 import UsagePage from '../billing/UsagePage';
@@ -105,7 +104,6 @@ const TRANSPORT_ITEMS: { view: string; label: string; Icon: React.ElementType }[
   { view: 'transport-quotes', label: 'Quotes', Icon: RequestQuote },
   { view: 'transport-trips', label: 'Trip Board', Icon: ViewKanban },
   { view: 'transport-approvals', label: 'Rate Approvals', Icon: FactCheck },
-  { view: 'transport-billing', label: 'Transport Billing', Icon: ReceiptLong },
   { view: 'transport-settings', label: 'Transport Settings', Icon: Tune },
 ];
 // Billing (contracting v2): usage, invoices and receivables, vendor bills and payables
@@ -225,8 +223,6 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <Box sx={{ p: 3 }}><TripBoardPage /></Box>;
       case 'transport-approvals':
         return <Box sx={{ p: 3 }}><RateApprovalsPage /></Box>;
-      case 'transport-billing':
-        return <Box sx={{ p: 3 }}><TransportBillingPage /></Box>;
       case 'transport-settings':
         return <Box sx={{ p: 3 }}><TransportSettingsPage /></Box>;
       case 'billing-invoices':

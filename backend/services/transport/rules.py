@@ -40,14 +40,12 @@ def rate_check(quoted, vendor, limit_pct, approve_low=False, low_limit_pct=20):
     return 'Auto', g, why
 
 
-def bucket(stage, approval):
-    """Trip Board bucket (§4), computed, never stored."""
+def bucket(stage, approval, billed=False):
+    """Trip Board bucket (§4), computed, never stored. billed = the trip's usage is on an issued invoice (v2, 049)."""
     if stage == 'Lost':
         return 'Lost'
-    if stage == 'Billed':
-        return 'Billed'
     if stage == 'Ended':
-        return 'Delivered'
+        return 'Billed' if billed else 'Delivered'
     if stage == 'Started':
         return 'On road'
     if approval == 'Pending':
@@ -64,8 +62,8 @@ WHAT_TO_DO = {
     'Pending approval': 'Waiting for an approver in Rate Approvals.',
     'Ready to start': 'Start the trip when the truck leaves the pickup.',
     'On road': 'End the trip when it is delivered; enter waiting, extra km, toll and unloading.',
-    'Delivered': 'Check the extras, then bill it in Transport Billing.',
-    'Billed': 'Nothing; billed.',
+    'Delivered': 'Check the extras; it is billed on the customer\'s invoice (Billing › Invoices).',
+    'Billed': 'Nothing; on an issued invoice.',
     'Lost': 'Nothing; the trip was dropped.',
 }
 

@@ -69,11 +69,26 @@ AGREEMENT_SQL = """
      ORDER BY (l.route_km IS NOT NULL) DESC, l.line_id DESC LIMIT 1"""
 
 RATE_CARD_SQL = """
-    SELECT r.rate_card_id, r.rate, r.included_km, r.extra_km_rate, r.extra_hour_rate, r.extra_drop_rate
+    SELECT r.rate_card_id, r.rate, r.floor_rate, r.included_km, r.extra_km_rate, r.extra_hour_rate, r.extra_drop_rate
       FROM inventory.rate_card r
      WHERE r.item_id = :item AND r.city_id = :city AND r.vehicle_type_id IS NULL
        AND :d BETWEEN r.from_date AND COALESCE(r.to_date, '9999-12-31')
      ORDER BY r.from_date DESC LIMIT 1"""
+
+
+def floor_for(item_id, from_loc, on=None, est_km=None):
+    """The Rate Card floor for a trip item in the pickup's city on the date (x km for a per-km item) -> Decimal or None
+    (no floor set, no Rate Card row, or a per-km item without km). A quote line below it needs approval (v2 approvals, 049)."""
+    a = location(from_loc) if from_loc else None
+    if not (item_id and a and a['city_id']):
+        return None
+    rc = _one(RATE_CARD_SQL, item=item_id, city=a['city_id'], d=on or date.today())
+    if not rc or rc['floor_rate'] is None:
+        return None
+    unit = _one('SELECT unit FROM inventory.items WHERE item_id = :i', i=item_id)
+    if unit and unit['unit'] == 'KM':
+        return round2(Decimal(str(rc['floor_rate'])) * Decimal(str(est_km))) if est_km else None
+    return Decimal(str(rc['floor_rate']))
 
 
 def trip_item(service, vehicle_type_id, temperature):

@@ -123,7 +123,7 @@ def _sheet_row(cur, t, row, user):
 
 def _trip_board(cur, t, user):
     """An Ended Trip Board trip -> main usage at the quoted rate + its extras."""
-    ql = _one(cur, 'SELECT line_id, price_basis, agreement_line_id, suggested_rate, price_note FROM inventory.transport_quote_lines '
+    ql = _one(cur, 'SELECT line_id, price_basis, agreement_line_id, suggested_rate, price_note FROM inventory.quote_lines '
                    'WHERE line_id = :l', l=t['quote_line_id']) if t['quote_line_id'] else None
     on_agmt = bool(ql and ql['price_basis'] == 'agreement' and ql['agreement_line_id'])
     source = 'agreement' if on_agmt else ('quote' if ql else 'manual')
@@ -239,7 +239,7 @@ def _build(cur, trip_id, user):
     if t['stage'] is not None:                                   # Trip Board trip
         if not t['brand_id']:
             return 0
-        return 1 if t['stage'] in ('Ended', 'Billed') and _trip_board(cur, t, user) else 0
+        return 1 if t['stage'] == 'Ended' and _trip_board(cur, t, user) else 0
     row = t['import_row'] or {}
     rows = list(row.get('matched_rows') or [])                    # sheet rows matched onto this (distribution) trip
     if t['source'] == 'excel' and t['status_id'] != 90 and t['dup_status'] != 'open' and row.get('row'):

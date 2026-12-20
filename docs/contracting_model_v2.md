@@ -174,6 +174,12 @@ erDiagram
    (`services/distribution_pricing.py`, usage for delivered customers); per-drop pricing and `order_charges` removed (migration 047).
 7. **Clean-up: delete every table, view, column, setting and file the build made unused** (§7). **Done 2026-12-20** (migration 048; the rest
    is listed under §7 → Result).
+8. Adhoc quotes on v2 — **done 2026-12-20 (049)**: the Trip Board's quote tables became `quotes` (party_id, category, approval),
+   `quote_lines` (+ floor_rate) and `quote_versions`; the generic `approvals` log replaced `transport_rate_decisions` (a quote line below
+   the Rate Card floor needs approval before Send / Confirm, a line on the customer's agreement does not; vendor rates above the limit as
+   before). Transport Billing and the trip bill columns (extras_billed, bill_value, cost, margin, invoice_no, billed_date, billing_note) and
+   the stage 'Billed' are gone: a trip's bill / cost / margin come from its usage, and it shows as Billed once that usage is on an issued
+   invoice. Screens stay Transport (Trip Board); quote lines can carry any v2 item later.
 
 ## 7. Clean-up at the end of the build (last step)
 

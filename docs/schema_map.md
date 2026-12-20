@@ -28,9 +28,10 @@ Local-only columns on live tables (kept by the syncs): `status_id` on secondaryo
 
 Dropped at the v2 clean-up on 2026-12-20 (migration 048; order_charges in 047): the first price book, the v1 catalogue, v1 agreements,
 v1 billing transactions, fleet_vehicles and billed_reference (list in `contracting_model_v2.md` §7 → Result), with their code and screens.
-Still here until quotes move to v2: the Trip Board's transport_quotes, transport_quote_lines, transport_quote_history,
-transport_rate_decisions, transport_trip_charges and the pricing columns of colo_trips (quoted_rate, all_inclusive, extras_billed,
-bill_value, cost, margin, rate_gap_pct, rate_approval, rate_reason), with Transport Billing.
+Quotes moved to v2 on 2026-12-20 (049): quotes, quote_lines, quote_versions, approvals (transport_rate_decisions dropped; Transport
+Billing and colo_trips' extras_billed / bill_value / cost / margin / invoice_no / billed_date / billing_note dropped: worked out from usage
+and issued invoices). Kept as trip state: transport_trip_charges (extras recorded at End) and colo_trips quoted_rate, all_inclusive,
+rate_gap_pct, rate_approval, rate_reason.
 
 ## C · CoLo — kept
 

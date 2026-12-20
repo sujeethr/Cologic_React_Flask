@@ -24,12 +24,12 @@ REPORT_TABLES = [
     # Vehicle IDs, trucks, vendors (025)
     'registrations', 'vehicle_regn_periods', 'vendors',
     # Transport: quote -> trip -> bill (027)
-    'location_types', 'locations', 'drivers', 'transport_quotes', 'transport_quote_lines', 'transport_quote_history',
+    'location_types', 'locations', 'drivers', 'quotes', 'quote_lines', 'quote_versions', 'approvals',
     'usage',                                  # v2 usage (044)
     'invoices', 'invoice_lines', 'receipts', 'credit_notes', 'credit_note_lines', 'invoice_allocations',   # v2 invoices (045)
     'invoice_balances', 'customer_ledger', 'number_series',
     'vendor_bills', 'vendor_bill_lines', 'payments', 'bill_allocations', 'bill_balances', 'vendor_ledger',   # v2 payables (046)
-    'colo_trips', 'colo_trip_stops', 'transport_trip_charges', 'transport_rate_decisions', 'transport_alerts',
+    'colo_trips', 'colo_trip_stops', 'transport_trip_charges', 'transport_alerts',
     'colo_roles', 'colo_login_roles',
     'transport_trip_positions',
     # Contracting v2 masters (037): parties = customers (party_id = brand_id) + vendors (party_id >= 100000);

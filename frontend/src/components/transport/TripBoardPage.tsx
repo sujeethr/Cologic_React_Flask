@@ -101,8 +101,8 @@ const TripDrawer: React.FC<{ id: number; options: TOptions; onClose: () => void;
             <Stack direction="row" spacing={1} sx={{ mb: 2 }} flexWrap="wrap" useFlexGap>
               {t.stage === 'Confirmed' && <Button variant={t.bucket === 'Needs vendor' ? 'contained' : 'outlined'} onClick={() => setDlg('assign')}>{t.vendor_id ? 'Change vendor / rate' : 'Assign vendor'}</Button>}
               {t.stage === 'Confirmed' && <Button variant={t.bucket === 'Ready to start' ? 'contained' : 'outlined'} disabled={t.bucket !== 'Ready to start'} onClick={() => setDlg('start')}>Start</Button>}
-              {['Started', 'Ended'].includes(t.stage) && <Button variant={t.stage === 'Started' ? 'contained' : 'outlined'} onClick={() => setDlg('end')}>{t.stage === 'Ended' ? 'Correct the end / extras' : 'End trip'}</Button>}
-              {!['Lost', 'Billed'].includes(t.stage) && <Button variant="outlined" onClick={() => setDlg('eway')}>E-way bill</Button>}
+              {['Started', 'Ended'].includes(t.stage) && !t.billed && <Button variant={t.stage === 'Started' ? 'contained' : 'outlined'} onClick={() => setDlg('end')}>{t.stage === 'Ended' ? 'Correct the end / extras' : 'End trip'}</Button>}
+              {t.stage !== 'Lost' && !t.billed && <Button variant="outlined" onClick={() => setDlg('eway')}>E-way bill</Button>}
               {t.stage === 'Confirmed' && <Button color="error" onClick={() => setDlg('drop')}>Drop…</Button>}
             </Stack>
             {err && <Alert severity="error" sx={{ mb: 1 }}>{err}</Alert>}
@@ -120,8 +120,8 @@ const TripDrawer: React.FC<{ id: number; options: TOptions; onClose: () => void;
                 <Line k="Km (est.)">{t.est_km ?? '—'}</Line>
                 <Line k="Quoted rate">{rupees(t.quoted_rate)}{t.all_inclusive ? ' (all-inclusive)' : ''}</Line>
                 <Line k="Extras billed">{rupees(t.extras_billed)}</Line>
-                <Line k="Bill value">{rupees(t.bill_value)}</Line>
-                {t.invoice_no && <Line k="Invoice">{t.invoice_no} · {dateText(t.billed_date)}</Line>}
+                <Line k="Bill value">{rupees(t.bill_value)}{t.bill_value != null && !t.invoice_no ? ' (usage; not invoiced yet)' : ''}</Line>
+                {t.invoice_no && <Line k="Invoice">{t.invoice_no} · {dateText(t.billed_date)} (Billing › Invoices)</Line>}
                 {t.lost_reason && <Line k="Dropped">{t.lost_reason}</Line>}
               </Box>
               <Box sx={{ flex: 1 }}>
@@ -140,13 +140,7 @@ const TripDrawer: React.FC<{ id: number; options: TOptions; onClose: () => void;
                 <Line k="E-way bill">{t.eway_bill_no ? `${t.eway_bill_no} · valid until ${istText(t.eway_valid_until)} · ${t.eway_status}` : '—'}</Line>
               </Box>
             </Stack>
-            {t.txn && (
-              <Alert severity={t.txn.status === 'completed' ? 'success' : 'info'} sx={{ mt: 2 }}>
-                Billing: <b>{t.txn.txn_no}</b> · {t.txn.status === 'draft' ? 'in progress' : t.txn.status} · {rupees(t.txn.amount)}
-                {t.txn.source === 'contract_month' ? ' (on the customer’s monthly contract)' : ''} — open it in Billing › Transactions.
-              </Alert>
-            )}
-            {['Started', 'Ended', 'Billed'].includes(t.stage) && (
+            {['Started', 'Ended'].includes(t.stage) && (
               <>
                 <Divider sx={{ my: 2 }} />
                 <TripMap key={`${t.trip_id}-${t.stage}`} tripId={t.trip_id} stage={t.stage}
