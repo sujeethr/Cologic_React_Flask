@@ -30,7 +30,7 @@ const VehiclesPage: React.FC = () => {
   const veh = useLoad<Row[]>('/fleet/vehicles', []);
   const trucks = useLoad<Row[]>('/fleet/registrations', []);
   const vendors = useLoad<Row[]>('/fleet/vendors', []);
-  const agrT = useLoad<Row[]>('/agreements/transport', []);
+  const agrT = useLoad<Row[]>('/agmt/agreements?category=T', []);   // v2 agreements (042)
   const [notice, notify] = useNotice();
   const fromHash = window.location.hash.split(':')[1];
   const [tab, setTab] = useState(TABS.some(([k]) => k === fromHash) ? fromHash : 'vehicles');
@@ -52,8 +52,8 @@ const VehiclesPage: React.FC = () => {
   const sizeOpts: Opt[] = o.vehicle_types.filter((x) => x.is_active).map((x) => [x.vehicle_type_id, x.name]);
   const tempOpts = lookupOpts(o, 'temperature');
   const vendorOpts: Opt[] = vendors.data.filter((v) => v.active).map((v) => [v.vendor_id, `${v.vendor_code} ${v.name}`]);
-  const lines = useMemo(() => agrT.data.flatMap((h) => (h.lines as Row[]).filter((l) => l.line_type !== 'addon' && l.is_active)
-    .map((l) => ({ id: l.line_id, brand: h.brand_id, label: `${l.agreement_no} · ${h.customer_code} ${h.city_name} · ${l.bundle_code || [l.service, l.resource_code, l.temperature, l.duration].join(' ')}${l.commit_qty ? ` × ${l.commit_qty}` : ''}` }))), [agrT.data]);
+  const lines = useMemo(() => agrT.data.flatMap((h) => (h.lines as Row[]).filter((l) => !l.parent_line_id && l.is_active)
+    .map((l) => ({ id: l.line_id, brand: h.party_id, label: `${l.code} · ${h.party_code || h.party_name} ${h.city_name || ''} · ${l.item_name}${l.min_qty ? ` × ${l.min_qty}` : ''}` }))), [agrT.data]);
   const onLine = (id: number) => veh.data.filter((v) => v.active && v.agreement_line_id === id).length;
   const text = (r: Row, fields: string[]) => !q || fields.map((f) => r[f]).join(' ').toLowerCase().replace(/\s/g, '').includes(q.toLowerCase().replace(/\s/g, ''));
 
@@ -73,7 +73,7 @@ const VehiclesPage: React.FC = () => {
       ? <Tooltip title={`since ${r.regn_from}`}><b>{r.regn_no}</b></Tooltip> : <Typography variant="caption" color="warning.main">no truck</Typography> },
     { field: 'size', label: 'Size · temp', width: 120, render: (r) => !r.regn_no ? '—' : <>
       {r.size_name || '?'} {r.temperature ? `· ${r.temperature}` : ''}
-      {r.line_size && r.size && r.line_size !== r.size && <Tooltip title={`The contract line is for ${o.transport_resources.find((x) => x.code === r.line_size)?.name || r.line_size}`}>
+      {r.line_vehicle_type_id && r.vehicle_type_id && r.line_vehicle_type_id !== r.vehicle_type_id && <Tooltip title={`The contract line is for ${r.line_size_name}`}>
         <Chip size="small" color="warning" label="≠ contract" sx={{ ml: 0.5, height: 18 }} /></Tooltip>}</> },
     { field: 'vendor_name', label: 'Owner', width: 160, render: (r) => r.vendor_code === 'V999'
       ? <Typography variant="caption" color="warning.main">not recorded</Typography> : r.vendor_name || '—' },

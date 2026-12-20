@@ -165,7 +165,7 @@ erDiagram
 1. Masters: parties, contacts, code tables, vehicle types — **done 2026-12-19 (037)**; Admin › Customers & Vendors and trucks on vehicle
    types — **done (038)**.
 1b. Catalogue: items, item_addons, rate card — **done (039, 45 items); Price Book screens on them 2026-12-20** (`catalogue_api.py`).
-2. Rate card and agreements (Desi Farm's book carried over line by line; prices into `agreement_line_prices`).
+2. Rate card and agreements — **done 2026-12-20 (042)**: every v1 line number carried over as one line, versions as price rows; route lines priced per trip; Agmt & Contracts screen on v2 (`agreements_api.py`).
 3. Usage: trip hooks write usage; October / December transactions converted.
 4. Invoices and receivables; then the brand portal.
 5. Buy side: vendor agreements, vendor bills, payables.

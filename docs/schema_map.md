@@ -57,7 +57,7 @@ Code that only serves B goes with it: `backend/contracts.py`, `services/pricing.
 |---|---|---|
 | Masters | parties, party_contacts, vendor_gps_accounts, service_categories, lookups, vehicle_types | built (037, 038) |
 | Catalogue | items, item_addons, rate_card | built (039); Price Book › Items / Rate Card / Categories (2026-12-20) |
-| Agreements | agreements, agreement_lines, agreement_line_prices | to build |
+| Agreements | agreements, agreement_lines, agreement_line_prices | built (042); Agmt & Contracts on them (2026-12-20); v1 agreement tables frozen |
 | Adhoc | quotes, quote_lines, approvals | to build |
 | Usage | usage | to build |
 | Sell side | invoices, invoice_lines, credit_notes (+ lines), receipts, invoice_allocations, view customer_ledger | to build |

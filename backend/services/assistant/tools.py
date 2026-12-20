@@ -42,6 +42,8 @@ REPORT_TABLES = [
     'parties', 'party_contacts', 'service_categories', 'lookups', 'vehicle_types',
     # v2 catalogue (039)
     'items', 'item_addons', 'rate_card',
+    # v2 agreements (042)
+    'agreements', 'agreement_lines', 'agreement_line_prices',
 ]
 
 # Personal / secret columns the assistant must not see. The database login should not be able to read them

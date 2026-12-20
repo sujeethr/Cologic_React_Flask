@@ -113,7 +113,15 @@ level detail) instead of the form lines, which are kept with in_total false) and
 city_id, amount, unit, rate_basis unit | per_km, extra_km_rate, extra_hour_rate); dated: current when from_date <= d \
 AND (to_date IS NULL OR to_date >= d). storage_capacity = storage booked per warehouse x measure x temperature (dated). \
 - Txn lines charged against a contract month: covered_by_line_id = the seeded contract line, covered_qty = allowance used; rate_source 'included' (covered, ₹0) or 'overage' (beyond the committed qty, at the contract rate). \
-- Agreements: transport_agreements / warehouse_agreements (code TH001 / ST001 (storage), one per customer x warehouse: brand_id, \
+- Agreements (v2, migration 042; screen Agmt & Contracts since 2026-12-20): inventory.agreements (code TH### transport / ST### \
+warehousing, side sell | buy, party_id -> parties, category_code T | WH (train lines sit on T), warehouse_id, city_id, start_date, end_date, \
+billing_cycle monthly | 10-day, payment_terms_days, status draft | active | closed) with agreement_lines (line_no stable; code C### = contract: \
+min_qty set, monthly fee = min_qty x unit_rate, above it overage_rate (empty = unit_rate) | A### = rate agreement, pay per use; item_id -> items, \
+parent_line_id = add-on under its main line, route_from / route_to / route_km = priced per trip for that route, included_km / hours / drops, \
+is_active) and agreement_line_prices (line_id, from_date, to_date: the price row in force on a date; unit_rate (empty = at actuals), \
+overage_rate, extra_km_rate, extra_hour_rate, extra_drop_rate). vehicles.agreement_line_id = a vehicle dedicated to a v2 line. \
+The OLD agreement tables below are frozen (carried into v2; still read only by Trip Board pricing):
+- Old agreements: transport_agreements / warehouse_agreements (code TH001 / ST001 (storage), one per customer x warehouse: brand_id, \
 warehouse_id, start_date, end_date, penalty, is_active, is_standard = made automatically for a new customer at the city \
 card rates, payment_terms free text) with transport_agreement_lines / warehouse_agreement_lines (agreement_no: one row per VERSION of a line; versions share the digits (line_no), each has from_date / to_date \
 and prev_line_id = the version it replaced; use the version in force on the date: \

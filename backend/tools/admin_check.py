@@ -3,8 +3,8 @@
     backend\\venv\\Scripts\\python.exe -X utf8 backend\\tools\\admin_check.py [screen ...]
 
 Runs the Flask app in-process with a test client; every write goes into one transaction that is rolled back at the end
-(db.session.commit is replaced by flush). Screens: cities customers categories transport warehouse rates agreements vehicles distribution catalogue
-(catalogue = the v2 Price Book: catalogue_api.py at /admin/catalogue).
+(db.session.commit is replaced by flush). Screens: cities customers categories transport warehouse rates agreements vehicles distribution catalogue agmt
+(catalogue = the v2 Price Book: catalogue_api.py at /admin/catalogue; agmt = v2 agreements: agreements_api.py at /admin/agmt).
 """
 import os
 import sys
@@ -178,7 +178,9 @@ def vehicles(call):
     assert call('get', f"/fleet/vendors/{ven['vendor_id']}/gps-password")['password'] == 's3cret'
     call('post', '/fleet/registrations', {'regn_no': 'mh 12 ab 1234', 'owner_vendor_id': ven['vendor_id'], 'vehicle_type_id': 2, 'temperature': 'TC'})
     call('post', '/fleet/registrations', {'regn_no': 'MH12AB1235', 'owner_vendor_id': ven['vendor_id'], 'size': 'B04', 'temperature': 'TC'})
-    v = call('post', '/fleet/vehicles', {'vehicle_name': 'Test 8ft', 'home_warehouse_id': 1, 'use_type': 'dedicated', 'agreement_line_id': 66,
+    df_line = next(ln['line_id'] for h in call('get', '/agmt/agreements?category=T') if h['party_id'] == 38
+                   for ln in h['lines'] if not ln['parent_line_id'])                                 # a Desi Farm v2 line (042)
+    v = call('post', '/fleet/vehicles', {'vehicle_name': 'Test 8ft', 'home_warehouse_id': 1, 'use_type': 'dedicated', 'agreement_line_id': df_line,
                                          'regn_no': 'MH12AB1234', 'from_date': '2026-11-01'})
     assert v['size'] == 'B02' and v['vehicle_type_id'] == 2 and v['size_name'] == '8 FT', v      # size follows the type (038)
     assert v['regn_no'] == 'MH12AB1234' and v['brand_id'] == 38 and v['vehicleid'].startswith('VH-'), v
@@ -260,7 +262,60 @@ def catalogue(call):
     call('post', '/catalogue/items', {'name': 'no unit', 'category_code': 'T'}, 400)
 
 
-CHECKS = {f.__name__: f for f in (cities, customers, categories, transport, warehouse, rates, agreements, vehicles, distribution, catalogue)}
+def agmt(call):
+    heads = call('get', '/agmt/agreements?category=T&on=2026-10-10')
+    th035 = next(h for h in heads if h['code'] == 'TH035')
+    c9 = next(ln for ln in th035['lines'] if ln['code'] == 'C009')
+    assert c9['unit_rate'] == 53000 and c9['rate_per'] == 'TRIP' and c9['route_km'] == 1120, c9     # before 21 Oct
+    later = next(h for h in call('get', '/agmt/agreements?category=T&on=2026-11-01') if h['code'] == 'TH035')
+    assert next(ln for ln in later['lines'] if ln['code'] == 'C009')['unit_rate'] == 52500
+    assert next(ln for ln in later['lines'] if ln['code'] == 'C004')['monthly_fee'] == 4 * 319500
+    items = {i['code']: i['item_id'] for i in call('get', '/catalogue/items')}
+    new = call('post', '/agmt/agreements', {'party_id': 38, 'category_code': 'T', 'warehouse_id': 1, 'start_date': '2027-01-01'})
+    assert new['code'].startswith('TH') and int(new['code'][2:]) > 40, new
+    call('put', f"/agmt/agreements/{new['agreement_id']}", {'billing_cycle': '10-day', 'payment_terms_days': 30})
+    main = call('post', f"/agmt/agreements/{new['agreement_id']}/lines",
+                {'item_id': items['T-INTRA-M-8FT-C'], 'min_qty': 2, 'unit_rate': 100000, 'included_km': 3000, 'extra_km_rate': 20})
+    assert main['code'].startswith('C'), main
+    add = call('post', f"/agmt/agreements/{new['agreement_id']}/lines", {'item_id': items['T-A02'], 'parent_line_id': main['line_id'], 'unit_rate': 15000})
+    assert add['code'].startswith('A'), add
+    call('put', f"/agmt/lines/{main['line_id']}", {'note': 'test line'})
+    call('post', f"/agmt/lines/{main['line_id']}/prices", {'from_date': '2027-03-01', 'unit_rate': 110000})
+    ps = call('get', f"/agmt/lines/{main['line_id']}/prices")
+    assert [(p['from_date'], p['to_date'], p['unit_rate'], p['extra_km_rate']) for p in ps] == [
+        ('2027-01-01', '2027-02-28', 100000, 20), ('2027-03-01', None, 110000, 20)], ps            # extra km rate carried on
+    call('post', f"/agmt/lines/{main['line_id']}/prices", {'from_date': '2027-03-01', 'unit_rate': 108000})   # same date = correction
+    call('post', f"/agmt/lines/{main['line_id']}/prices", {'from_date': '2027-02-01', 'unit_rate': 105000})   # between two prices
+    ps = call('get', f"/agmt/lines/{main['line_id']}/prices")
+    assert [(p['from_date'], p['to_date'], p['unit_rate']) for p in ps] == [
+        ('2027-01-01', '2027-01-31', 100000), ('2027-02-01', '2027-02-28', 105000), ('2027-03-01', None, 108000)], ps
+    call('delete', f"/agmt/prices/{ps[1]['price_id']}")
+    ps = call('get', f"/agmt/lines/{main['line_id']}/prices")
+    assert ps[0]['to_date'] == '2027-02-28' and len(ps) == 2, ps
+    h = next(x for x in call('get', '/agmt/agreements?category=T&on=2027-01-15') if x['agreement_id'] == new['agreement_id'])
+    assert h['monthly_committed'] == 200000 and len(h['lines']) == 2 and h['billing_cycle'] == '10-day', h
+    route = call('post', f"/agmt/agreements/{new['agreement_id']}/lines",
+                 {'item_id': items['T-INTER-T-8FT-F'], 'route_from': 'Delhi', 'route_to': 'Jaipur', 'route_km': 440, 'unit_rate': 12000})
+    call('delete', f"/agmt/lines/{main['line_id']}")                                              # its add-on goes with it
+    left = next(x for x in call('get', '/agmt/agreements?category=T&on=2027-01-15') if x['agreement_id'] == new['agreement_id'])
+    assert [ln['line_id'] for ln in left['lines']] == [route['line_id']], left['lines']
+    # vehicles screen reads v2 lines
+    vs = [v for v in call('get', '/fleet/vehicles') if v['agreement_line_id']]
+    assert vs and all(v['agreement_no'] in ('C004', 'C007') for v in vs), vs[:2]
+    # refusals last (a refusal rolls back the flushed work above)
+    c4 = next(ln for ln in later['lines'] if ln['code'] == 'C004')
+    call('delete', f"/agmt/lines/{c4['line_id']}", None, 400)                                   # dedicated vehicles
+    call('post', f"/agmt/agreements/{th035['agreement_id']}/lines", {'item_id': items['T-A02']}, 400)          # add-on without main
+    call('post', f"/agmt/agreements/{th035['agreement_id']}/lines", {'item_id': items['WH-CFT-M-F']}, 400)     # not transport
+    call('post', f"/agmt/agreements/{th035['agreement_id']}/lines", {'item_id': items['T-INTRA-T-8FT-C'], 'min_qty': 0}, 400)
+    call('post', f"/agmt/lines/{c4['line_id']}/prices", {'unit_rate': 1}, 400)                   # no date
+    call('post', '/agmt/agreements', {'party_id': 38, 'category_code': 'X', 'warehouse_id': 1}, 400)
+    call('post', '/agmt/agreements', {'party_id': 100001, 'category_code': 'T', 'warehouse_id': 1}, 400)      # a vendor
+    only = next(ln for ln in th035['lines'] if ln['price_rows'] == 1)
+    call('delete', f"/agmt/prices/{only['price_id']}", None, 400)
+
+
+CHECKS = {f.__name__: f for f in (cities, customers, categories, transport, warehouse, rates, agreements, vehicles, distribution, catalogue, agmt)}
 
 if __name__ == '__main__':
     sys.exit(0 if run(sys.argv[1:] or list(CHECKS)) else 1)

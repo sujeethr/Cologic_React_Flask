@@ -31,19 +31,18 @@ SIZE_NAME = "(SELECT name FROM inventory.vehicle_types WHERE vehicle_type_id = r
 VEHICLES_SQL = f"""
     SELECT v.vehicleid, v.vehicle_name, v.city_id, ci.city_name, v.home_warehouse_id, hw.warehouse_name AS home_warehouse_name,
            v.use_type, v.brand_id, b.brand_name, b.customer_code,
-           v.agreement_line_id, l.agreement_no, l.commit_qty, v.active, v.colo_created,
+           v.agreement_line_id, l.code AS agreement_no, l.min_qty AS commit_qty, v.active, v.colo_created,
            p.regn_no, p.from_date AS regn_from, r.size, r.vehicle_type_id, {SIZE_NAME} AS size_name, r.temperature, r.make, r.model,
            r.owner_vendor_id, vd.code AS vendor_code, vd.name AS vendor_name, r.gps_device_id,
-           COALESCE(l.resource_code, (SELECT c.resource_code FROM inventory.transport_bundle_components c
-                                       JOIN inventory.transport_bundles tb ON tb.bundle_id = c.bundle_id
-                                      WHERE tb.code = l.bundle_code AND c.resource_code IS NOT NULL LIMIT 1)) AS line_size,
+           li.vehicle_type_id AS line_vehicle_type_id, (SELECT name FROM inventory.vehicle_types WHERE vehicle_type_id = li.vehicle_type_id) AS line_size_name,
            (SELECT COUNT(*) FROM inventory.colo_trips t WHERE t.trip_vehicle_id = v.vehicleid) AS trips,
            (SELECT MAX(t.trip_date)::date FROM inventory.colo_trips t WHERE t.trip_vehicle_id = v.vehicleid) AS last_trip
       FROM inventory.vehicles v
       LEFT JOIN inventory.cities ci ON ci.city_id = v.city_id
       LEFT JOIN inventory.warehouses hw ON hw.warehouse_id = v.home_warehouse_id
       LEFT JOIN inventory.brands b ON b.brand_id = v.brand_id
-      LEFT JOIN inventory.transport_agreement_lines l ON l.line_id = v.agreement_line_id
+      LEFT JOIN inventory.agreement_lines l ON l.line_id = v.agreement_line_id      -- v2 (042)
+      LEFT JOIN inventory.items li ON li.item_id = l.item_id
       LEFT JOIN inventory.vehicle_regn_periods p ON p.vehicleid = v.vehicleid AND p.to_date IS NULL
       LEFT JOIN inventory.registrations r ON r.regn_no = p.regn_no
       LEFT JOIN inventory.parties vd ON vd.party_id = r.owner_vendor_id"""
@@ -115,8 +114,8 @@ def _veh_values(data):
             raise ApiError('home warehouse must be a Cologic warehouse')
         out['city_id'] = wh[0]
     if out.get('agreement_line_id'):
-        line = q("""SELECT h.brand_id FROM inventory.transport_agreement_lines l JOIN inventory.transport_agreements h USING (agreement_id)
-                     WHERE l.line_id = :l""", l=out['agreement_line_id']).first()
+        line = q("""SELECT h.party_id FROM inventory.agreement_lines l JOIN inventory.agreements h USING (agreement_id)
+                     WHERE l.line_id = :l AND h.category_code = 'T'""", l=out['agreement_line_id']).first()
         if not line:
             raise ApiError('contract line not found')
         out.setdefault('brand_id', line[0])

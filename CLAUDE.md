@@ -262,6 +262,20 @@ API `backend/catalogue_api.py` at `/api/v1/admin/catalogue`; screens `ItemsTab.t
 `backend/tools/admin_check.py catalogue`. The old Transport / Storage / City Rates & Capacity / Price Check tabs were removed (git
 history); the old catalogue tables are frozen and still read by the old Agreements screen and Trip Board pricing until they move to v2.
 
+## Agreements on v2 (2026-12-20)
+
+Migration 042: `agreements` (header: party, category T / WH, warehouse, dates, billing cycle monthly / 10-day, status; codes TH### / ST###
+kept), `agreement_lines` (one item each; `line_no` stable for life, code C### when `min_qty` is set = contract, A### = rate agreement;
+add-ons via `parent_line_id`; a line with `route_km` is priced per trip for that route; included km / hours / drops) and
+`agreement_line_prices` (dated price rows, no overlaps: unit_rate, overage_rate, extra km / hour / drop rates). No line versions: a price
+change from a date closes the price in force the day before; the line id stays. The v1 headers / lines were carried over (versions →
+price rows; `legacy_line_ids`), `vehicles.agreement_line_id` and `colo_trips.agreement_line_id` now point at v2 lines. Undo:
+`migrations/042_v2_agreements_down.sql` or `db_backups/cologictest_before_v2_agreements_20261220.dump`.
+API `backend/agreements_api.py` at `/api/v1/admin/agmt`; screen `AgreementsPage.tsx` (rewritten; Transport / Warehousing, prices on a date,
+price history dialog); check `admin_check.py agmt`. Still on the frozen v1 tables: Trip Board pricing (`services/transport/pricing.py`,
+`transport_check.py`) until quotes move to v2; the v1 `/admin/agreements*` and `/admin/agreement-import*` routes have no screen any more
+(removed at the clean-up). The agreement-book set-up mode and versioning described above are v1 only.
+
 ## Known gaps / ideas not done yet
 
 - Settle Routes page is a placeholder, so the end-of-day "received into warehouse" step (which makes
