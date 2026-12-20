@@ -155,12 +155,57 @@ def _trip_board(cur, t, user):
     return main
 
 
+BUY_LINES_SQL = """
+    SELECT l.line_id, l.item_id, l.vehicleid, l.min_qty, i.duration, i.unit, p.unit_rate
+      FROM inventory.agreement_lines l JOIN inventory.agreements a ON a.agreement_id = l.agreement_id
+      JOIN inventory.items i ON i.item_id = l.item_id
+      JOIN inventory.agreement_line_prices p ON p.line_id = l.line_id AND %(d)s BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31')
+     WHERE a.side = 'buy' AND a.party_id = %(v)s AND a.status <> 'closed' AND l.is_active AND l.parent_line_id IS NULL
+       AND %(d)s BETWEEN a.start_date AND COALESCE(a.end_date, '9999-12-31')
+       AND %(d)s BETWEEN COALESCE(l.from_date, a.start_date) AND COALESCE(l.to_date, a.end_date, '9999-12-31')
+     ORDER BY l.vehicleid IS NULL, l.line_no"""
+
+
+def cost_usage(cur, where='u.trip_id = %(t)s', **p):
+    """Vendor cost from the vendor's agreement (side buy, migration 046) for main usage rows with a vendor and no typed cost:
+    a monthly hire of the trip's vehicle covers it (included, Rs 0: the hire is paid as a fee on the vendor bill); else the vendor's
+    line for the trip's item (per km items x km) at its rate; else no cost (buy_source 'none'). Rows on a vendor bill are left alone."""
+    cur.execute(f"""SELECT u.usage_id, u.vendor_id, u.usage_date, u.item_id, u.qty, COALESCE(u.vehicleid, t.trip_vehicle_id) AS vehicle,
+                           t.est_km FROM inventory.usage u LEFT JOIN inventory.colo_trips t ON t.trip_id = u.trip_id
+                     WHERE {where} AND u.parent_usage_id IS NULL AND u.vendor_id IS NOT NULL AND u.vendor_bill_line_id IS NULL
+                       AND COALESCE(u.buy_source, 'none') <> 'typed' AND u.status <> 'cancelled'""", p)
+    n = 0
+    for u in [dict(zip([d[0] for d in cur.description], r)) for r in cur.fetchall()]:
+        cur.execute(BUY_LINES_SQL, {'d': u['usage_date'], 'v': u['vendor_id']})
+        lines = [dict(zip([d[0] for d in cur.description], r)) for r in cur.fetchall()]
+        hire = next((ln for ln in lines if ln['vehicleid'] and ln['vehicleid'] == u['vehicle'] and ln['min_qty'] is not None
+                     and 'MONTH' in (ln['duration'], ln['unit'])), None)
+        rate = next((ln for ln in lines if ln['item_id'] == u['item_id'] and u['item_id'] and ln['vehicleid'] in (None, u['vehicle'])
+                     and ln['unit_rate'] is not None), None)
+        if hire:
+            vals = (hire['line_id'], None, 0, 'included')
+        elif rate:
+            qty = _num(u['est_km']) if rate['unit'] == 'KM' and rate['duration'] == 'TRIP' else (_num(u['qty']) or Decimal(1))
+            vals = (rate['line_id'], rate['unit_rate'], (Decimal(str(rate['unit_rate'])) * qty).quantize(Decimal('0.01')) if qty else None,
+                    'agreement' if qty else 'none')
+        else:
+            vals = (None, None, None, 'none')
+        cur.execute("""UPDATE inventory.usage SET buy_line_id = %s, buy_rate = %s, buy_amount = %s, buy_source = %s, updated_at = now()
+                        WHERE usage_id = %s""", (*vals, u['usage_id']))
+        n += vals[3] != 'none'
+    return n
+
+
 def build_for_trip(cur, trip_id, user=None):
-    """Rebuild the trip's draft usage. -> number of main usage rows now on the trip (None = left alone: on an issued invoice / confirmed).
-    A DRAFT invoice holding the trip is deleted (its other usage freed); the month's next "Build drafts" brings it back up to date."""
+    """Rebuild the trip's draft usage. -> number of main usage rows now on the trip (None = left alone: on an issued invoice / confirmed,
+    or on an approved vendor bill). A DRAFT invoice or vendor bill holding the trip is deleted (its other usage freed); the month's next
+    "Build drafts" brings it back up to date."""
     cur.execute("""SELECT count(*) FROM inventory.usage u LEFT JOIN inventory.invoice_lines l ON l.line_id = u.invoice_line_id
                     LEFT JOIN inventory.invoices i ON i.invoice_id = l.invoice_id
-                    WHERE u.trip_id = %s AND (u.status <> 'draft' OR (u.invoice_line_id IS NOT NULL AND i.status <> 'draft'))""", (trip_id,))
+                    LEFT JOIN inventory.vendor_bill_lines vl ON vl.line_id = u.vendor_bill_line_id
+                    LEFT JOIN inventory.vendor_bills vb ON vb.bill_id = vl.bill_id
+                    WHERE u.trip_id = %s AND (u.status <> 'draft' OR (u.invoice_line_id IS NOT NULL AND i.status <> 'draft')
+                                              OR (u.vendor_bill_line_id IS NOT NULL AND vb.status <> 'draft'))""", (trip_id,))
     if cur.fetchone()[0]:
         return None
     cur.execute("""SELECT DISTINCT l.invoice_id FROM inventory.usage u JOIN inventory.invoice_lines l ON l.line_id = u.invoice_line_id
@@ -170,7 +215,21 @@ def build_for_trip(cur, trip_id, user=None):
         cur.execute("""UPDATE inventory.usage SET invoice_line_id = NULL WHERE invoice_line_id IN
                        (SELECT line_id FROM inventory.invoice_lines WHERE invoice_id = ANY(%s))""", (drafts,))
         cur.execute("DELETE FROM inventory.invoices WHERE invoice_id = ANY(%s) AND status = 'draft'", (drafts,))
+    cur.execute("""SELECT DISTINCT l.bill_id FROM inventory.usage u JOIN inventory.vendor_bill_lines l ON l.line_id = u.vendor_bill_line_id
+                    WHERE u.trip_id = %s""", (trip_id,))
+    bills = [r[0] for r in cur.fetchall()]
+    if bills:
+        cur.execute("""UPDATE inventory.usage SET vendor_bill_line_id = NULL WHERE vendor_bill_line_id IN
+                       (SELECT line_id FROM inventory.vendor_bill_lines WHERE bill_id = ANY(%s))""", (bills,))
+        cur.execute("DELETE FROM inventory.vendor_bills WHERE bill_id = ANY(%s) AND status = 'draft'", (bills,))
     cur.execute("DELETE FROM inventory.usage WHERE trip_id = %s", (trip_id,))
+    n = _build(cur, trip_id, user)
+    cur.execute("UPDATE inventory.usage SET buy_source = 'typed' WHERE trip_id = %s AND buy_amount IS NOT NULL", (trip_id,))
+    cost_usage(cur, t=trip_id)
+    return n
+
+
+def _build(cur, trip_id, user):
     t = _one(cur, """SELECT trip_id, trip_no, trip_date, kind, source, service, stage, status_id, brand_id, vehicle_type_id, temperature,
                             item_id, from_location_id, to_location_id, est_km, quote_line_id, quoted_rate, vendor_id, vendor_rate,
                             trip_vehicle_id, ended_at, import_row, dup_status

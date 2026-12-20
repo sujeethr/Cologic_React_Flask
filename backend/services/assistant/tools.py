@@ -35,6 +35,7 @@ REPORT_TABLES = [
     'usage',                                  # v2 usage (044)
     'invoices', 'invoice_lines', 'receipts', 'credit_notes', 'credit_note_lines', 'invoice_allocations',   # v2 invoices (045)
     'invoice_balances', 'customer_ledger', 'number_series',
+    'vendor_bills', 'vendor_bill_lines', 'payments', 'bill_allocations', 'bill_balances', 'vendor_ledger',   # v2 payables (046)
     'colo_trips', 'colo_trip_stops', 'transport_trip_charges', 'transport_rate_decisions', 'transport_alerts',
     'colo_roles', 'colo_login_roles',
     # Billing transactions (028)

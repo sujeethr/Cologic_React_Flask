@@ -21,7 +21,7 @@ from sqlalchemy import text
 
 from models import db
 
-PREFIX = {'invoice': 'CL', 'credit_note': 'CN', 'receipt': 'RC'}
+PREFIX = {'invoice': 'CL', 'credit_note': 'CN', 'receipt': 'RC', 'vendor_bill': 'VB', 'payment': 'PV'}
 TWO = Decimal('0.01')
 
 
@@ -155,9 +155,11 @@ def _agreement_invoices(b, a, party_filter):
         if a['billing_cycle'] == 'monthly':
             b.monthly.setdefault((a['party_id'], a['category_code'], state), iid)
         period_days = (p_to - p_from).days + 1
-        # contract fees
+        # contract fees, unless an issued invoice already billed this period (then only usage that came later)
+        billed = _one("""SELECT 1 FROM inventory.invoices WHERE agreement_id = :a AND period_from = :f AND period_to = :t
+                           AND status = 'issued'""", a=a['agreement_id'], f=p_from, t=p_to)
         for ln in lines:
-            if ln['min_qty'] is None:
+            if ln['min_qty'] is None or billed:
                 continue
             lspan = overlap(span[0], span[1], ln['from_date'], ln['to_date'])
             if not lspan:
@@ -208,7 +210,8 @@ def _agreement_invoices(b, a, party_filter):
             ln = by_id[lid]
             qty = sum(D(u['qty'] or 1) for u in g)
             amt = Decimal(0) if kind == 'included' else (r2(qty * rate) if rate is not None else r2(sum(D(u['sell_amount']) for u in g)))
-            label = {'included': 'included in the contract', 'overage': f"beyond the {ln['min_qty']:g} in the contract", 'usage': ''}[kind]
+            label = ('included in the contract' if kind == 'included' else
+                     f"beyond the {ln['min_qty']:g} in the contract" if kind == 'overage' else '')
             b.line(iid, [u['usage_id'] for u in g], kind=kind, item_id=ln['item_id'], agreement_line_id=lid,
                    description=f"{ln['item_name']} · {ln['code']}" + (f' · {label}' if label else '') + f" · {qty:g} {(ln['item_unit'] or '').lower()}",
                    qty=qty, unit=(ln['item_unit'] or '').lower() or None, rate=None if kind == 'included' else rate, amount=amt,
@@ -324,9 +327,9 @@ def build_month(month, party_id=None, user=None):
             n_lines += 1
         totals(iid)
     # an agreement period with nothing to bill leaves no empty draft
-    empty = _x("""DELETE FROM inventory.invoices i WHERE status = 'draft' AND period_from >= :f AND period_to <= :t
+    _x("""DELETE FROM inventory.invoices i WHERE status = 'draft' AND period_from >= :f AND period_to <= :t
                    AND NOT EXISTS (SELECT 1 FROM inventory.invoice_lines l WHERE l.invoice_id = i.invoice_id)""", f=first, t=last).rowcount
-    return {'invoices': len(made) - empty, 'lines': n_lines, 'usage rows': n_usage, 'left out (no amount)': len(set(b.skipped)),
+    return {'invoices': len(made), 'lines': n_lines, 'usage rows': n_usage, 'left out (no amount)': len(set(b.skipped)),
             'drafts replaced': removed}
 
 
@@ -341,6 +344,8 @@ def issue(iid, invoice_date=None, user=None):
     d = invoice_date or inv['invoice_date']
     if d < inv['period_from']:
         raise InvoiceError('The invoice date cannot be before the period it bills.')
+    if d > date.today():
+        raise InvoiceError(f'The invoice is dated {d:%d %b %Y}, in the future: change the date or wait.')
     totals(iid)
     if not _x('SELECT count(*) FROM inventory.invoice_lines WHERE invoice_id = :i', i=iid).scalar():
         raise InvoiceError('The invoice has no lines.')

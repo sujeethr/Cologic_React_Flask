@@ -3,7 +3,7 @@
     backend\\venv\\Scripts\\python.exe -X utf8 backend\\tools\\admin_check.py [screen ...]
 
 Runs the Flask app in-process with a test client; every write goes into one transaction that is rolled back at the end
-(db.session.commit is replaced by flush). Screens: cities customers categories transport warehouse rates agreements vehicles distribution catalogue agmt usage invoicing
+(db.session.commit is replaced by flush). Screens: cities customers categories transport warehouse rates agreements vehicles distribution catalogue agmt usage invoicing payables
 (catalogue = the v2 Price Book: catalogue_api.py at /admin/catalogue; agmt = v2 agreements: agreements_api.py at /admin/agmt).
 """
 import os
@@ -372,6 +372,11 @@ def invoicing(call):
     again = call('post', '/invoicing/build', {'month': '2026-12'})
     assert again['invoices'] == out['invoices'] - 1, again
     assert call('get', f"/invoicing/invoices/{adhoc['invoice_id']}")['invoice_no'] == iss['invoice_no']
+    th4 = next(i for i in call('get', '/invoicing/invoices?month=2026-12&status=draft') if i['agreement_code'] == 'TH004')
+    call('post', f"/invoicing/invoices/{th4['invoice_id']}/issue", {'invoice_date': '2026-12-20'})
+    call('post', '/invoicing/build', {'month': '2026-12'})
+    assert not x("SELECT 1 FROM inventory.invoice_lines l JOIN inventory.invoices i USING (invoice_id) WHERE i.agreement_id = :a "
+                 "AND i.status = 'draft' AND l.kind = 'fee'", a=th4['agreement_id']).first()
     # receipt with TDS, knocked off; credit note; ledger and outstanding
     total = iss['total']
     rc = call('post', '/invoicing/receipts', {'party_id': iss['party_id'], 'receipt_date': '2026-12-20', 'amount': 100000,
@@ -406,7 +411,85 @@ def invoicing(call):
     call('put', '/invoicing/company', {'COMPANY_GSTIN': 'short'}, 400)
 
 
-CHECKS = {f.__name__: f for f in (cities, customers, categories, transport, warehouse, rates, agreements, vehicles, distribution, catalogue, agmt, usage, invoicing)}
+
+def payables(call):
+    from sqlalchemy import text
+    x = lambda sql, **p: db.session.execute(text(sql), p)
+    opts = call('get', '/options')
+    wh = opts['warehouses'][0]['warehouse_id']
+    vid = x("SELECT party_id FROM inventory.parties WHERE name = 'Vijay'").scalar()
+    veh = x("SELECT vehicleid FROM inventory.vehicles ORDER BY vehicleid LIMIT 1").scalar()
+    month_item = x("SELECT item_id FROM inventory.items WHERE category_code = 'T' AND kind = 'main' AND duration = 'MONTH' LIMIT 1").scalar()
+    trip_item = x("""SELECT item_id FROM inventory.usage WHERE vendor_id = :v AND item_id IS NOT NULL GROUP BY 1 ORDER BY count(*) DESC LIMIT 1""",
+                  v=vid).scalar()
+    # a vendor agreement (VT###): monthly hire of a vehicle + a per-trip rate line
+    a = call('post', '/agmt/agreements', {'side': 'buy', 'category_code': 'T', 'party_id': vid, 'warehouse_id': wh, 'start_date': '2026-12-01'})
+    assert a['code'].startswith('VT'), a
+    assert any(h['code'] == a['code'] for h in call('get', '/agmt/agreements?category=T&side=buy'))
+    assert not any(h['code'] == a['code'] for h in call('get', '/agmt/agreements?category=T'))
+    hire = call('post', f"/agmt/agreements/{a['agreement_id']}/lines", {'item_id': month_item, 'min_qty': 1, 'unit_rate': 60000, 'vehicleid': veh})
+    call('post', f"/agmt/agreements/{a['agreement_id']}/lines", {'item_id': trip_item, 'unit_rate': 2000})
+    # Vijay's sheet trips keep their typed cost; a Trip-Board-like row on the hired vehicle with no cost is covered by the hire,
+    # one on the trip item with no cost gets the agreement's rate
+    for d, item, vh in ((3, month_item, veh), (4, trip_item, None)):
+        x("""INSERT INTO inventory.usage (usage_date, category_code, party_id, item_id, qty, unit, source_type, vendor_id, vehicleid,
+                 sell_amount, rate_source, description)
+             VALUES (make_date(2026, 12, :d), 'T', (SELECT party_id FROM inventory.parties WHERE party_type = 'customer' LIMIT 1),
+                 :i, 1, 'TRIP', 'manual', :v, :vh, 1000, 'manual', 'check trip')""", d=d, i=item, v=vid, vh=vh)
+    out = call('post', '/payables/build', {'month': '2026-12'})
+    assert out['bills'] >= 20 and out['costed from agreements'] >= 2, out
+    srcs = dict(x("SELECT buy_source, count(*) FROM inventory.usage WHERE description = 'check trip' GROUP BY 1").all())
+    assert srcs == {'included': 1, 'agreement': 1}, srcs
+    bills = call('get', '/payables/bills?month=2026-12')
+    vb = next(b for b in bills if b['agreement_code'] == a['code'])
+    full = call('get', f"/payables/bills/{vb['bill_id']}")
+    kinds = {ln['kind'] for ln in full['lines']}
+    assert {'fee', 'included', 'trip'} <= kinds, kinds
+    fee = next(ln for ln in full['lines'] if ln['kind'] == 'fee')
+    assert fee['amount'] == 60000 and fee['vehicleid'] == veh, fee
+    assert not any(b['party_name'] == 'Cologic (own)' for b in bills)          # own trucks get no bill
+    # draft edits, vendor's bill, approve
+    full = call('post', f"/payables/bills/{vb['bill_id']}/lines", {'description': 'Damage deduction', 'amount': -500})
+    assert full['total'] == vb['total'] - 500
+    full = call('put', f"/payables/bills/{vb['bill_id']}", {'bill_date': '2026-12-19', 'vendor_bill_no': 'VJ-12', 'vendor_bill_date': '2026-12-19',
+                                                          'vendor_amount': full['total'] + 1000})
+    assert full['difference'] == 1000
+    ok = call('post', f"/payables/bills/{vb['bill_id']}/approve", {})
+    assert ok['bill_no'].startswith('VB/26-27/') and ok['due_date'] and ok['status'] == 'approved'
+    again = call('post', '/payables/build', {'month': '2026-12'})
+    assert again['bills'] == out['bills'] - 1, (out, again)                   # the approved agreement period: no second fee
+    assert not x("SELECT 1 FROM inventory.vendor_bill_lines l JOIN inventory.vendor_bills b USING (bill_id) WHERE b.agreement_id = :a "
+                 "AND b.status = 'draft'", a=a['agreement_id']).first()
+    # payment, ledger, outstanding
+    pm = call('post', '/payables/payments', {'party_id': vid, 'payment_date': '2026-12-20', 'amount': 50000, 'mode': 'upi', 'reference': 'UTR9'})
+    assert pm['payment_no'].startswith('PV/26-27/')
+    assert call('get', f"/payables/bills/{vb['bill_id']}")['balance'] == round(ok['total'] - 50000, 2)
+    led = call('get', f'/payables/ledger?party_id={vid}')
+    assert [r['doc_type'] for r in led] == ['bill', 'payment'] and led[-1]['balance'] == round(ok['total'] - 50000, 2), led
+    assert next(o for o in call('get', '/payables/outstanding') if o['party_id'] == vid)['owed'] == round(ok['total'] - 50000, 2)
+    pays = call('get', f'/payables/payments?party_id={vid}')
+    call('delete', f"/payables/bill-allocations/{pays[0]['allocations'][0]['allocation_id']}")
+    assert call('post', f"/payables/payments/{pm['payment_id']}/allocate", {'auto': True})['unallocated'] == 0
+    # cancel another approved bill with nothing paid: its trips are free again
+    other = next(b for b in call('get', '/payables/bills?month=2026-12&status=draft'))
+    call('put', f"/payables/bills/{other['bill_id']}", {'bill_date': '2026-12-20'})
+    call('post', f"/payables/bills/{other['bill_id']}/approve", {})
+    gone = call('post', f"/payables/bills/{other['bill_id']}/cancel", {'reason': 'check'})
+    assert gone['status'] == 'cancelled' and all(not ln['usage'] for ln in gone['lines'])
+    assert hire['code'].startswith('C')
+    # refusals last (the first one rolls back the work above, so the others only check the answer)
+    late = next(b for b in call('get', '/payables/bills?month=2026-12&status=draft'))
+    call('post', f"/payables/bills/{late['bill_id']}/approve", {}, 400)      # dated 31 Dec: in the future
+    call('post', f"/payables/bills/{vb['bill_id']}/cancel", {'reason': 'x'}, 400)
+    call('post', f"/payables/bills/{vb['bill_id']}/approve", {}, 400)
+    call('post', '/payables/payments', {'party_id': vid, 'amount': 0}, 400)
+    sell = x("SELECT agreement_id FROM inventory.agreements WHERE side = 'sell' ORDER BY code LIMIT 1").scalar()
+    call('post', f"/agmt/agreements/{sell}/lines", {'item_id': trip_item, 'vehicleid': veh}, 400)   # vehicle only on a vendor line
+    call('post', '/agmt/agreements', {'side': 'buy', 'category_code': 'T', 'party_id': opts['parties'][0]['party_id'] if opts['parties'][0]['party_type'] == 'customer' else 1,
+                                      'warehouse_id': wh}, 400)
+
+
+CHECKS = {f.__name__: f for f in (cities, customers, categories, transport, warehouse, rates, agreements, vehicles, distribution, catalogue, agmt, usage, invoicing, payables)}
 
 if __name__ == '__main__':
     sys.exit(0 if run(sys.argv[1:] or list(CHECKS)) else 1)

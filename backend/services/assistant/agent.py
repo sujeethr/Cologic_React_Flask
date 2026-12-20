@@ -129,7 +129,16 @@ beyond min_qty in the month) | usage | addon | other; amount = taxable value, hs
 under a line have usage.invoice_line_id = line_id. receipts (RC/.., amount + tds_amount, mode, status active | cancelled), credit_notes (CN/.., \
 against an invoice, + credit_note_lines), invoice_allocations (receipt or credit note -> invoice, amount). View invoice_balances (issued invoices: \
 total, settled, balance) and customer_ledger (party_id, doc_date, doc_type invoice | receipt | credit_note, doc_no, debit, credit, running \
-balance). Outstanding / ageing: invoice_balances.balance by invoices.due_date. Company GSTIN etc. in settings COMPANY_* (may be empty).
+balance). Outstanding / ageing: invoice_balances.balance by invoices.due_date. Company GSTIN etc. in settings COMPANY_* (may be empty). \
+- Buy side (v2, migration 046; screens Agmt & Contracts > Vendors, Billing > Vendor bills, Billing > Vendor accounts): vendor agreements = \
+agreements with side 'buy' (party = a vendor, codes VT### / VW###); a buy line may name agreement_lines.vehicleid (a monthly hire of that \
+vehicle). Customer agreements are side 'sell': filter side when counting agreements. usage.buy_source = where a trip's cost came from: typed \
+(sheet / Trip Board) | agreement (vendor's rate line, buy_line_id) | included (vendor's monthly hire covers it, cost in the hire fee) | none. \
+vendor_bills = what we owe a vendor per billing period (status draft | approved (bill_no VB/26-27/0001, due_date) | cancelled; total; \
+vendor_bill_no / vendor_bill_date / vendor_amount = the vendor's own bill, difference = vendor_amount - total); vendor_bill_lines kind fee \
+(monthly hire / minimum) | included | overage | trip | extra | other (negative = deduction), usage.vendor_bill_line_id = line_id. payments \
+(PV/.., status active | cancelled) knocked off via bill_allocations; views bill_balances (approved bills: total, paid, balance) and vendor_ledger \
+(credit = bill, debit = payment, balance = what we owe). Cologic's own trucks (vendor_kind 'own') get no bill. No TDS / GST on the buy side yet.
 sum(buy_amount) over status <> 'cancelled'. Possible-duplicate sheet trips get usage only once decided; contract allowances are applied at invoice.
 - Agreements (v2, migration 042; screen Agmt & Contracts since 2026-12-20): inventory.agreements (code TH### transport / ST### \
 warehousing, side sell | buy, party_id -> parties, category_code T | WH (train lines sit on T), warehouse_id, city_id, start_date, end_date, \

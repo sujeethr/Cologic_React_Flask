@@ -61,5 +61,5 @@ Code that only serves B goes with it: `backend/contracts.py`, `services/pricing.
 | Adhoc | quotes, quote_lines, approvals | to build |
 | Usage | usage | built (044); Billing › Usage; from Trip Board trips and trip sheets (distribution at step 6) |
 | Sell side | invoices, invoice_lines, credit_notes (+ lines), receipts, invoice_allocations, views invoice_balances, customer_ledger | built (045); Billing › Invoices, Customer accounts |
-| Buy side | vendor_bills (+ lines), payments, bill_allocations, view vendor_ledger | to build |
+| Buy side | vendor_bills (+ lines), payments, bill_allocations, views bill_balances, vendor_ledger; agreements side 'buy', agreement_lines.vehicleid, usage.buy_source | built (046); Billing › Vendor bills, Vendor accounts |
 | Shared | number_series, documents | number_series built (045); documents to build |

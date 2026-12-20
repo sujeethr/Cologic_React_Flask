@@ -115,7 +115,7 @@ def _veh_values(data):
         out['city_id'] = wh[0]
     if out.get('agreement_line_id'):
         line = q("""SELECT h.party_id FROM inventory.agreement_lines l JOIN inventory.agreements h USING (agreement_id)
-                     WHERE l.line_id = :l AND h.category_code = 'T'""", l=out['agreement_line_id']).first()
+                     WHERE l.line_id = :l AND h.category_code = 'T' AND h.side = 'sell'""", l=out['agreement_line_id']).first()
         if not line:
             raise ApiError('contract line not found')
         out.setdefault('brand_id', line[0])

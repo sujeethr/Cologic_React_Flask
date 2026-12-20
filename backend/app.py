@@ -87,6 +87,7 @@ from catalogue_api import catalogue_bp
 from agreements_api import agmt_bp
 from usage_api import usage_bp
 from invoicing_api import invoicing_bp
+from payables_api import payables_bp
 from transport_api import transport_bp
 from billing_api import billing_bp
 from primary_orders import primary_orders_bp
@@ -109,6 +110,7 @@ app.register_blueprint(catalogue_bp, url_prefix='/api/v1/admin/catalogue')
 app.register_blueprint(agmt_bp, url_prefix='/api/v1/admin/agmt')
 app.register_blueprint(usage_bp, url_prefix='/api/v1/admin/usage')
 app.register_blueprint(invoicing_bp, url_prefix='/api/v1/admin/invoicing')
+app.register_blueprint(payables_bp, url_prefix='/api/v1/admin/payables')
 app.register_blueprint(transport_bp, url_prefix='/api/v1/transport')
 app.register_blueprint(billing_bp, url_prefix='/api/v1/billing')
 app.register_blueprint(inventory_bp, url_prefix='/api/v1/inventory')

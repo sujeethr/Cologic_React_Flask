@@ -86,7 +86,8 @@ const PriceDialog: React.FC<{ line: Row | null; onClose: () => void; onChanged: 
 
 /** One agreement: header fields, then its lines (add-ons under their main line). */
 const AgreementCard: React.FC<{ h: Row; cat: Cat; items: Row[]; on: string; reload: () => Promise<void>; notify: (m: string, ok?: boolean) => void;
-  whOpts: Opt[]; onPrices: (ln: Row) => void }> = ({ h, cat, items, on, reload, notify, whOpts, onPrices }) => {
+  whOpts: Opt[]; onPrices: (ln: Row) => void; vehOpts: Opt[] }> = ({ h, cat, items, on, reload, notify, whOpts, onPrices, vehOpts }) => {
+  const buy = h.side === 'buy';
   const [addonFor, setAddonFor] = useState<number | null>(null);
   const T = cat === 'T';
   const mainOpts: Opt[] = items.filter((i) => i.kind === 'main' && i.is_active && (T ? ['T', 'TR'] : ['WH']).includes(i.category_code))
@@ -116,6 +117,8 @@ const AgreementCard: React.FC<{ h: Row; cat: Cat; items: Row[]; on: string; relo
     { field: 'item_id', label: 'Item', type: 'select', width: 250, options: (r) => (isAddon(r) ? addonOpts : mainOpts) },
     { field: 'min_qty', label: 'Min qty', type: 'number', width: 75, placeholder: 'rate agmt',
       tip: 'Contract: the quantity paid for every month (monthly fee = min qty × rate). Empty = rate agreement (pay per use).' },
+    ...(buy ? [{ field: 'vehicleid', label: 'Vehicle', type: 'select' as const, width: 150, options: [['', '—'] as Opt, ...vehOpts],
+      editable: (r: Row) => !isAddon(r), tip: "The vehicle ID this line hires: a monthly hire then covers that vehicle's trips (Rs 0 per trip)" }] : []),
     ...(T ? [
       { field: 'route_from', label: 'Route from', width: 105, placeholder: '—', editable: (r: Row) => !isAddon(r) },
       { field: 'route_to', label: 'to', width: 105, placeholder: '—', editable: (r: Row) => !isAddon(r) },
@@ -162,7 +165,7 @@ const AgreementCard: React.FC<{ h: Row; cat: Cat; items: Row[]; on: string; relo
             <Tooltip title={`Prices (${r.price_rows})`}><IconButton size="small" onClick={() => onPrices(r)}><History fontSize="small" /></IconButton></Tooltip>
             {!isAddon(r) && <Tooltip title="Add an add-on under this line">
               <IconButton size="small" onClick={() => setAddonFor(addonFor === r.line_id ? null : r.line_id)}><AddCircleOutline fontSize="small" /></IconButton></Tooltip>}
-            {r.vehicles > 0 ? <Tooltip title={`${r.vehicles} vehicle(s) dedicated (Admin › Vehicles)`}><Chip size="small" label={`${r.vehicles} veh`} sx={{ ml: 0.5 }} /></Tooltip> : (
+            {r.vehicles > 0 && !buy ? <Tooltip title={`${r.vehicles} vehicle(s) dedicated (Admin › Vehicles)`}><Chip size="small" label={`${r.vehicles} veh`} sx={{ ml: 0.5 }} /></Tooltip> : (
               <Tooltip title={isAddon(r) ? 'Delete this add-on' : 'Delete this line (and its add-ons)'}>
                 <IconButton size="small" onClick={async () => {
                   if (!window.confirm(`Delete ${r.code}${isAddon(r) ? '' : ' and its add-ons'}?`)) return;
@@ -184,6 +187,7 @@ const AgreementCard: React.FC<{ h: Row; cat: Cat; items: Row[]; on: string; relo
       <AddRow label="+ Add line" required={['item_id']} key={`line-${h.agreement_id}`}
         cols={[{ field: 'item_id', label: 'Item', type: 'select', options: mainOpts, width: 260 },
           { field: 'min_qty', label: 'Min qty (contract)', width: 140 },
+          ...(buy ? [{ field: 'vehicleid', label: 'Vehicle (hire)', type: 'select' as const, options: vehOpts, width: 160 }] : []),
           { field: 'unit_rate', label: 'Rate ₹', width: 110 },
           ...(T ? [{ field: 'route_from', label: 'Route from', width: 120 }, { field: 'route_to', label: 'Route to', width: 120 },
             { field: 'route_km', label: 'Route km', width: 100 }, { field: 'included_km', label: 'Incl. km', width: 90 },
@@ -202,39 +206,54 @@ const AgreementCard: React.FC<{ h: Row; cat: Cat; items: Row[]; on: string; relo
  * #admin-agreements:transport | :warehouse. API backend/agreements_api.py; items from the Price Book (catalogue_api.py). */
 const AgreementsPage: React.FC = () => {
   const [cat, setCat] = useState<Cat>(window.location.hash.split(':')[1] === 'warehouse' ? 'WH' : 'T');
+  const [side, setSide] = useState<'sell' | 'buy'>(window.location.hash.split(':')[2] === 'vendors' ? 'buy' : 'sell');
+  const vehicles = useLoad<Row[]>('/fleet/vehicles', []);
   const [on, setOn] = useState(isoToday());
   const [party, setParty] = useState('');
   const opts = useOptions();
   const items = useLoad<Row[]>('/catalogue/items', []);
-  const heads = useLoad<Row[]>(`/agmt/agreements?category=${cat}&on=${on}`, []);
+  const heads = useLoad<Row[]>(`/agmt/agreements?category=${cat}&side=${side}&on=${on}`, []);
   const [notice, notify] = useNotice();
   const [priceLine, setPriceLine] = useState<Row | null>(null);
   useEffect(() => {
-    const onHash = () => setCat(window.location.hash.split(':')[1] === 'warehouse' ? 'WH' : 'T');
+    const onHash = () => {
+      setCat(window.location.hash.split(':')[1] === 'warehouse' ? 'WH' : 'T');
+      setSide(window.location.hash.split(':')[2] === 'vendors' ? 'buy' : 'sell');
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
-  const pick = (c: Cat) => { setCat(c); window.history.replaceState(null, '', `#admin-agreements:${c === 'T' ? 'transport' : 'warehouse'}`); };
-  const customers = opts.data.parties.filter((p) => p.party_type !== 'vendor');
+  const pick = (c: Cat, s = side) => {
+    setCat(c); setSide(s); setParty('');
+    window.history.replaceState(null, '', `#admin-agreements:${c === 'T' ? 'transport' : 'warehouse'}${s === 'buy' ? ':vendors' : ''}`);
+  };
+  const buy = side === 'buy';
+  const who = buy ? 'vendor' : 'customer';
+  const customers = opts.data.parties.filter((p) => (buy ? p.party_type !== 'customer' : p.party_type !== 'vendor'));
+  const vehOpts: Opt[] = vehicles.data.map((v) => [v.vehicleid, `${v.vehicleid}${v.regn_no ? ` · ${v.regn_no}` : ''}`]);
   const custOpts: Opt[] = customers.filter((p) => p.active).map((p) => [p.party_id, `${p.name}${p.code ? ` (${p.code})` : ''}`]);
   const whOpts: Opt[] = opts.data.warehouses.map((w) => [w.warehouse_id, `${w.warehouse_name} · ${w.city_name}`]);
   const shown = useMemo(() => heads.data.filter((h) => !party || String(h.party_id) === party), [heads.data, party]);
   const withAgmt = useMemo(() => Array.from(new Set(heads.data.map((h) => h.party_id))), [heads.data]);
   return (
     <>
-      <PageTitle title="Agreements & contracts" hint={<>What each customer has agreed, per Cologic warehouse. A <b>contract</b> line (C###) has a
+      <PageTitle title="Agreements & contracts" hint={<>What each customer has agreed (Customers) or we pay each vendor (Vendors), per Cologic warehouse. A <b>contract</b> line (C###) has a
         minimum quantity paid every month (monthly fee = min qty × rate; above it the overage rate); a <b>rate agreement</b> line (A###) is
         paid per use. Items come from the Price Book; add-ons sit under their main line. Prices are dated: a change from a date keeps the line
         number, so trips and usage stay on the same line. A line with a route (km) is priced per trip for that route.</>} />
       <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2, flexWrap: 'wrap', rowGap: 1 }}>
+        <ToggleButtonGroup size="small" exclusive value={side} onChange={(_, v) => v && pick(cat, v)}>
+          <ToggleButton value="sell">Customers</ToggleButton>
+          <ToggleButton value="buy">Vendors</ToggleButton>
+        </ToggleButtonGroup>
         <ToggleButtonGroup size="small" exclusive value={cat} onChange={(_, v) => v && pick(v)}>
           <ToggleButton value="T">Transport</ToggleButton>
           <ToggleButton value="WH">Warehousing</ToggleButton>
         </ToggleButtonGroup>
         <TextField type="date" size="small" label="Prices on" value={on} onChange={(e) => setOn(e.target.value || isoToday())}
           InputLabelProps={{ shrink: true }} sx={{ width: 170 }} />
-        <TextField select size="small" label="Customer" value={party} onChange={(e) => setParty(e.target.value)} sx={{ width: 260 }}>
-          <MenuItem value="">All customers</MenuItem>
+        <TextField select size="small" label={buy ? 'Vendor' : 'Customer'} value={party} onChange={(e) => setParty(e.target.value)} sx={{ width: 260 }}>
+          <MenuItem value="">All {who}s</MenuItem>
           {customers.filter((p) => withAgmt.includes(p.party_id)).map((p) => <MenuItem key={p.party_id} value={String(p.party_id)}>{p.name}</MenuItem>)}
         </TextField>
         <Typography variant="body2" color="text.secondary">{shown.length} agreement(s)</Typography>
@@ -242,16 +261,18 @@ const AgreementsPage: React.FC = () => {
       {(heads.error || items.error || opts.error) && <Alert severity="error" sx={{ mb: 2 }}>{heads.error || items.error || opts.error}</Alert>}
       {shown.map((h) => (
         <AgreementCard key={h.agreement_id} h={h} cat={cat} items={items.data} on={on} reload={heads.reload} notify={notify} whOpts={whOpts}
-          onPrices={setPriceLine} />
+          onPrices={setPriceLine} vehOpts={vehOpts} />
       ))}
-      <Section title={`New ${cat === 'T' ? 'transport' : 'warehousing'} agreement`} hint="One agreement per customer and Cologic warehouse; add its lines once it is created.">
-        <AddRow label="+ Create agreement" required={['party_id', 'warehouse_id']} initial={{ start_date: isoToday(), billing_cycle: 'monthly' }}
-          cols={[{ field: 'party_id', label: 'Customer', type: 'select', options: custOpts, width: 260 },
+      <Section title={`New ${buy ? 'vendor ' : ''}${cat === 'T' ? 'transport' : 'warehousing'} agreement`}
+        hint={buy ? "What we pay a vendor (codes VT### / VW###): a monthly hire of a vehicle (min qty 1 per month, name the vehicle), a minimum of trips, or a rate per trip / km. Trips without a typed cost are priced from it; vendor bills are built from it."
+          : 'One agreement per customer and Cologic warehouse; add its lines once it is created.'}>
+        <AddRow key={`new-${side}-${cat}`} label="+ Create agreement" required={['party_id', 'warehouse_id']} initial={{ start_date: isoToday(), billing_cycle: 'monthly' }}
+          cols={[{ field: 'party_id', label: buy ? 'Vendor' : 'Customer', type: 'select', options: custOpts, width: 260 },
             { field: 'warehouse_id', label: 'Warehouse', type: 'select', options: whOpts, width: 220 },
             { field: 'start_date', label: 'Start', type: 'date', width: 160 },
             { field: 'billing_cycle', label: 'Billing', type: 'select', options: CYCLE, width: 150 }]}
           onAdd={async (v) => {
-            try { const r = await ag<Row>('post', '/agreements', { ...v, category_code: cat }); notify(`Created ${r.code}`, true); }
+            try { const r = await ag<Row>('post', '/agreements', { ...v, category_code: cat, side }); notify(`Created ${r.code}`, true); }
             catch (e) { notify(errMsg(e)); throw e; }
             await heads.reload();
           }} />

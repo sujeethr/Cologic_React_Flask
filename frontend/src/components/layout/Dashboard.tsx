@@ -82,6 +82,8 @@ import RevenuePage from '../billing/RevenuePage';
 import UsagePage from '../billing/UsagePage';
 import InvoicesPage from '../billing/InvoicesPage';
 import AccountsPage from '../billing/AccountsPage';
+import VendorBillsPage from '../billing/VendorBillsPage';
+import VendorAccountsPage from '../billing/VendorAccountsPage';
 
 const drawerWidth = 280;
 const collapsedDrawerWidth = 72;
@@ -114,6 +116,8 @@ const BILLING_ITEMS: { view: string; label: string; Icon: React.ElementType }[] 
   { view: 'billing-usage', label: 'Usage', Icon: Payments },          // contracting v2 (044)
   { view: 'billing-invoices', label: 'Invoices', Icon: ReceiptLong },  // v2 (045)
   { view: 'billing-accounts', label: 'Customer accounts', Icon: QueryStats },
+  { view: 'billing-vendor-bills', label: 'Vendor bills', Icon: ReceiptLong },   // v2 (046)
+  { view: 'billing-vendor-accounts', label: 'Vendor accounts', Icon: QueryStats },
   { view: 'billing-revenue', label: 'Revenue Dashboard', Icon: QueryStats },
   { view: 'billing-transactions', label: 'Transactions', Icon: Payments },
   { view: 'billing-movements', label: 'Inward / Outward', Icon: MoveToInbox },
@@ -233,6 +237,10 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <Box sx={{ p: 3 }}><TransportSettingsPage /></Box>;
       case 'billing-invoices':
         return <Box sx={{ p: 3 }}><InvoicesPage /></Box>;
+      case 'billing-vendor-bills':
+        return <Box sx={{ p: 3 }}><VendorBillsPage /></Box>;
+      case 'billing-vendor-accounts':
+        return <Box sx={{ p: 3 }}><VendorAccountsPage /></Box>;
       case 'billing-accounts':
         return <Box sx={{ p: 3 }}><AccountsPage /></Box>;
       case 'billing-usage':

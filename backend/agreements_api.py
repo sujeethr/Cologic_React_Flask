@@ -2,8 +2,8 @@
 Agreements on contracting v2 (migration 042; docs/contracting_model_v2.md §2 Agreements). Mounted at /api/v1/admin/agmt.
 Screen: Admin › Agmt & Contracts (AgreementsPage.tsx).
 
-GET    /agreements?category=T|WH&party_id=&on=YYYY-MM-DD   headers with their lines and each line's price in force on the date
-POST   /agreements                                          new header (code TH### / ST###, next free)
+GET    /agreements?category=T|WH&side=sell|buy&party_id=&on=YYYY-MM-DD   headers with their lines and each line's price on the date
+POST   /agreements                                          new header (code TH### / ST### customers, VT### / VW### vendors, next free)
 PUT    /agreements/<id>                                     header fields
 POST   /agreements/<id>/lines                               new line (an add-on: parent_line_id) with its first price
 PUT    /lines/<id>                                          line fields, corrected in place
@@ -16,6 +16,8 @@ DELETE /prices/<id>                                         remove a price row (
 
 A contract line has min_qty (monthly fee = min_qty × unit rate; above it the overage rate, empty = unit rate); a rate agreement
 line has none. A line with a route (route_km) is priced per trip for that route. Add-ons sit under their main line.
+Vendor agreements (side 'buy', migration 046) are the same with a vendor as party; a buy line may name the vehicle ID it hires
+(vehicleid): a monthly hire then covers that vehicle's trips (services/payables.py prices trip costs from them).
 """
 from datetime import date, timedelta
 
@@ -30,10 +32,11 @@ agmt_bp = Blueprint('agmt', __name__)
 HEAD_COLS = {'party_id': 'int', 'warehouse_id': 'int', 'start_date': 'date', 'end_date': 'date', 'billing_cycle': 'text',
              'payment_terms_days': 'int', 'status': 'text', 'note': 'text'}
 LINE_COLS = {'item_id': 'int', 'min_qty': 'num', 'route_from': 'text', 'route_to': 'text', 'route_km': 'num', 'included_km': 'num',
-             'included_hours': 'num', 'included_drops': 'int', 'from_date': 'date', 'to_date': 'date', 'note': 'text', 'is_active': 'bool'}
+             'included_hours': 'num', 'included_drops': 'int', 'from_date': 'date', 'to_date': 'date', 'note': 'text', 'is_active': 'bool',
+             'vehicleid': 'text'}
 PRICE_COLS = {'unit_rate': 'num', 'overage_rate': 'num', 'extra_km_rate': 'num', 'extra_hour_rate': 'num', 'extra_drop_rate': 'num',
               'note': 'text'}
-PREFIX = {'T': 'TH', 'WH': 'ST'}
+PREFIX = {('sell', 'T'): 'TH', ('sell', 'WH'): 'ST', ('buy', 'T'): 'VT', ('buy', 'WH'): 'VW'}
 
 
 def _vals(cols, data):
@@ -86,6 +89,8 @@ def list_agreements():
     a = request.args
     on = parse('date', a.get('on'), 'on') or date.today()
     where, p = ['TRUE'], {}
+    where.append('a.side = :side')
+    p['side'] = 'buy' if a.get('side') == 'buy' else 'sell'
     if a.get('category'):
         where.append('a.category_code = :cat')
         p['cat'] = a['category']
@@ -123,17 +128,19 @@ def create_agreement():
     d = request.get_json() or {}
     v = _vals(HEAD_COLS, d)
     cat = d.get('category_code')
-    if cat not in PREFIX:
+    side = 'buy' if d.get('side') == 'buy' else 'sell'
+    if cat not in ('T', 'WH'):
         raise ApiError('category must be T (transport) or WH (warehousing)')
-    if not v.get('party_id') or not q("SELECT 1 FROM inventory.parties WHERE party_id = :p AND party_type IN ('customer', 'both')",
-                                      p=v['party_id']).first():
-        raise ApiError('pick a customer')
+    kinds = ('vendor', 'both') if side == 'buy' else ('customer', 'both')
+    if not v.get('party_id') or not q("SELECT 1 FROM inventory.parties WHERE party_id = :p AND party_type = ANY(:k)",
+                                      p=v['party_id'], k=list(kinds)).first():
+        raise ApiError('pick a vendor' if side == 'buy' else 'pick a customer')
     if not v.get('warehouse_id'):
         raise ApiError('pick the Cologic warehouse the agreement is for')
     v.setdefault('start_date', date.today())
     _head_checks(v)
     q("SELECT pg_advisory_xact_lock(hashtext('inventory.agreements.code'))")
-    v.update(category_code=cat, code=next_code(PREFIX[cat], [('inventory.agreements', 'code')], width=3),
+    v.update(category_code=cat, side=side, code=next_code(PREFIX[(side, cat)], [('inventory.agreements', 'code')], width=3),
              city_id=q('SELECT warehouse_parent_city_id FROM inventory.warehouses WHERE warehouse_id = :w', w=v['warehouse_id']).scalar())
     aid = q(f"INSERT INTO inventory.agreements ({', '.join(v)}) VALUES ({', '.join(':' + k for k in v)}) RETURNING agreement_id",
             **v).scalar()
@@ -177,6 +184,11 @@ def _line_checks(v, head, parent=None, item=None):
             raise ApiError(f"{item['code']} is not a {'transport' if head['category_code'] == 'T' else 'warehousing'} item")
     if v.get('route_km') is not None and v['route_km'] <= 0:
         raise ApiError('route km must be more than 0')
+    if v.get('vehicleid'):
+        if head.get('side') != 'buy':
+            raise ApiError('only a vendor agreement line names the vehicle it hires (customer dedicated vehicles: Admin › Vehicles)')
+        if not q('SELECT 1 FROM inventory.vehicles WHERE vehicleid = :v', v=v['vehicleid']).first():
+            raise ApiError(f"vehicle ID {v['vehicleid']} not found")
 
 
 @agmt_bp.route('/agreements/<int:agreement_id>/lines', methods=['POST'])
@@ -220,7 +232,7 @@ def update_line(line_id):
     v = _vals(LINE_COLS, d)
     if not v:
         raise ApiError('nothing to change')
-    cur = (rows('''SELECT l.*, a.category_code FROM inventory.agreement_lines l JOIN inventory.agreements a USING (agreement_id)
+    cur = (rows('''SELECT l.*, a.category_code, a.side FROM inventory.agreement_lines l JOIN inventory.agreements a USING (agreement_id)
                     WHERE l.line_id = :l''', l=line_id) or [None])[0]
     if not cur:
         raise ApiError('line not found', 404)

@@ -315,6 +315,22 @@ off oldest due first; credit notes CN/ against an issued invoice (≤ its taxabl
 `/api/v1/admin/invoicing`; screens Billing › Invoices (`InvoicesPage.tsx`, printable tax invoice) and Billing › Customer accounts
 (`AccountsPage.tsx`: outstanding + ageing, receipts, ledger). Check `admin_check.py invoicing`.
 
+## Buy side on v2 (2026-12-20)
+
+Migration 046 (undo `046_v2_payables_down.sql`; backup `db_backups/cologictest_before_v2_payables_20261220.dump`): vendor agreements are
+`agreements` with side 'buy' (codes VT### / VW###; `agreements_api` takes `side`, screen Agmt & Contracts › Customers | Vendors,
+`#admin-agreements:transport:vendors`); a buy line may name `agreement_lines.vehicleid` (the vehicle it hires). Customer-side code must
+filter `side = 'sell'` (invoicing, Vehicles' dedicated lines do). Trip cost: `usage.buy_source` typed (sheet / Trip Board) wins, else
+`usage.cost_usage` (called by `build_for_trip` and the vendor bill build): a monthly hire of the trip's vehicle = included (₹0), else the
+vendor's rate line for the item (per-km items × est km), else none. `backend/services/payables.py` (never commits): `build_month` rebuilds
+DRAFT vendor bills per vendor × billing period (hire / minimum fees, included / overage, trips, extras; own trucks (vendor_kind 'own')
+none; trips with no cost reported); approve (VB/26-27/0001, refused when dated in the future; due = agreement / vendor days, else
+VENDOR_DEFAULT_TERMS_DAYS 15), the vendor's own bill no. / date / amount recorded (difference shown), cancel only with nothing paid;
+payments PV/ knocked off oldest due first. No TDS / GST yet. A period already approved / issued gets no second fee on rebuild (same in
+invoicing). `build_for_trip` leaves a trip on an approved vendor bill alone and drops a draft bill holding it. API
+`backend/payables_api.py` at `/api/v1/admin/payables`; screens Billing › Vendor bills (`VendorBillsPage.tsx`) and Vendor accounts
+(`VendorAccountsPage.tsx`). Check `admin_check.py payables`.
+
 ## Known gaps / ideas not done yet
 
 - Settle Routes page is a placeholder, so the end-of-day "received into warehouse" step (which makes
