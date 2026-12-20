@@ -60,6 +60,6 @@ Code that only serves B goes with it: `backend/contracts.py`, `services/pricing.
 | Agreements | agreements, agreement_lines, agreement_line_prices | built (042); Agmt & Contracts on them (2026-12-20); v1 agreement tables frozen |
 | Adhoc | quotes, quote_lines, approvals | to build |
 | Usage | usage | built (044); Billing › Usage; from Trip Board trips and trip sheets (distribution at step 6) |
-| Sell side | invoices, invoice_lines, credit_notes (+ lines), receipts, invoice_allocations, view customer_ledger | to build |
+| Sell side | invoices, invoice_lines, credit_notes (+ lines), receipts, invoice_allocations, views invoice_balances, customer_ledger | built (045); Billing › Invoices, Customer accounts |
 | Buy side | vendor_bills (+ lines), payments, bill_allocations, view vendor_ledger | to build |
-| Shared | number_series, documents | to build |
+| Shared | number_series, documents | number_series built (045); documents to build |

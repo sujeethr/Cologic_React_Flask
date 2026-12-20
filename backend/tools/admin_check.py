@@ -3,7 +3,7 @@
     backend\\venv\\Scripts\\python.exe -X utf8 backend\\tools\\admin_check.py [screen ...]
 
 Runs the Flask app in-process with a test client; every write goes into one transaction that is rolled back at the end
-(db.session.commit is replaced by flush). Screens: cities customers categories transport warehouse rates agreements vehicles distribution catalogue agmt usage
+(db.session.commit is replaced by flush). Screens: cities customers categories transport warehouse rates agreements vehicles distribution catalogue agmt usage invoicing
 (catalogue = the v2 Price Book: catalogue_api.py at /admin/catalogue; agmt = v2 agreements: agreements_api.py at /admin/agmt).
 """
 import os
@@ -331,7 +331,82 @@ def usage(call):
     call('get', '/usage?month=dec', None, 400)
 
 
-CHECKS = {f.__name__: f for f in (cities, customers, categories, transport, warehouse, rates, agreements, vehicles, distribution, catalogue, agmt, usage)}
+
+def invoicing(call):
+    from sqlalchemy import text
+    x = lambda sql, **p: db.session.execute(text(sql), p)
+    # 11 trips on the per-trip contract C009 (9 a month) in December: 9 included, 2 beyond at the rate
+    c9 = x("SELECT l.line_id, a.party_id FROM inventory.agreement_lines l JOIN inventory.agreements a USING (agreement_id) WHERE l.code = 'C009'").one()
+    for dday in range(1, 12):
+        x("""INSERT INTO inventory.usage (usage_date, category_code, party_id, item_id, qty, unit, source_type, sell_line_id, sell_rate,
+                 sell_amount, rate_source, description)
+             SELECT make_date(2026, 12, :d), 'T', :p, item_id, 1, 'TRIP', 'manual', line_id, 52500, 52500, 'agreement', 'check trip'
+               FROM inventory.agreement_lines WHERE line_id = :l""", d=dday * 2, p=c9[1], l=c9[0])
+    out = call('post', '/invoicing/build', {'month': '2026-12'})
+    assert out['invoices'] >= 29 and out['usage rows'] >= 228, out
+    invs = call('get', '/invoicing/invoices?month=2026-12')
+    th35 = [i for i in invs if i['agreement_code'] == 'TH035']
+    assert len(th35) == 3 and [i['period_to'] for i in th35] == ['2026-12-10', '2026-12-20', '2026-12-31'], th35
+    kinds = x("""SELECT l.kind, sum(l.qty), sum(l.amount) FROM inventory.invoice_lines l JOIN inventory.invoices i USING (invoice_id)
+                  WHERE l.agreement_line_id = :l AND l.kind IN ('included', 'overage') GROUP BY 1 ORDER BY 1""", l=c9[0]).all()
+    assert [(k, float(q_), float(a)) for k, q_, a in kinds] == [('included', 9, 0), ('overage', 2, 105000)], kinds
+    fee = x("SELECT amount FROM inventory.invoice_lines l JOIN inventory.agreement_lines al ON al.line_id = l.agreement_line_id "
+            "WHERE al.code = 'C004' AND l.kind = 'fee'").scalars().all()
+    assert [float(f) for f in fee] == [426000.0] * 3, fee                       # 4 x 3,19,500 a month, a third per 10-day bill
+    adhoc = next(i for i in invs if not i['agreement_id'] and i['party_name'].startswith('Tova'))
+    full = call('get', f"/invoicing/invoices/{adhoc['invoice_id']}")
+    assert full['lines'][0]['usage'] and full['status'] == 'draft'
+    assert full['total'] == round(full['taxable'] * 1.18) and full['cgst'] + full['sgst'] + full['igst'] == round(full['taxable'] * 0.18, 2)
+    # a draft: other line in and out, date
+    full = call('post', f"/invoicing/invoices/{adhoc['invoice_id']}/lines", {'description': 'Check charge', 'amount': 1000})
+    other = next(ln for ln in full['lines'] if ln['kind'] == 'other')
+    assert full['taxable'] == adhoc['taxable'] + 1000
+    full = call('delete', f"/invoicing/invoice-lines/{other['line_id']}")
+    assert full['taxable'] == adhoc['taxable']
+    call('put', f"/invoicing/invoices/{adhoc['invoice_id']}", {'invoice_date': '2026-12-19'})
+    # issue: number, due date, usage confirmed; a rebuild keeps it
+    iss = call('post', f"/invoicing/invoices/{adhoc['invoice_id']}/issue", {})
+    assert iss['invoice_no'].startswith('CL/26-27/') and iss['status'] == 'issued' and iss['due_date'], iss['invoice_no']
+    assert x("SELECT count(*) FROM inventory.usage u JOIN inventory.invoice_lines l ON l.line_id = u.invoice_line_id "
+             "WHERE l.invoice_id = :i AND u.status <> 'confirmed'", i=adhoc['invoice_id']).scalar() == 0
+    again = call('post', '/invoicing/build', {'month': '2026-12'})
+    assert again['invoices'] == out['invoices'] - 1, again
+    assert call('get', f"/invoicing/invoices/{adhoc['invoice_id']}")['invoice_no'] == iss['invoice_no']
+    # receipt with TDS, knocked off; credit note; ledger and outstanding
+    total = iss['total']
+    rc = call('post', '/invoicing/receipts', {'party_id': iss['party_id'], 'receipt_date': '2026-12-20', 'amount': 100000,
+                                               'tds_amount': 2000, 'mode': 'bank', 'reference': 'UTR1'})
+    assert rc['receipt_no'].startswith('RC/26-27/')
+    assert call('get', f"/invoicing/invoices/{adhoc['invoice_id']}")['balance'] == round(total - 102000, 2)
+    cn = call('post', '/invoicing/credit-notes', {'invoice_id': adhoc['invoice_id'], 'cn_date': '2026-12-20', 'reason': 'check',
+                                                   'lines': [{'description': 'Rate correction', 'amount': 1000}]})
+    assert cn['credit_notes'][0]['cn_no'].startswith('CN/26-27/') and cn['credit_notes'][0]['total'] == 1180
+    assert cn['balance'] == round(total - 102000 - 1180, 2), cn['balance']
+    led = call('get', f"/invoicing/ledger?party_id={iss['party_id']}")
+    assert [r['doc_type'] for r in led] == ['invoice', 'receipt', 'credit_note'] and led[-1]['balance'] == cn['balance'], led
+    own = next(o for o in call('get', '/invoicing/outstanding') if o['party_id'] == iss['party_id'])
+    assert own['owed'] == cn['balance'], own
+    rs = call('get', f"/invoicing/receipts?party_id={iss['party_id']}")
+    assert rs[0]['allocated'] == 102000 and rs[0]['unallocated'] == 0
+    call('put', '/invoicing/company', {'COMPANY_LEGAL_NAME': 'Cologic Check Pvt Ltd', 'INVOICE_DEFAULT_TERMS_DAYS': '15'})
+    assert call('get', '/invoicing/company')['COMPANY_LEGAL_NAME'] == 'Cologic Check Pvt Ltd'
+    # cancel an issued invoice with nothing knocked off: its usage is free to bill again
+    other_inv = next(i for i in call('get', '/invoicing/invoices?month=2026-12&status=draft') if not i['agreement_id'])
+    call('post', f"/invoicing/invoices/{other_inv['invoice_id']}/issue", {'invoice_date': '2026-12-20'})
+    gone = call('post', f"/invoicing/invoices/{other_inv['invoice_id']}/cancel", {'reason': 'check'})
+    assert gone['status'] == 'cancelled' and all(not ln['usage'] for ln in gone['lines'])
+    assert x("SELECT count(*) FROM inventory.usage WHERE party_id = :p AND status = 'draft' AND invoice_line_id IS NULL",
+             p=other_inv['party_id']).scalar() > 0
+    # refusals last (a refusal rolls back the flushed work above)
+    call('post', f"/invoicing/invoices/{adhoc['invoice_id']}/cancel", {'reason': 'x'}, 400)          # knocked off
+    call('post', f"/invoicing/invoices/{adhoc['invoice_id']}/issue", {}, 400)                         # already issued
+    call('post', '/invoicing/credit-notes', {'invoice_id': adhoc['invoice_id'], 'reason': 'too much', 'lines': [{'description': 'x', 'amount': 10 ** 8}]}, 400)
+    call('post', '/invoicing/receipts', {'party_id': iss['party_id'], 'amount': 0}, 400)
+    call('post', '/invoicing/build', {'month': '2026-13'}, 400)
+    call('put', '/invoicing/company', {'COMPANY_GSTIN': 'short'}, 400)
+
+
+CHECKS = {f.__name__: f for f in (cities, customers, categories, transport, warehouse, rates, agreements, vehicles, distribution, catalogue, agmt, usage, invoicing)}
 
 if __name__ == '__main__':
     sys.exit(0 if run(sys.argv[1:] or list(CHECKS)) else 1)

@@ -119,7 +119,17 @@ AND (to_date IS NULL OR to_date >= d). storage_capacity = storage booked per war
 sheet_row (a trip-sheet row, billed AS WRITTEN in the sheet) | manual, trip_id -> colo_trips, sell_line_id -> agreement_lines, quote_line_id, \
 sell_rate, sell_amount (what we bill), rate_source agreement | quote | rate_card | sheet | actuals | manual | none, book_amount + book_note = \
 what the agreement / Rate Card would charge (compare with sell_amount), vendor_id -> parties, vehicleid, buy_amount = our cost, \
-invoice_line_id (invoices not built yet), status draft | confirmed | cancelled. Revenue / margin by customer or month = sum(sell_amount) - \
+invoice_line_id -> invoice_lines (set = on an invoice), status draft | confirmed | cancelled. Revenue / margin by customer or month = sum(sell_amount) - \
+- Invoices (v2, migration 045; screens Billing > Invoices, Billing > Customer accounts): invoices = one per customer (party_id) x category_code \
+(T / WH) x billing period (period_from..period_to: the agreement's cycle, monthly or 10-day thirds 1-10 / 11-20 / 21-end; agreement_id NULL = \
+ad-hoc usage on a monthly invoice); status draft (rebuilt by "Build drafts") | issued (invoice_no CL/26-27/0001, per financial year) | cancelled; \
+taxable, cgst, sgst, igst (CGST+SGST when place_of_supply = supplier_state, else IGST), round_off, total, due_date. invoice_lines: kind fee \
+(contract monthly fee = min_qty x unit_rate, a third per 10-day bill) | included (usage covered by a contract, Rs 0) | overage (per-trip contract \
+beyond min_qty in the month) | usage | addon | other; amount = taxable value, hsn_sac, gst_rate (items.gst_rate, 18), tax_amount; the usage rows \
+under a line have usage.invoice_line_id = line_id. receipts (RC/.., amount + tds_amount, mode, status active | cancelled), credit_notes (CN/.., \
+against an invoice, + credit_note_lines), invoice_allocations (receipt or credit note -> invoice, amount). View invoice_balances (issued invoices: \
+total, settled, balance) and customer_ledger (party_id, doc_date, doc_type invoice | receipt | credit_note, doc_no, debit, credit, running \
+balance). Outstanding / ageing: invoice_balances.balance by invoices.due_date. Company GSTIN etc. in settings COMPANY_* (may be empty).
 sum(buy_amount) over status <> 'cancelled'. Possible-duplicate sheet trips get usage only once decided; contract allowances are applied at invoice.
 - Agreements (v2, migration 042; screen Agmt & Contracts since 2026-12-20): inventory.agreements (code TH### transport / ST### \
 warehousing, side sell | buy, party_id -> parties, category_code T | WH (train lines sit on T), warehouse_id, city_id, start_date, end_date, \

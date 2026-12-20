@@ -156,11 +156,20 @@ def _trip_board(cur, t, user):
 
 
 def build_for_trip(cur, trip_id, user=None):
-    """Rebuild the trip's draft usage. -> number of main usage rows now on the trip (None = left alone: already invoiced)."""
-    cur.execute("SELECT count(*) FROM inventory.usage WHERE trip_id = %s AND (status <> 'draft' OR invoice_line_id IS NOT NULL)",
-                (trip_id,))
+    """Rebuild the trip's draft usage. -> number of main usage rows now on the trip (None = left alone: on an issued invoice / confirmed).
+    A DRAFT invoice holding the trip is deleted (its other usage freed); the month's next "Build drafts" brings it back up to date."""
+    cur.execute("""SELECT count(*) FROM inventory.usage u LEFT JOIN inventory.invoice_lines l ON l.line_id = u.invoice_line_id
+                    LEFT JOIN inventory.invoices i ON i.invoice_id = l.invoice_id
+                    WHERE u.trip_id = %s AND (u.status <> 'draft' OR (u.invoice_line_id IS NOT NULL AND i.status <> 'draft'))""", (trip_id,))
     if cur.fetchone()[0]:
         return None
+    cur.execute("""SELECT DISTINCT l.invoice_id FROM inventory.usage u JOIN inventory.invoice_lines l ON l.line_id = u.invoice_line_id
+                    WHERE u.trip_id = %s""", (trip_id,))
+    drafts = [r[0] for r in cur.fetchall()]
+    if drafts:
+        cur.execute("""UPDATE inventory.usage SET invoice_line_id = NULL WHERE invoice_line_id IN
+                       (SELECT line_id FROM inventory.invoice_lines WHERE invoice_id = ANY(%s))""", (drafts,))
+        cur.execute("DELETE FROM inventory.invoices WHERE invoice_id = ANY(%s) AND status = 'draft'", (drafts,))
     cur.execute("DELETE FROM inventory.usage WHERE trip_id = %s", (trip_id,))
     t = _one(cur, """SELECT trip_id, trip_no, trip_date, kind, source, service, stage, status_id, brand_id, vehicle_type_id, temperature,
                             item_id, from_location_id, to_location_id, est_km, quote_line_id, quoted_rate, vendor_id, vendor_rate,

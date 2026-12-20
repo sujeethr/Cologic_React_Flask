@@ -290,7 +290,7 @@ hour / drop rate > Rate Card add-on row (this size first) > the trip item's Rate
 
 Migration 044: `inventory.usage` (one main row per trip, extras under it via `parent_usage_id`; sell / rate_source / book_amount /
 cost / vendor; invoice_line_id for invoices later). Built from trips by `backend/services/usage.py` (cursor, never commits):
-`build_for_trip` rebuilds a trip's draft usage (rows on an invoice / confirmed are never touched); called at Trip Board End and its
+`build_for_trip` rebuilds a trip's draft usage (rows on an issued invoice / confirmed are never touched; a draft invoice holding it is dropped); called at Trip Board End and its
 correction (`transport_api`), the duplicate decision (`trips_api`), the trip sheet import and every sync (`load_live_trips`).
 Trip Board trip = quoted rate (agreement / quote / hail = manual) + its charges. Sheet row = billed AS WRITTEN (Amount = sell,
 Cost = buy, extras matched to add-ons by name, `SHEET_EXTRAS`), with the price book's amount in `book_amount`; cancelled sheet trips and
@@ -298,6 +298,22 @@ open possible duplicates get none; "Same trip" moves the row (with its customer)
 usage 2026-12-20 (`tools/build_usage.py [--apply]` rebuilds all). Screen Billing › Usage (`UsagePage.tsx`, `usage_api.py` at
 `/api/v1/admin/usage`). Checks: `tools/usage_check.py`, `admin_check.py usage`, `transport_check.py` §6. Distribution trips get
 usage when distribution pricing moves to v2 (step 6). Sizes without a Price Book trip item (e.g. 8 FT Chilled inter-city) keep item empty.
+
+## Invoices and receivables on v2 (2026-12-20)
+
+Migration 045 (undo `045_v2_invoices_down.sql`): `invoices` + `invoice_lines`, `receipts`, `credit_notes` + lines, `invoice_allocations`,
+`number_series`, views `invoice_balances`, `customer_ledger`; `items.hsn_sac` / `gst_rate` (18) filled; settings COMPANY_LEGAL_NAME / GSTIN /
+ADDRESS / PAN, INVOICE_DEFAULT_TERMS_DAYS (30), INVOICE_BANK_DETAILS (empty: fill before real invoices; the cog on Invoices edits them).
+`backend/services/invoicing.py` (never commits): `build_month` rebuilds a month's DRAFTS (issued never touched) per customer × category ×
+billing period (agreement cycle monthly / 10-day thirds): contract lines bill their fee (min_qty × unit_rate, a third per 10-day bill, part
+periods / price changes by days); usage on a month-hire contract = included ₹0, on a per-trip contract the first min_qty of the calendar month
+included, the rest overage (overage_rate, else unit_rate); rate lines at their amount; ad-hoc usage (no agreement line) on the customer's
+monthly invoice for that billing GSTIN / state; extras follow their trip as add-on lines. Billing GSTIN = warehouse gstin, else COMPANY_GSTIN;
+CGST + SGST when the customer's state = that state, else IGST; total rounded. Issue numbers CL/26-27/0001 (per FY, one series), due = agreement
+/ customer payment days, else the default; usage confirmed. Cancel only with nothing knocked off (usage freed). Receipts RC/ (+ TDS) knocked
+off oldest due first; credit notes CN/ against an issued invoice (≤ its taxable value). API `backend/invoicing_api.py` at
+`/api/v1/admin/invoicing`; screens Billing › Invoices (`InvoicesPage.tsx`, printable tax invoice) and Billing › Customer accounts
+(`AccountsPage.tsx`: outstanding + ageing, receipts, ledger). Check `admin_check.py invoicing`.
 
 ## Known gaps / ideas not done yet
 

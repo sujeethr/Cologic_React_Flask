@@ -80,6 +80,8 @@ import BillingTransactionsPage from '../billing/BillingTransactionsPage';
 import MovementsPage from '../billing/MovementsPage';
 import RevenuePage from '../billing/RevenuePage';
 import UsagePage from '../billing/UsagePage';
+import InvoicesPage from '../billing/InvoicesPage';
+import AccountsPage from '../billing/AccountsPage';
 
 const drawerWidth = 280;
 const collapsedDrawerWidth = 72;
@@ -110,6 +112,8 @@ const TRANSPORT_ITEMS: { view: string; label: string; Icon: React.ElementType }[
 // Billing stage 1: transaction records (contract months, trips, storage), inward / outward, revenue (backend/billing_api.py)
 const BILLING_ITEMS: { view: string; label: string; Icon: React.ElementType }[] = [
   { view: 'billing-usage', label: 'Usage', Icon: Payments },          // contracting v2 (044)
+  { view: 'billing-invoices', label: 'Invoices', Icon: ReceiptLong },  // v2 (045)
+  { view: 'billing-accounts', label: 'Customer accounts', Icon: QueryStats },
   { view: 'billing-revenue', label: 'Revenue Dashboard', Icon: QueryStats },
   { view: 'billing-transactions', label: 'Transactions', Icon: Payments },
   { view: 'billing-movements', label: 'Inward / Outward', Icon: MoveToInbox },
@@ -227,6 +231,10 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <Box sx={{ p: 3 }}><TransportBillingPage /></Box>;
       case 'transport-settings':
         return <Box sx={{ p: 3 }}><TransportSettingsPage /></Box>;
+      case 'billing-invoices':
+        return <Box sx={{ p: 3 }}><InvoicesPage /></Box>;
+      case 'billing-accounts':
+        return <Box sx={{ p: 3 }}><AccountsPage /></Box>;
       case 'billing-usage':
         return <Box sx={{ p: 3 }}><UsagePage /></Box>;
       case 'billing-revenue':

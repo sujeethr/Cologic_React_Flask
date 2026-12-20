@@ -168,7 +168,7 @@ erDiagram
 2. Rate card and agreements — **done 2026-12-20 (042)**: every v1 line number carried over as one line, versions as price rows; route lines priced per trip; Agmt & Contracts screen on v2 (`agreements_api.py`).
 2b. Trip Board quotes priced from v2 — **done 2026-12-20 (043)**: quote lines / trips carry the vehicle type and v2 trip item; agreement > Rate Card > typed.
 3. Usage — **done 2026-12-20 (044)**: `usage` table, `services/usage.py` builds it from Trip Board trips (at End) and trip-sheet rows (as written; 211 AdHoc trips); Billing › Usage screen. Old transactions were dev data emptied by 040, so nothing to convert. Distribution trips follow at step 6.
-4. Invoices and receivables; then the brand portal.
+4. Invoices and receivables — **done 2026-12-20 (045)**: `services/invoicing.py` builds the month's drafts per customer × category × billing period (contract fees, included / overage, rate lines, ad-hoc trips on a monthly invoice), issue (CL/26-27/0001), cancel, credit notes (CN/), receipts with TDS (RC/) knocked off oldest due first, ledger and ageing; items carry SAC + 18% GST; screens Billing › Invoices and Billing › Customer accounts (`invoicing_api.py`). Then the brand portal.
 5. Buy side: vendor agreements, vendor bills, payables.
 6. Switch distribution pricing to v2.
 7. **Clean-up: delete every table, view, column, setting and file the build made unused** (§7).
@@ -205,5 +205,6 @@ left alone — the syncs own them).
 - Extra drops on intra trips: per agreement line (`included_drops` + `extra_drop_rate`) — confirm this covers "may or may not be charged".
 - Consumables (C): sold per unit from stock, or billed at actuals? Do they need stock tracking?
 - Train (TR): item per box / consignment with pickup, delivery, freight add-ons — confirm.
-- GST: one rate per item (HSN / SAC on `items`) or per customer?
-- Invoice numbering: one series, or per category / per warehouse?
+- GST: **decided 2026-12-20** — per item (`items.hsn_sac`, `gst_rate` 18 as November); CGST + SGST when the customer's state = the billing GSTIN's state, else IGST; total rounded to the rupee.
+- Invoice numbering: **decided 2026-12-20** — one series per financial year for all customers (CL/26-27/0001, CN/…, RC/…; `number_series`).
+- Billing GSTIN: a warehouse's `gstin`, else settings COMPANY_GSTIN — both empty for now: fill before real invoices.
