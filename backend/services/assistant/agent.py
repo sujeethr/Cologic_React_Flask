@@ -92,10 +92,17 @@ inventory.status_codes: secondary 10 Uploaded, 20 Accepted, 30 Planned, 40 Loade
 kept for reports; 'Loaded out' shows as 'Planned' and 'Uploaded' as 'Accepted' in the text. Prefer status_id.
 
 New price book (the master data since 2026-11-01; screens Admin Operations > Customers, Cities & Warehouses, \
-Price Book (Categories, Transport, Warehouse, City Rates & Capacity, Price Check), Agreements, Vehicles). Order charges \
+Price Book (Items, Rate Card, Categories: the v2 catalogue below), Agreements, Vehicles). Order charges \
 are still worked out from the old tables below until the switch-over, so use the new tables to say what was agreed: \
 - Customers = brands with brands.customer_code (BR01 ...; C### / A### are agreement line numbers), billing_gstin, billing_accounts. \
-- Catalogue: inventory.price_lookups (kind service | duration | temperature | included_km | included_hours; code P1 Month, \
+- v2 catalogue (migration 039; screens Price Book > Items / Rate Card / Categories since 2026-12-20): inventory.items \
+(code e.g. T-INTRA-M-8FT-C, name, category_code T | WH | C | TR (service_categories), kind main | addon, trip_type INTRA | INTER, \
+vehicle_type_id -> vehicle_types, temperature TA | TC | TF, duration MONTH | WEEK | DAY | TRIP, unit (TRIP, MONTH, KM, DROP, PALLET, BOX ...), \
+billing_basis fixed | per_unit | actuals, legacy_code = the old bundle / add-on code), item_addons (main_item_id, addon_item_id, is_default), \
+rate_card (item_id, city_id, vehicle_type_id for add-ons priced by size, rate per item unit, floor_rate, included_km / hours / drops, \
+extra_km_rate / extra_hour_rate / extra_drop_rate, from_date, to_date: empty = open-ended; the row in force on a date is the standard \
+price). The old catalogue below is frozen (no screens) and still read by the old agreements until they move to v2.
+- Old catalogue: inventory.price_lookups (kind service | duration | temperature | included_km | included_hours; code P1 Month, \
 P4 Trip, TF Frozen, TC Chilled, TA Ambient ...), transport_resources / warehouse_resources (vehicle sizes B01 Tata Ace, \
 B02 8 FT ... and storage measures CFT, Sq Ft, Pallet; per_km / per_hour rates), transport_addons / warehouse_addons \
 (A01 ...), service_terms (included km / hours per service and duration), billed_reference (what was billed to customers in \
@@ -161,7 +168,7 @@ revenue for a month = completed transactions of that period_month (say whether d
 Screens (the app's address is #<screen>; point users to them, e.g. "open Agreements (#admin-agreements:transport)"): \
 #secondary-orders, #primary-orders, #warehouse-orders, #trip-planning, #vehicle-assignment-new, #trips, #driver-assignment, \
 #warehouse-loadout, #inward-stock, #settle-routes (placeholder); Admin Operations: #admin-customers:customers | :vendors | :contacts (Customers & Vendors = parties), #admin-cities (Cities & Warehouses), \
-#admin-pricebook:categories | :transport | :warehouse | :rates (City Rates & Capacity) | :check (Price Check), #admin-agreements:transport | \
+#admin-pricebook:items | :rates (Rate Card) | :categories, #admin-agreements:transport | \
 :warehouse, #admin-vehicles:vehicles | :trucks, #stores-management, #distribution-warehouses, #user-management, #sync-from-live; \
 Transport: #transport-dashboard (Sales Dashboard), #transport-quotes, #transport-trips (Trip Board), #transport-approvals (Rate Approvals), \
 #transport-billing, #transport-settings; Billing (being added): #billing-transactions, #billing-seed (seed contract months), \
@@ -231,7 +238,7 @@ RULEBOOK_INTRO = """
 
 The billing rule book follows (how Cologic prices and bills; written on the Price Book Update form, now retired). \
 Its tab numbers map to CoLo screens: tabs 1-2 = #admin-cities and #admin-customers, tabs 3-6 = \
-#admin-pricebook:categories / :transport / :warehouse, tab 12 = #admin-pricebook:rates, tab 7 = #admin-agreements. \
+#admin-pricebook:categories / :items, tab 12 = #admin-pricebook:rates (Rate Card), tab 7 = #admin-agreements. \
 Tabs 9-10 (October's bill lines and generated bills) were form-only: invoices will now come from the billing \
 transactions above. The form's own buttons, formulas and auto-save no longer exist; describe the CoLo screens instead.
 

@@ -140,8 +140,8 @@ Local-only tables the syncs never touch: `sync_history`, `planning_rules`, `assi
 
 The CoLo DB is the source of truth. Tables: migrations 006–021 (price_lookups, transport_* / warehouse_* resources, add-ons,
 bundles, city rates, agreements + lines, service_terms, storage_capacity, fleet_vehicles; brands.customer_code / billing_*).
-Screens: **Admin Operations** menu (Customers & Vendors (parties: customers BR##, vendors V###, contacts; `PartiesPage.tsx`), Cities & Warehouses, Price Book (Categories, Transport, Warehouse, City Rates &
-Capacity, Price Check), Agreements, Vehicles (vehicle IDs + trucks + vendors, `backend/vehicles_api.py` at `/api/v1/admin/fleet`, `VehiclePicker.tsx`; docs/vehicle_schema.md; Trip Planning / Vehicle Assignment / Trips show name + the truck on the date via `vehicles_api.vehicle_extras()` and `trips_api`, searchable by registration), Distribution – Stores (`StoresManagement`), Distribution – Warehouses (customers'
+Screens: **Admin Operations** menu (Customers & Vendors (parties: customers BR##, vendors V###, contacts; `PartiesPage.tsx`), Cities & Warehouses, Price Book (v2: Items, Rate Card, Categories; see
+below), Agreements, Vehicles (vehicle IDs + trucks + vendors, `backend/vehicles_api.py` at `/api/v1/admin/fleet`, `VehiclePicker.tsx`; docs/vehicle_schema.md; Trip Planning / Vehicle Assignment / Trips show name + the truck on the date via `vehicles_api.vehicle_extras()` and `trips_api`, searchable by registration), Distribution – Stores (`StoresManagement`), Distribution – Warehouses (customers'
 partner warehouses + vehicle stock locations; live rows: only address / coordinates / active editable, `live_locked`)), `frontend/src/components/admin/pricebook/`, API `backend/admin_api.py`
 (`/api/v1/admin/*`). The open screen is in the address (`#admin-agreements:warehouse`, `#admin-pricebook:rates`). Check after a
 change: `backend/tools/admin_check.py [screen]` (in-process, every write rolled back) and `backend/tools/colo_smoke.py [--live]`.
@@ -252,6 +252,15 @@ billing data are dev data (old billing / quote tables emptied by migration 040; 
   2026-12-19. Possible duplicates (same date + city + customer as a distribution trip) are decided on the Trips screen: "Same trip"
   copies the sheet row onto the distribution trip and cancels the Excel one; nothing merges by itself.
 - Trip Board (`transport_api.py`) shows only trips with a `stage`; its old `source` column is `booked_via`, `pickup_date` → `trip_date`.
+
+## Price Book on v2 (2026-12-20)
+
+Admin › Price Book = **Items** (main items + add-ons, the add-ons each main item allows, bold = offered by default), **Rate Card**
+(rate per item × city, dated: a new amount closes the old row the day before, a future date schedules it, blank = not offered; the
+terms columns (included km / hours / drops, extra rates, floor, note) correct every city's row in force) and **Categories** (T / WH / C / TR).
+API `backend/catalogue_api.py` at `/api/v1/admin/catalogue`; screens `ItemsTab.tsx`, `RateCardTab.tsx`, `CategoriesTab.tsx`; check
+`backend/tools/admin_check.py catalogue`. The old Transport / Storage / City Rates & Capacity / Price Check tabs were removed (git
+history); the old catalogue tables are frozen and still read by the old Agreements screen and Trip Board pricing until they move to v2.
 
 ## Known gaps / ideas not done yet
 

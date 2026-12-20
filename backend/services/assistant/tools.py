@@ -40,6 +40,8 @@ REPORT_TABLES = [
     # Contracting v2 masters (037): parties = customers (party_id = brand_id) + vendors (party_id >= 100000);
     # brands / vendors are now views over parties
     'parties', 'party_contacts', 'service_categories', 'lookups', 'vehicle_types',
+    # v2 catalogue (039)
+    'items', 'item_addons', 'rate_card',
 ]
 
 # Personal / secret columns the assistant must not see. The database login should not be able to read them

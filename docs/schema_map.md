@@ -56,7 +56,7 @@ Code that only serves B goes with it: `backend/contracts.py`, `services/pricing.
 | Step | Tables | State |
 |---|---|---|
 | Masters | parties, party_contacts, vendor_gps_accounts, service_categories, lookups, vehicle_types | built (037, 038) |
-| Catalogue | items, item_addons, rate_card | migration 039 written, not applied |
+| Catalogue | items, item_addons, rate_card | built (039); Price Book › Items / Rate Card / Categories (2026-12-20) |
 | Agreements | agreements, agreement_lines, agreement_line_prices | to build |
 | Adhoc | quotes, quote_lines, approvals | to build |
 | Usage | usage | to build |

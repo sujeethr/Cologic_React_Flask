@@ -3,7 +3,8 @@
     backend\\venv\\Scripts\\python.exe -X utf8 backend\\tools\\admin_check.py [screen ...]
 
 Runs the Flask app in-process with a test client; every write goes into one transaction that is rolled back at the end
-(db.session.commit is replaced by flush). Screens: cities customers categories transport warehouse rates agreements vehicles.
+(db.session.commit is replaced by flush). Screens: cities customers categories transport warehouse rates agreements vehicles distribution catalogue
+(catalogue = the v2 Price Book: catalogue_api.py at /admin/catalogue).
 """
 import os
 import sys
@@ -215,7 +216,51 @@ def distribution(call):
     call('put', f"/t/vehicle_warehouses/{vs[0]['warehouse_id']}", {'active': False})
 
 
-CHECKS = {f.__name__: f for f in (cities, customers, categories, transport, warehouse, rates, agreements, vehicles, distribution)}
+def catalogue(call):
+    from datetime import date, timedelta
+    cats = call('get', '/catalogue/categories')
+    assert {c['category_code'] for c in cats} >= {'T', 'WH', 'C', 'TR'}, cats
+    call('put', '/catalogue/categories/C', {'name': 'Consumables (packing)'})
+    items = call('get', '/catalogue/items')
+    assert len(items) >= 45, len(items)
+    vt8 = next(v['vehicle_type_id'] for v in call('get', '/options')['vehicle_types'] if v['code'] == '8FT')
+    new = call('post', '/catalogue/items', {'name': '8 FT Chilled · Intra-city week', 'category_code': 'T', 'kind': 'main', 'trip_type': 'INTRA',
+                                            'vehicle_type_id': vt8, 'temperature': 'TC', 'duration': 'WEEK', 'unit': 'WEEK',
+                                            'billing_basis': 'fixed'})
+    assert new['code'] == 'T-INTRA-W-8FT-C', new['code']
+    addon = next(i for i in items if i['code'] == 'T-A01')
+    u = call('put', f"/catalogue/items/{new['item_id']}/addons", {'addons': [{'addon_item_id': addon['item_id'], 'is_default': True}]})
+    assert u['addons'] == [{'addon_item_id': addon['item_id'], 'is_default': True}], u['addons']
+    call('put', f"/catalogue/items/{new['item_id']}", {'hsn_sac': '996511', 'gst_rate': 18})
+    today, nxt = date.today(), date.today() + timedelta(days=10)
+    rc = call('get', f'/catalogue/rate-card?on={today}')
+    assert any(r['item_id'] == new['item_id'] and not r['cities'] for r in rc), 'new item listed without rates'
+    # first rate in Mumbai (4), then a dated change from 10 days on: the first closes the day before
+    call('put', f"/catalogue/rate-card/{new['item_id']}/4", {'rate': 20000, 'from_date': str(today)})
+    call('put', f"/catalogue/rate-card/{new['item_id']}/terms", {'included_km': 500, 'extra_km_rate': 20, 'on': str(today)})
+    call('put', f"/catalogue/rate-card/{new['item_id']}/4", {'rate': 22000, 'from_date': str(nxt)})
+    row = next(r for r in call('get', f'/catalogue/rate-card?on={today}') if r['item_id'] == new['item_id'])
+    cell = row['cities']['4']
+    assert cell['rate'] == 20000 and cell['to_date'] == str(nxt - timedelta(days=1)) and cell['scheduled'] == [{'rate': 22000, 'from_date': str(nxt)}], cell
+    assert row['included_km'] == 500 and row['extra_km_rate'] == 20, row
+    row2 = next(r for r in call('get', f'/catalogue/rate-card?on={nxt}') if r['item_id'] == new['item_id'])
+    assert row2['cities']['4']['rate'] == 22000 and row2['included_km'] == 500, row2     # terms copied to the new row
+    call('put', f"/catalogue/rate-card/{new['item_id']}/4", {'rate': 21000, 'from_date': str(nxt)})   # same start date = correction
+    call('put', f"/catalogue/rate-card/{new['item_id']}/1", {'rate': 18000, 'from_date': str(today)})  # Delhi copies the terms
+    d = next(r for r in call('get', f'/catalogue/rate-card?on={today}') if r['item_id'] == new['item_id'])
+    assert d['cities']['1']['rate'] == 18000, d
+    # an existing add-on priced by vehicle size keeps one row per size
+    assert any(r['vehicle_type_id'] for r in rc), 'add-ons by vehicle size'
+    # refusals last (a refusal rolls back the flushed work above)
+    call('put', f"/catalogue/rate-card/{new['item_id']}/4", {'rate': -5, 'from_date': str(today)}, 400)
+    call('put', f"/catalogue/items/{addon['item_id']}", {'vehicle_type_id': vt8}, 400)
+    m = next(i for i in items if i["kind"] == "main")
+    call("put", f"/catalogue/items/{m['item_id']}/addons", {"addons": [{"addon_item_id": m["item_id"]}]}, 400)   # a main item is not an add-on
+    call('post', '/catalogue/items', {'name': 'x', 'category_code': 'T', 'unit': 'TRIP', 'temperature': 'XX'}, 400)
+    call('post', '/catalogue/items', {'name': 'no unit', 'category_code': 'T'}, 400)
+
+
+CHECKS = {f.__name__: f for f in (cities, customers, categories, transport, warehouse, rates, agreements, vehicles, distribution, catalogue)}
 
 if __name__ == '__main__':
     sys.exit(0 if run(sys.argv[1:] or list(CHECKS)) else 1)

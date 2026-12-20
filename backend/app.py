@@ -83,6 +83,7 @@ from planning_api import planning_bp
 from trips_api import trips_bp
 from admin_api import admin_bp
 from vehicles_api import fleet_bp
+from catalogue_api import catalogue_bp
 from transport_api import transport_bp
 from billing_api import billing_bp
 from primary_orders import primary_orders_bp
@@ -101,6 +102,7 @@ app.register_blueprint(planning_bp, url_prefix='/api/v1/planning')
 app.register_blueprint(trips_bp, url_prefix='/api/v1/trips')
 app.register_blueprint(admin_bp, url_prefix='/api/v1/admin')
 app.register_blueprint(fleet_bp, url_prefix='/api/v1/admin/fleet')
+app.register_blueprint(catalogue_bp, url_prefix='/api/v1/admin/catalogue')
 app.register_blueprint(transport_bp, url_prefix='/api/v1/transport')
 app.register_blueprint(billing_bp, url_prefix='/api/v1/billing')
 app.register_blueprint(inventory_bp, url_prefix='/api/v1/inventory')
