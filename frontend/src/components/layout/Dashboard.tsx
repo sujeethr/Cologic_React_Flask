@@ -48,7 +48,7 @@ import {
   ReceiptLong,
   Insights,
   Tune,
-  Payments, MoveToInbox, QueryStats,
+  Payments, QueryStats,
 } from '@mui/icons-material';
 import AssistantPanel from '../assistant/AssistantPanel';
 import TripsPage from '../orders/TripsPage';
@@ -76,9 +76,6 @@ import RateApprovalsPage from '../transport/RateApprovalsPage';
 import TransportBillingPage from '../transport/TransportBillingPage';
 import SalesDashboardPage from '../transport/SalesDashboardPage';
 import TransportSettingsPage from '../transport/TransportSettingsPage';
-import BillingTransactionsPage from '../billing/BillingTransactionsPage';
-import MovementsPage from '../billing/MovementsPage';
-import RevenuePage from '../billing/RevenuePage';
 import UsagePage from '../billing/UsagePage';
 import InvoicesPage from '../billing/InvoicesPage';
 import AccountsPage from '../billing/AccountsPage';
@@ -111,16 +108,13 @@ const TRANSPORT_ITEMS: { view: string; label: string; Icon: React.ElementType }[
   { view: 'transport-billing', label: 'Transport Billing', Icon: ReceiptLong },
   { view: 'transport-settings', label: 'Transport Settings', Icon: Tune },
 ];
-// Billing stage 1: transaction records (contract months, trips, storage), inward / outward, revenue (backend/billing_api.py)
+// Billing (contracting v2): usage, invoices and receivables, vendor bills and payables
 const BILLING_ITEMS: { view: string; label: string; Icon: React.ElementType }[] = [
   { view: 'billing-usage', label: 'Usage', Icon: Payments },          // contracting v2 (044)
   { view: 'billing-invoices', label: 'Invoices', Icon: ReceiptLong },  // v2 (045)
   { view: 'billing-accounts', label: 'Customer accounts', Icon: QueryStats },
   { view: 'billing-vendor-bills', label: 'Vendor bills', Icon: ReceiptLong },   // v2 (046)
   { view: 'billing-vendor-accounts', label: 'Vendor accounts', Icon: QueryStats },
-  { view: 'billing-revenue', label: 'Revenue Dashboard', Icon: QueryStats },
-  { view: 'billing-transactions', label: 'Transactions', Icon: Payments },
-  { view: 'billing-movements', label: 'Inward / Outward', Icon: MoveToInbox },
 ];
 
 
@@ -245,12 +239,6 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <Box sx={{ p: 3 }}><AccountsPage /></Box>;
       case 'billing-usage':
         return <Box sx={{ p: 3 }}><UsagePage /></Box>;
-      case 'billing-revenue':
-        return <Box sx={{ p: 3 }}><RevenuePage /></Box>;
-      case 'billing-transactions':
-        return <Box sx={{ p: 3 }}><BillingTransactionsPage /></Box>;
-      case 'billing-movements':
-        return <Box sx={{ p: 3 }}><MovementsPage /></Box>;
       case 'admin-customers':
         return <Box sx={{ p: 3 }}><PartiesPage /></Box>;
       case 'admin-pricebook':

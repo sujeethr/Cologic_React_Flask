@@ -361,6 +361,27 @@ def trip_detail(trip_id):
     }})
 
 
+@trips_bp.route('/plan-charges', methods=['POST'])
+@jwt_required()
+def plan_charges():
+    """Staged trip plan: {"date": "YYYY-MM-DD", "vehicles": {"<vehicle_id>": ["S-11-2026-1", ...]}} -> per vehicle: one charge per
+    customer, per trip by the truck's size, as if those orders went on it (services/distribution_pricing.py; nothing saved)."""
+    try:
+        from services import distribution_pricing
+        from services.colo_trips import cursor_of
+        data = request.get_json(silent=True) or {}
+        on = datetime.strptime(str(data['date'])[:10], '%Y-%m-%d').date() if data.get('date') else date.today()
+        cur = cursor_of(db.session)
+        out = {v: distribution_pricing.plain(distribution_pricing.plan_charges(cur, v, on, nums))
+               for v, nums in (data.get('vehicles') or {}).items() if nums}
+        return jsonify({'isSuccess': True, 'data': out})
+    except ValueError:
+        return jsonify({'isSuccess': False, 'message': 'date must be YYYY-MM-DD'}), 400
+    except Exception as e:                                       # noqa: BLE001
+        db.session.rollback()
+        return jsonify({'isSuccess': False, 'message': str(e)}), 500
+
+
 @trips_bp.route('/<int:trip_id>/complete', methods=['POST'])
 @jwt_required()
 def complete_trip(trip_id):

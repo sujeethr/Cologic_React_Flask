@@ -57,7 +57,7 @@ def main():
         check(usage.build_for_trip(cur, d1[0]) == 0, 'an open possible duplicate has no usage yet')
         trip_import.decide_duplicate(cur, d1[0], 'different')
         check(usage.build_for_trip(cur, d1[0]) == 1, "'different' -> the sheet trip gets its usage")
-        before = one('SELECT count(*) FROM inventory.usage WHERE trip_id = %s', d2[1])[0]
+        before = one("SELECT count(*) FROM inventory.usage WHERE trip_id = %s AND source_type = 'sheet_row' AND parent_usage_id IS NULL", d2[1])[0]
         trip_import.decide_duplicate(cur, d2[0], 'same_trip')
         usage.build_for_trip(cur, d2[0])
         usage.build_for_trip(cur, d2[1])

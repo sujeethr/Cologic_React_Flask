@@ -172,7 +172,8 @@ erDiagram
 5. Buy side — **done 2026-12-20 (046)**: vendor agreements = agreements side 'buy' (VT### / VW###; a line may name the vehicle it hires) on Agmt & Contracts › Vendors; trip cost = typed (sheet / Trip Board), else the vendor's agreement (`usage.cost_usage`: a monthly hire covers the vehicle's trips, else the rate line for the item); `services/payables.py` builds draft vendor bills per vendor × period (hire fees, included / overage, trips, extras; own trucks none), approve (VB/26-27/0001) with the vendor's own bill recorded and the difference shown, payments (PV/) knocked off oldest due first, ledger and ageing; screens Billing › Vendor bills / Vendor accounts (`payables_api.py`). No TDS / GST yet (decided 2026-12-20).
 6. Switch distribution pricing to v2. **Done 2026-12-20**: per trip by the truck's size, one charge per customer, dedicated vehicle included
    (`services/distribution_pricing.py`, usage for delivered customers); per-drop pricing and `order_charges` removed (migration 047).
-7. **Clean-up: delete every table, view, column, setting and file the build made unused** (§7).
+7. **Clean-up: delete every table, view, column, setting and file the build made unused** (§7). **Done 2026-12-20** (migration 048; the rest
+   is listed under §7 → Result).
 
 ## 7. Clean-up at the end of the build (last step)
 
@@ -200,6 +201,17 @@ Candidates (as of 2026-12-19; re-checked when the step runs):
 
 Also at that point: a sweep of the whole `inventory` schema for any other local-only table with no reader (live's own tables are
 left alone — the syncs own them).
+
+**Result (2026-12-20, migration 048, backup `db_backups/cologictest_before_v2_cleanup_20261220.dump`):** dropped every candidate in the
+old price book, v1 catalogue, v1 agreements, v1 billing and reference rows above, plus fleet_vehicles, `registrations.size` + its trigger
+(temperature now CHECK TA / TC / TF), `agreement_lines.legacy_line_ids` and settings BILLING_START_DATE / BILLING_UPI_*; order_charges went
+in 047. The code in the Code row went with them (plus `billing_api.py`, `tools/brand_extract.py` and the Transactions / Revenue / Inward-Outward
+screens). Data check: the v1 lines had been carried into v2 by 042 (`legacy_line_ids` held the link until now); the v1 transactions were
+empty since 040. **Kept by decision:** the views `brands` / `vendors` + `vendors_view_write` (about 54 queries in 15 files still read them;
+`brandsearchview` too), and the Trip Board quote tables + Transport Billing (v1 transport row) until quotes move to v2 (step 3, Adhoc).
+Sweep: the other local-only objects without a reader are live's own views / tables (left to the syncs) and `transport_documents`
+(Trip Board, kept). Migrations 001–048 were folded into `migrations/000_baseline.sql` (schema + code-table rows); the old files are in
+`migrations/archive/`.
 
 ## 6. Open points
 

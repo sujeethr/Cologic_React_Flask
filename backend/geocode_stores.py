@@ -8,7 +8,7 @@
     ... geocode_stores.py --apply                                                   # only copy results into inventory.stores (after a Total Sync)
     ... geocode_stores.py --redo --store 100780,100433                             # redo given stores
 
-Results go to inventory.store_geocodes (migrations/004_store_geocodes.sql) and usable ones are
+Results go to inventory.store_geocodes (migrations/archive/004_store_geocodes.sql) and usable ones are
 copied into inventory.stores.latitude/longitude. Stores that live gave coordinates are skipped.
 """
 import argparse

@@ -46,21 +46,15 @@ export interface Options {
   warehouses: { warehouse_id: number; warehouse_name: string; city_id: number; city_name: string }[];
   customers: { brand_id: number; brand_name: string; customer_code: string }[];
   brands: { brand_id: number; brand_name: string; customer_code: string | null }[];
-  lookups: { kind: string; code: string; name: string; value: number | null; per: string | null; applies_to: string[] | null; is_active: boolean }[];
-  transport_resources: { code: string; name: string; per_km: number | null; per_hour: number | null; is_active: boolean }[];
-  warehouse_resources: { code: string; name: string; counted_in: string; is_active: boolean }[];
-  transport_addons: { code: string; name: string; unit: string | null; is_active: boolean }[];
-  warehouse_addons: { code: string; name: string; unit: string | null; is_active: boolean }[];
-  transport_bundles: { code: string; name: string; is_active: boolean }[];
-  warehouse_bundles: { code: string; name: string; is_active: boolean }[];
+  lookups: { kind: string; code: string; name: string; per?: string | null; applies_to?: string[] | null; is_active: boolean }[];   // inventory.lookups (v2)
   /** v2 masters (037) */
   vehicle_types: { vehicle_type_id: number; code: string; name: string; legacy_code: string | null; is_active: boolean }[];
   parties: { party_id: number; party_type: 'customer' | 'vendor' | 'both'; code: string | null; name: string; active: boolean }[];
 }
 
 export const EMPTY_OPTIONS: Options = {
-  cities: [], warehouses: [], customers: [], brands: [], lookups: [], transport_resources: [], warehouse_resources: [],
-  transport_addons: [], warehouse_addons: [], transport_bundles: [], warehouse_bundles: [], vehicle_types: [], parties: [],
+  cities: [], warehouses: [], customers: [], brands: [], lookups: [],
+  vehicle_types: [], parties: [],
 };
 
 export const useOptions = () => useLoad<Options>('/options', EMPTY_OPTIONS);

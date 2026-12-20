@@ -92,8 +92,8 @@ inventory.status_codes: secondary 10 Uploaded, 20 Accepted, 30 Planned, 40 Loade
 kept for reports; 'Loaded out' shows as 'Planned' and 'Uploaded' as 'Accepted' in the text. Prefer status_id.
 
 New price book (the master data since 2026-11-01; screens Admin Operations > Customers, Cities & Warehouses, \
-Price Book (Items, Rate Card, Categories: the v2 catalogue below), Agreements, Vehicles). Order charges \
-are still worked out from the old tables below until the switch-over, so use the new tables to say what was agreed: \
+Price Book (Items, Rate Card, Categories: the v2 catalogue below), Agreements, Vehicles). Charges \
+are worked out from the v2 tables below: \
 - Customers = brands with brands.customer_code (BR01 ...; C### / A### are agreement line numbers), billing_gstin, billing_accounts. \
 - v2 catalogue (migration 039; screens Price Book > Items / Rate Card / Categories since 2026-12-20): inventory.items \
 (code e.g. T-INTRA-M-8FT-C, name, category_code T | WH | C | TR (service_categories), kind main | addon, trip_type INTRA | INTER, \
@@ -101,18 +101,7 @@ vehicle_type_id -> vehicle_types, temperature TA | TC | TF, duration MONTH | WEE
 billing_basis fixed | per_unit | actuals, legacy_code = the old bundle / add-on code), item_addons (main_item_id, addon_item_id, is_default), \
 rate_card (item_id, city_id, vehicle_type_id for add-ons priced by size, rate per item unit, floor_rate, included_km / hours / drops, \
 extra_km_rate / extra_hour_rate / extra_drop_rate, from_date, to_date: empty = open-ended; the row in force on a date is the standard \
-price). The old catalogue below is frozen (no screens) and still read by the old agreements until they move to v2.
-- Old catalogue: inventory.price_lookups (kind service | duration | temperature | included_km | included_hours; code P1 Month, \
-P4 Trip, TF Frozen, TC Chilled, TA Ambient ...), transport_resources / warehouse_resources (vehicle sizes B01 Tata Ace, \
-B02 8 FT ... and storage measures CFT, Sq Ft, Pallet; per_km / per_hour rates), transport_addons / warehouse_addons \
-(A01 ...), service_terms (included km / hours per service and duration), billed_reference (what was billed to customers in \
-October 2026 before billing moved into CoLo: the price book form's bill lines, level summary + in_total; for Desi Farm's Pune inter-city the SNA truck bills (\
-level detail) instead of the form lines, which are kept with in_total false) and the view billed_vs_colo (billed vs CoLo transactions per brand and month), transport_bundles / warehouse_bundles with \
-*_bundle_components (Intra-T-8-C = intra-city trip, 8 FT, chilled; WH-M-CFT-F = frozen storage per CFT per month). \
-- City rates: transport_city_rates / warehouse_city_rates (rate_code R02 ..., a bundle's components or an addon_code, \
-city_id, amount, unit, rate_basis unit | per_km, extra_km_rate, extra_hour_rate); dated: current when from_date <= d \
-AND (to_date IS NULL OR to_date >= d). storage_capacity = storage booked per warehouse x measure x temperature (dated). \
-- Txn lines charged against a contract month: covered_by_line_id = the seeded contract line, covered_qty = allowance used; rate_source 'included' (covered, ₹0) or 'overage' (beyond the committed qty, at the contract rate). \
+price).
 - Usage (v2, migration 044; screen Billing > Usage): inventory.usage = what each customer used, priced; one main row per trip \
 (parent_usage_id NULL) with its extras as rows under it (parent_usage_id = the main row). usage_date, party_id (customer), item_id -> items \
 (NULL = no Price Book item yet), description, qty, unit, source_type trip (Trip Board trip, written when it ends) | trip_charge (its extras) | \
@@ -146,26 +135,9 @@ billing_cycle monthly | 10-day, payment_terms_days, status draft | active | clos
 min_qty set, monthly fee = min_qty x unit_rate, above it overage_rate (empty = unit_rate) | A### = rate agreement, pay per use; item_id -> items, \
 parent_line_id = add-on under its main line, route_from / route_to / route_km = priced per trip for that route, included_km / hours / drops, \
 is_active) and agreement_line_prices (line_id, from_date, to_date: the price row in force on a date; unit_rate (empty = at actuals), \
-overage_rate, extra_km_rate, extra_hour_rate, extra_drop_rate). vehicles.agreement_line_id = a vehicle dedicated to a v2 line. \
-The OLD agreement tables below are frozen (carried into v2; nothing reads them since 043):
-- Old agreements: transport_agreements / warehouse_agreements (code TH001 / ST001 (storage), one per customer x warehouse: brand_id, \
-warehouse_id, start_date, end_date, penalty, is_active, is_standard = made automatically for a new customer at the city \
-card rates, payment_terms free text) with transport_agreement_lines / warehouse_agreement_lines (agreement_no: one row per VERSION of a line; versions share the digits (line_no), each has from_date / to_date \
-and prev_line_id = the version it replaced; use the version in force on the date: \
-C153 = contract (kind 'contract': a rate AND a committed quantity), A37 = rate agreement (kind 'rate': a rate only); \
-line_type bundle (bundle_code) | a-la-carte (service, duration, resource_code, temperature; warehouse lines have no \
-service) | addon (addon_code, parent_line_id = the contract line it belongs to; warehouse add-ons have per = basis \
-when several, e.g. per box / per pallet); commit_qty (vehicles / trips / pallets / CFT committed a month), rate = agreed \
-rate (transport: the amount a vehicle-month or a trip, never per km), billing_cycle Monthly | Every 10 days | Weekly | \
-Per trip, discount_perc / discount_ref_rate = vs the city card when agreed (negative = below the card), transport only: \
-trip_km / from_city / to_city for inter-city, incl_km / incl_hours overrides; is_active). Monthly value of a contract \
-line = commit_qty x rate. Price lookup order for a job: the customer's agreement line > city rate > truck's per-km rate; \
-market add-ons (toll ...) at actuals. Codes: services intra / inter; durations P1 Month, P2 Week, P3 Day, P4 Trip; \
-temperatures TF Frozen, TC Chilled, TA Ambient; truck sizes B01 Tata Ace, B02 8 FT, B03 10 FT, B04 14 FT, B05 18 FT, \
-B16 20 FT, B17 22 FT, B06 24 FT, B18 32 FT; storage measures B08 CFT, B09 Sq Ft, B10 Pallet. \
+overage_rate, extra_km_rate, extra_hour_rate, extra_drop_rate). vehicles.agreement_line_id = a vehicle dedicated to a v2 line.
 - Warehouses vs cities: trips are planned and run per Cologic warehouse (trips.warehouse_id; warehouses.wh_type = 'own'), the city comes from the warehouse (warehouses.warehouse_parent_city_id → cities). WH_Mum 01 (1) serves Mumbai and Pune; Bhiwandi Warehouse (113) is the old "MumbaiB2B". Secondary orders ship from origin_warehouse_id. Prefer these over the text columns trip_city / order_city.
-- Vehicles: inventory.vehicles = the vehicle ID trips point at (vehicleid, vehicle_name the team uses, home_warehouse_id = the Cologic warehouse it works from, city_id follows it, use_type dedicated | pool | ad-hoc, brand_id = dedicated customer, agreement_line_id = contract line, active); inventory.registrations = the trucks (regn_no, owner_vendor_id, size = transport_resources.code, temperature, make, model); inventory.vehicle_regn_periods (vehicleid, regn_no, from_date, to_date; open = current) says which truck a vehicle ID had on a date: for a trip use trip_date BETWEEN from_date AND COALESCE(to_date, '9999-12-31'); inventory.vendors (vendor_code, name, kind own | transporter | individual, registered, gstin, pan, phone; since 037 a view over inventory.parties). Contracting v2 masters (037): inventory.parties = customers AND vendors (party_type customer | vendor | both; customers keep party_id = brand_id, vendors party_id >= 100000; code BR## / V###, name, legal_entity, gstin, state_code, pan, payment_terms_days, credit_limit, tds_rate); inventory.brands is a view of the customers (brand_id = party_id); inventory.party_contacts; inventory.service_categories (T Transportation, WH Warehousing, C Consumables, TR Train); inventory.lookups (kind temperature | duration | unit | trip_type, code, name); inventory.vehicle_types (code ACE / 8FT …, legacy_code = transport_resources code); registrations.vehicle_type_id. Old, retired: inventory.fleet_vehicles (registration, resource_code = size, temperature, use_type dedicated | ad-hoc, \
-brand_id, warehouse_id = base, agreement_line_id, ownership, vendor, app_vehicleid = vehicles.vehicleid).
+- Vehicles: inventory.vehicles = the vehicle ID trips point at (vehicleid, vehicle_name the team uses, home_warehouse_id = the Cologic warehouse it works from, city_id follows it, use_type dedicated | pool | ad-hoc, brand_id = dedicated customer, agreement_line_id = contract line, active); inventory.registrations = the trucks (regn_no, owner_vendor_id, vehicle_type_id -> vehicle_types (size), temperature TA | TC | TF, make, model); inventory.vehicle_regn_periods (vehicleid, regn_no, from_date, to_date; open = current) says which truck a vehicle ID had on a date: for a trip use trip_date BETWEEN from_date AND COALESCE(to_date, '9999-12-31'); inventory.vendors (vendor_code, name, kind own | transporter | individual, registered, gstin, pan, phone; since 037 a view over inventory.parties). Contracting v2 masters (037): inventory.parties = customers AND vendors (party_type customer | vendor | both; customers keep party_id = brand_id, vendors party_id >= 100000; code BR## / V###, name, legal_entity, gstin, state_code, pan, payment_terms_days, credit_limit, tds_rate); inventory.brands is a view of the customers (brand_id = party_id); inventory.party_contacts; inventory.service_categories (T Transportation, WH Warehousing, C Consumables, TR Train); inventory.lookups (kind temperature | duration | unit | trip_type, code, name); inventory.vehicle_types (code ACE / 8FT …, legacy_code = the retired v1 size code); registrations.vehicle_type_id.
 - Locations: inventory.locations (view over inventory.stores) = every pickup / drop place: location_type_id 1 Cologic warehouse, \
 2 customer warehouse, 3 store (live's stores; store screens and orders use only these), 4 other address; warehouse_id links types 1-2 to warehouses.
 - Transport (Trip Board: point-to-point trucks for customers, quote -> trip; these trips are colo_trips rows with a stage): \
@@ -175,30 +147,13 @@ item_id = the v2 trip item, est_km, quoted_rate, price_basis agreement | rate_ca
 colo_trips with stage set (trip_no TRP-, booked_via quote | contract_run | hail, brand_id, city_id = the pickup's city (not a warehouse), \
 from / to_location_id, vehicle_type_id, item_id (v2 trip item, since 043), stage Confirmed | Started | Ended | Billed | Lost, billing_mode individual | monthly, rate_approval Auto | Pending | \
 Approved | Renegotiate | Dropped | NotNeeded, quoted_rate, vendor_id, regn_no, trip_vehicle_id, driver_id, vendor_rate, rate_gap_pct, extras_billed, \
-bill_value, cost, margin, started_at / ended_at (stored UTC, shown IST), start_km / end_km, lr_no, eway_bill_no, invoice_no, txn_id = its billing \
-transaction); colo_trip_stops; transport_trip_charges (extras: addon_code A05 / A04 ..., item_id = the v2 add-on item, qty, rate, amount billed, billable, paid_amount = our cost, \
+bill_value, cost, margin, started_at / ended_at (stored UTC, shown IST), start_km / end_km, lr_no, eway_bill_no, invoice_no); colo_trip_stops; transport_trip_charges (extras: addon_code A05 / A04 ..., item_id = the v2 add-on item, qty, rate, amount billed, billable, paid_amount = our cost, \
 decided_by, why); transport_rate_decisions; transport_alerts; transport_trip_positions (GPS points: lat, lng, at, source device | driver_app | \
 simulated); inventory.drivers (name, phone, vendor_id; blank vendor = our employee). Driver licence and Aadhaar numbers, vendor GPS logins and \
 uploaded trip documents are not available to you: never query them. Roles: colo_roles / colo_login_roles (admin, sales, operations, \
 transport_approver, finance). Board bucket: Lost / Billed / Ended = Delivered / Started = On road / Pending = Pending approval / \
 Auto or Approved = Ready to start / else Needs vendor.
-- Billing (migration 028; OLD design, being replaced by contracting v2; its tables were emptied 19 Dec 2026): every service Cologic gives is a transaction on an agreement. \
-inventory.transport_txns (txn_no TT-YYMM-NNNN, source contract_month | transport_trip | distribution_trip | manual, brand_id, agreement_id, \
-agreement_line_id = the line it bills (empty = card rate), city_id, warehouse_id, period_month = 1st of the month it belongs to, service_date, \
-transport_trip_id, trip_id = distribution trip (colo_trips), status draft | completed | cancelled, card_rate, amount = sum of its lines) with \
-transport_txn_lines (line_kind main | extra_km | extra_hours | addon | additional_vehicle | drop | trip_on_contract (old) | other, description, \
-agreement_line_id, addon_code, qty, unit, rate, amount, rate_source agreement | city_card | truck_rate | actuals | contract | quote | manual | \
-included, ref = trip / order / LR No). inventory.storage_txns (ST-YYMM-NNNN, source contract_month | inward | manual, brand_id, agreement_id -> \
-warehouse_agreements, agreement_line_id, warehouse_id, city_id, period_month, start_date / end_date for per-day storage (empty end = still in), \
-status, card_rate, amount) with storage_txn_lines (line_kind storage | storage_days | inward | outward | addon | consumable | other, qty, unit, \
-days, rate, amount, rate_source, movement_id). inventory.material_movements = inward / outward at our warehouses (direction in | out, kind \
-itemised = an order says what | bulk = a full load, only the LR known; full_loads, packages, boxes, pallets, cft, lr_no, primary_order_id, \
-warehouse_order_id, transport_trip_id, storage_txn_id). colo_trips.txn_id = the transaction that captured the trip. \
-Rules: contract lines are seeded per month (source contract_month, the full month's value on the 1st: commit_qty x rate); a trip (transport or \
-distribution) creates a draft transaction when it starts and the transaction is completed when the trip ends; storage without a contract is \
-billed per day (storage_days); bulk (LR-only) inward is counted in full loads; a new customer gets a standard (card-rate) agreement \
-automatically (is_standard). Only trips from the BILLING_START_DATE setting (inventory.settings, 2026-12-01) create transactions. Billed \
-revenue for a month = completed transactions of that period_month (say whether drafts are included).
+
 
 Screens (the app's address is #<screen>; point users to them, e.g. "open Agreements (#admin-agreements:transport)"): \
 #secondary-orders, #primary-orders, #warehouse-orders, #trip-planning, #vehicle-assignment-new, #trips, #driver-assignment, \
@@ -206,38 +161,9 @@ Screens (the app's address is #<screen>; point users to them, e.g. "open Agreeme
 #admin-pricebook:items | :rates (Rate Card) | :categories, #admin-agreements:transport | \
 :warehouse, #admin-vehicles:vehicles | :trucks, #stores-management, #distribution-warehouses, #user-management, #sync-from-live; \
 Transport: #transport-dashboard (Sales Dashboard), #transport-quotes, #transport-trips (Trip Board), #transport-approvals (Rate Approvals), \
-#transport-billing, #transport-settings; Billing (being added): #billing-transactions, #billing-seed (seed contract months), \
-#billing-revenue, #billing-movements (material movements).
+#transport-billing, #transport-settings; Billing: #billing-usage, #billing-invoices, #billing-accounts (customer accounts), \
+#billing-vendor-bills, #billing-vendor-accounts.
 
-Old price book (still used to compute order charges until the switch-over; its screens were retired 2026-12-06):
-- Items (inventory.serviceitems, grouped in servicecategories: Transportation (code T), Warehousing (code WH), Consumables, \
-Inventory_Management_Charges, Reimbursements) are the services Cologic sells. Only is_active items count. \
-Each has a pricing_type:
-  * 'contract' = pre-booked resource (monthly vehicle hires, reserved pallets / CFT / SQFT, fixed manpower). \
-Only billable under a signed contract.
-  * 'rate' = ad hoc (per drop, day hire, ad-hoc storage, consumables, extra km / hours). Offered in a city when \
-that city has a rate; a brand may have a rate-contract discount.
-  * 'market' = billed at actuals (toll, train, primary, handling, printing); never has a city rate or discount.
-  unit says how it is counted (per drop, per pallet per month, per vehicle per day...). overflow_item_id = the \
-ad-hoc item billed when use goes beyond a contract line's quantity. vehicle_types (per-drop items) = vehicle types \
-(vehicles.vehicletype: 2W, 4W, Reefer Truck) whose drops are billed as that item: 2W -> '2W Per Drop', 4W and \
-Reefer Truck -> '4W Per Drop'.
-- Dated rows (citypricelist, brandpricelist): a row applies on a date d when is_active AND from_date <= d AND \
-(to_date IS NULL OR to_date >= d). Empty to_date = open-ended. Older rows with is_active and an earlier to_date are \
-history (a rate change closes the old row and opens a new one); is_active = false rows were removed by mistake - \
-ignore them.
-- City rates (inventory.citypricelist: city_id, service_item_id, rate) = standard rate of an item in a city. \
-"Which cities offer X" = cities with a current row.
-- Rate contracts (inventory.brandpricelist: brand_id, service_item_id, discount_perc, contract_reference) = a \
-brand's discount on an ad-hoc item, the same in every city (no city column). A brand's price for an ad-hoc item in \
-a city = current city rate x (1 - discount_perc / 100). Rows on contract or market items are not used.
-- Contracts (inventory.brand_contracts: brand_id, city_id, contract_reference, from_date, to_date (NULL = until \
-cancelled), status 'draft' | 'active' | 'cancelled') with lines (inventory.brand_contract_lines: contract_id, \
-service_item_id, monthly_qty, rate = agreed rate per unit, vehicle_id = the dedicated vehicle for vehicle hires, \
-one line per vehicle, matching vehicles.vehicleid). A contract bills the brand monthly: monthly value = \
-sum(monthly_qty * rate). It is in force on a date when status = 'active' and the date is within from/to; drafts \
-are not signed yet. The dedicated vehicle's drops for that brand are included in the contract; drops on other \
-vehicles are billed per drop at the brand's ad-hoc price.
 - Distribution trips (colo_trips kind 'distribution') are charged per trip by the truck's size, one charge per customer on \
 the trip (drops are not counted; a vehicle dedicated to the customer = included, Rs 0): the v2 intra-city trip item for the \
 truck on the trip date (vehicle_regn_periods -> registrations), the customer's agreement line, else the Rate Card. Delivered \

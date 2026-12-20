@@ -74,7 +74,6 @@ db.init_app(app)
 # Import and register blueprints
 from auth import auth_bp
 from orders import orders_bp
-from contracts import contracts_bp
 from warehouse_orders_api import warehouse_orders_bp
 from loadout_api import loadout_bp
 from sync_api import sync_bp
@@ -89,7 +88,6 @@ from usage_api import usage_bp
 from invoicing_api import invoicing_bp
 from payables_api import payables_bp
 from transport_api import transport_bp
-from billing_api import billing_bp
 from primary_orders import primary_orders_bp
 from inventory_movement import inventory_bp
 from beat_management import beat_management_bp
@@ -97,7 +95,6 @@ from routes.invoice_upload import invoice_upload_bp
 app.register_blueprint(auth_bp, url_prefix='/api/v1/auth')
 app.register_blueprint(orders_bp, url_prefix='/api/v1/orders')
 app.register_blueprint(primary_orders_bp, url_prefix='/api/v1/primary-orders')
-app.register_blueprint(contracts_bp, url_prefix='/api/v1/contracts')
 app.register_blueprint(warehouse_orders_bp, url_prefix='/api/v1')
 app.register_blueprint(loadout_bp, url_prefix='/api/v1/loadout')
 app.register_blueprint(sync_bp, url_prefix='/api/v1/sync')
@@ -112,7 +109,6 @@ app.register_blueprint(usage_bp, url_prefix='/api/v1/admin/usage')
 app.register_blueprint(invoicing_bp, url_prefix='/api/v1/admin/invoicing')
 app.register_blueprint(payables_bp, url_prefix='/api/v1/admin/payables')
 app.register_blueprint(transport_bp, url_prefix='/api/v1/transport')
-app.register_blueprint(billing_bp, url_prefix='/api/v1/billing')
 app.register_blueprint(inventory_bp, url_prefix='/api/v1/inventory')
 app.register_blueprint(beat_management_bp, url_prefix='/api/v1/beat-management')
 app.register_blueprint(invoice_upload_bp, url_prefix='/api/v1/invoice')

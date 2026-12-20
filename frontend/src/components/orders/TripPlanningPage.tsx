@@ -133,7 +133,7 @@ const TripPlanningPage: React.FC<{ onOpenNewUi?: () => void }> = ({ onOpenNewUi 
     if (Object.keys(byVehicle).length === 0) { setStagedCharges(new Map()); return; }
     let cancelled = false;
     const t = setTimeout(() => {
-      apiService.post('/contracts/quote/plan', { date: planningDate || undefined, vehicles: byVehicle })
+      apiService.post('/trips/plan-charges', { date: planningDate || undefined, vehicles: byVehicle })
         .then((r: any) => {
           if (cancelled) return;
           const m = new Map<string, ChargeTotal>();

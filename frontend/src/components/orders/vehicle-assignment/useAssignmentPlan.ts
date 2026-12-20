@@ -161,7 +161,7 @@ export function useAssignmentPlan() {
     let cancelled = false;
     const t = setTimeout(() => {
       apiService
-        .post('/contracts/quote/plan', { date: planningDate || undefined, vehicles: byVehicle })
+        .post('/trips/plan-charges', { date: planningDate || undefined, vehicles: byVehicle })
         .then((r: any) => {
           if (cancelled) return;
           const m = new Map<string, ChargeTotal>();

@@ -1,9 +1,9 @@
-"""Check the Admin › Price Book API (backend/admin_api.py) end to end without changing data.
+"""Check the Admin APIs (admin_api, vehicles_api, catalogue_api, agreements_api, usage / invoicing / payables) end to end without changing data.
 
     backend\\venv\\Scripts\\python.exe -X utf8 backend\\tools\\admin_check.py [screen ...]
 
 Runs the Flask app in-process with a test client; every write goes into one transaction that is rolled back at the end
-(db.session.commit is replaced by flush). Screens: cities customers categories transport warehouse rates agreements vehicles distribution catalogue agmt usage invoicing payables
+(db.session.commit is replaced by flush). Screens: cities customers vehicles distribution catalogue agmt usage invoicing payables
 (catalogue = the v2 Price Book: catalogue_api.py at /admin/catalogue; agmt = v2 agreements: agreements_api.py at /admin/agmt).
 """
 import os
@@ -86,82 +86,6 @@ def customers(call):
     call('post', '/t/customers', {'name': 'Dup', 'code': rs[0]['code']}, 400)
 
 
-def categories(call):
-    rs = call('get', '/t/categories')
-    call('put', f"/t/categories/{rs[0]['service_cat_id']}", {'description': 'test'})
-    call('post', '/t/categories', {'service_cat_name': 'Train', 'code': 'TR'})
-
-
-def transport(call):
-    for t in ('lookups', 'transport_resources', 'transport_addons', 'service_terms'):
-        call('get', f'/t/{t}')
-    call('get', '/bundles/transport')
-    lk = call('post', '/t/lookups', {'kind': 'included_km', 'name': '7500', 'value': 7500, 'per': 'month', 'applies_to': ['T']})
-    assert lk['code'].startswith('KM'), lk
-    r = call('post', '/t/transport_resources', {'name': '40 FT', 'per_km': 80, 'durations': ['P1', 'P4']})
-    assert r['code'].startswith('B'), r
-    call('put', f"/t/transport_resources/{r['resource_id']}", {'per_hour': 400})
-    a = call('post', '/t/transport_addons', {'name': 'Test add-on', 'unit': 'trips'})
-    call('put', f"/t/transport_addons/{a['addon_id']}", {'note': 'x'})
-    st = call('get', '/t/service_terms')
-    call('put', f"/t/service_terms/{st[0]['service_term_id']}", {'note': st[0]['note']})
-    b = call('post', '/bundles/transport', {'service': 'inter', 'duration': 'P4', 'resource': r['code'], 'temperature': 'TF'})
-    assert b['code'] == 'Inter-T-40-F', b
-    call('post', '/bundles/transport', {'service': 'intra', 'duration': 'P4', 'resource': 'B02', 'temperature': 'TC'}, 400)   # exists
-    bs = call('get', '/bundles/transport')
-    call('put', f"/bundles/transport/{bs[0]['bundle_id']}", {'note': 'n'})
-
-
-def warehouse(call):
-    for t in ('warehouse_resources', 'warehouse_addons'):
-        call('get', f'/t/{t}')
-    call('get', '/bundles/warehouse')
-    r = call('post', '/t/warehouse_resources', {'name': 'Rack', 'counted_in': 'racks', 'durations': ['P1']})
-    b = call('post', '/bundles/warehouse', {'duration': 'P1', 'resource': r['code'], 'temperature': 'TC'})
-    assert b['code'] == 'WH-M-Rack-C', b
-
-
-def rates(call):
-    tr = call('get', '/city-rates/transport')
-    call('get', '/city-rates/warehouse')
-    call('get', '/capacity')
-    rc = tr[0]['rate_code']
-    city = next(iter(tr[0]['cities']))
-    call('put', f'/city-rates/transport/{rc}/{city}', {'amount': 99, 'from_date': '2027-01-01'})
-    after = {r['rate_code']: r for r in call('get', '/city-rates/transport?on=2027-01-02')}
-    assert after[rc]['cities'][city]['amount'] == 99, after[rc]
-    before = {r['rate_code']: r for r in call('get', '/city-rates/transport')}
-    assert before[rc]['cities'][city]['amount'] != 99 and before[rc]['cities'][city]['scheduled'], before[rc]
-    call('put', f'/city-rates/transport/{rc}', {'note': 'checked'})
-    new = call('post', '/city-rates/warehouse', {'duration': 'P1', 'resource_code': 'B09', 'temperature': 'TF',
-                                               'unit': 'per Sq Ft per month', 'amounts': {'1': 60}})
-    assert new['rate_code'].startswith('R')
-    call('post', '/city-rates/transport', {'unit': 'x', 'amounts': {}}, 400)
-    call('put', '/capacity', {'warehouse_id': 1, 'resource_code': 'B10', 'temperature': 'TF', 'amount': 500})
-    cap = call('get', '/capacity')
-    assert any(x['amount'] == 500 for x in cap)
-    call('put', '/capacity', {'warehouse_id': 1, 'resource_code': 'B10', 'temperature': 'TF', 'amount': ''})
-
-
-def agreements(call):
-    for m in ('transport', 'warehouse'):
-        hs = call('get', f'/agreements/{m}')
-        h = hs[0]
-        call('put', f"/agreements/{m}/{h['agreement_id']}", {'penalty': '1 month', 'start_date': '2026-11-01'})
-        bundle = 'Intra-T-8-C' if m == 'transport' else 'WH-M-CFT-F'
-        ln = call('post', f"/agreements/{m}/{h['agreement_id']}/lines",
-                  {'line_type': 'bundle', 'kind': 'contract', 'bundle_code': bundle, 'rate': 1000, 'commit_qty': 1})
-        assert ln['agreement_no'].startswith('C'), ln
-        addon = 'A01' if m == 'transport' else 'A07'
-        call('post', f"/agreements/{m}/{h['agreement_id']}/lines",
-             {'line_type': 'addon', 'addon_code': addon, 'parent_line_id': ln['line_id'], 'rate': 100})
-        call('put', f"/agreement-lines/{m}/{ln['line_id']}", {'rate': 1100, 'note': 'x'})
-        call('put', f"/agreement-lines/{m}/{ln['line_id']}", {'is_active': False})
-        call('post', f"/agreements/{m}/{hs[1]['agreement_id']}/lines",
-             {'line_type': 'addon', 'addon_code': addon, 'parent_line_id': ln['line_id']}, 400)
-    call('post', '/agreements/transport', {'brand_id': 38, 'warehouse_id': 1}, 400)   # customer × warehouse exists (TH004)
-
-
 def vehicles(call):
     vs = call('get', '/fleet/vehicles')
     assert any(v['vehicleid'] == 'VH-0009' and v['regn_no'] == 'MH48CB3164' for v in vs)
@@ -177,12 +101,12 @@ def vehicles(call):
     call('put', f"/fleet/vendors/{ven['vendor_id']}/gps-password", {'password': 's3cret'})
     assert call('get', f"/fleet/vendors/{ven['vendor_id']}/gps-password")['password'] == 's3cret'
     call('post', '/fleet/registrations', {'regn_no': 'mh 12 ab 1234', 'owner_vendor_id': ven['vendor_id'], 'vehicle_type_id': 2, 'temperature': 'TC'})
-    call('post', '/fleet/registrations', {'regn_no': 'MH12AB1235', 'owner_vendor_id': ven['vendor_id'], 'size': 'B04', 'temperature': 'TC'})
+    call('post', '/fleet/registrations', {'regn_no': 'MH12AB1235', 'owner_vendor_id': ven['vendor_id'], 'vehicle_type_id': 4, 'temperature': 'TC', 'make': 'Tata'})
     df_line = next(ln['line_id'] for h in call('get', '/agmt/agreements?category=T') if h['party_id'] == 38
                    for ln in h['lines'] if not ln['parent_line_id'])                                 # a Desi Farm v2 line (042)
     v = call('post', '/fleet/vehicles', {'vehicle_name': 'Test 8ft', 'home_warehouse_id': 1, 'use_type': 'dedicated', 'agreement_line_id': df_line,
                                          'regn_no': 'MH12AB1234', 'from_date': '2026-11-01'})
-    assert v['size'] == 'B02' and v['vehicle_type_id'] == 2 and v['size_name'] == '8 FT', v      # size follows the type (038)
+    assert v['vehicle_type_id'] == 2 and v['size_name'] == '8 FT' and v['temperature'] == 'TC', v
     assert v['regn_no'] == 'MH12AB1234' and v['brand_id'] == 38 and v['vehicleid'].startswith('VH-'), v
     vid = v['vehicleid']
     v = call('post', f'/fleet/vehicles/{vid}/swap', {'regn_no': 'MH12AB1235', 'from_date': '2026-12-01'})
@@ -191,7 +115,7 @@ def vehicles(call):
     assert len(ps) == 2 and ps[1]['to_date'] == '2026-11-30', ps
     call('put', f'/fleet/vehicles/{vid}', {'vehicle_name': 'Test 14ft'})
     call('post', f'/fleet/vehicles/{vid}/release', {'to_date': '2026-12-31'})
-    h = call('post', '/fleet/vehicles/hire', {'regn_no': 'KA01AB0001', 'owner_vendor_id': ven['vendor_id'], 'size': 'B02', 'home_warehouse_id': 3})
+    h = call('post', '/fleet/vehicles/hire', {'regn_no': 'KA01AB0001', 'owner_vendor_id': ven['vendor_id'], 'vehicle_type_id': 2, 'home_warehouse_id': 3})
     assert h['use_type'] == 'ad-hoc' and h['regn_no'] == 'KA01AB0001', h
     call('put', '/fleet/vehicles/MUM-01', {'use_type': 'pool'})
     # refusals last (each failed call rolls the check's earlier writes back)
@@ -489,7 +413,7 @@ def payables(call):
                                       'warehouse_id': wh}, 400)
 
 
-CHECKS = {f.__name__: f for f in (cities, customers, categories, transport, warehouse, rates, agreements, vehicles, distribution, catalogue, agmt, usage, invoicing, payables)}
+CHECKS = {f.__name__: f for f in (cities, customers, vehicles, distribution, catalogue, agmt, usage, invoicing, payables)}
 
 if __name__ == '__main__':
     sys.exit(0 if run(sys.argv[1:] or list(CHECKS)) else 1)

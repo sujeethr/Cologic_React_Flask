@@ -38,7 +38,7 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
 
 ## How the business data works (match live)
 
-- **Statuses are numeric** (`inventory.status_codes`, `backend/services/statuses.py`, `migrations/005_status_codes.sql`):
+- **Statuses are numeric** (`inventory.status_codes`, `backend/services/statuses.py`, `migrations/archive/005_status_codes.sql`):
   the app reads and writes `status_id` on `secondaryorders`, `primaryorders` and `trips` (local-only columns),
   never the text. Secondary: 10 Uploaded (saved from an uploaded invoice; needs Accept) → 20 Accepted → 30 Planned
   → 40 Loaded out → 50 Delivered → 60 Completed (90 Cancelled). Primary: 10/20/60/90. Trip: 30 Planned → 40 Loaded
@@ -106,21 +106,8 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
 - **Invoice extraction**: Vertex AI `gemini-2.5-flash-lite` (`backend/config/vertex_ai_config.py`;
   2.0-flash was retired); the prompt lives in `inventory.settings` (`VERTEX_SECONDARY_PROMPT`).
 
-- **Old price book** (screens retired 2026-12-06; nothing prices on it since 2026-12-20; tables dropped at the clean-up): `backend/contracts.py`, `frontend/src/components/contracts/PriceCheckTab.tsx`
-  (Items, City Rates, Rate Contracts, Contracts tabs); schema in `migrations/002_price_book.sql`.
-  Items have `pricing_type` contract | rate (ad-hoc) | market, a unit, an "over the allowance" ad-hoc
-  item and (per-drop items) vehicle types. City rates and rate contracts are dated rows (empty to_date =
-  open-ended; a new value closes the old row; overlaps refused). Rate contracts = brand + item discount,
-  same in every city. Contracts = header (brand, city, dates) + lines (item, qty/month, agreed rate,
-  dedicated vehicle for hires). Price calculator: `backend/services/pricing.py` (`quote_item`,
-  `quote_drop`, `quote_secondary_orders`; API `/contracts/quote/*`; "Price Check" tab). A drop = one
-  store + trip + brand; dedicated contract vehicle → included, else per-drop item for the vehicle type
-  (4W assumed before a vehicle is assigned) at city rate − rate-contract discount; no rate → warn only.
-  The per-drop pricing (`services/pricing.py`, `order_charges.py`, table `order_charges`, the per-order Charges column) was removed
-  2026-12-20: distribution is priced on v2 (see "Distribution on v2" below).
-
 - **Store coordinates** (batch job): `backend/geocode_stores.py` + `backend/services/store_geocoding.py`,
-  table `inventory.store_geocodes` (`migrations/004_store_geocodes.sql`). Per store: `stores.address` if
+  table `inventory.store_geocodes` (`migrations/archive/004_store_geocodes.sql`). Per store: `stores.address` if
   Google places it precisely → the Ship To address Gemini reads from the store's invoices (live content
   store; 2 invoices agreeing wins; an invoice point shared by 3+ stores = head office, redone without
   invoices) → Places search by name near the locality → locality centre. Results 15+ km from the store's
@@ -130,32 +117,24 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
   (The old address-only scripts `bulk_geocode_stores.py` / `manual_bulk_geocode.py` were removed 2026-12-19.)
 
 Local-only tables the syncs never touch: `sync_history`, `planning_rules`, `assistant_audit_log`,
-`trip_assignments` (route plans; cleared for trips that syncs reset), `store_geocodes`, plus contracts, price lists etc.
+`trip_assignments` (route plans; cleared for trips that syncs reset), `store_geocodes`, and every contracting v2 table.
 
-## Price book → CoLo (tables and screens done 2026-12-06; switch-over next)
+## Admin Operations (CoLo's master data)
 
-The CoLo DB is the source of truth. Tables: migrations 006–021 (price_lookups, transport_* / warehouse_* resources, add-ons,
-bundles, city rates, agreements + lines, service_terms, storage_capacity, fleet_vehicles; brands.customer_code / billing_*).
-Screens: **Admin Operations** menu (Customers & Vendors (parties: customers BR##, vendors V###, contacts; `PartiesPage.tsx`), Cities & Warehouses, Price Book (v2: Items, Rate Card, Categories; see
-below), Agreements, Vehicles (vehicle IDs + trucks + vendors, `backend/vehicles_api.py` at `/api/v1/admin/fleet`, `VehiclePicker.tsx`; docs/vehicle_schema.md; Trip Planning / Vehicle Assignment / Trips show name + the truck on the date via `vehicles_api.vehicle_extras()` and `trips_api`, searchable by registration), Distribution – Stores (`StoresManagement`), Distribution – Warehouses (customers'
-partner warehouses + vehicle stock locations; live rows: only address / coordinates / active editable, `live_locked`)), `frontend/src/components/admin/pricebook/`, API `backend/admin_api.py`
-(`/api/v1/admin/*`). The open screen is in the address (`#admin-agreements:warehouse`, `#admin-pricebook:rates`). Check after a
-change: `backend/tools/admin_check.py [screen]` (in-process, every write rolled back) and `backend/tools/colo_smoke.py [--live]`.
-The one-time form is retired. Its files (`forms/`, incl. `price_book_snapshot.json`) and `price_book_server.py` were moved to
-`C:\Cologic_Skien\archive_2026-12-19\` on 2026-12-19; its builder, the October bills inputs and `master_import.py` were removed
-2026-12-07 (in git history).
-Plan and what is left (C: pricing / order charges on the new tables, then deactivate the old tables): `docs/price_book_schema.md`
-§4; business rules: `docs/billing_rulebook.md`. Invoices will be generated in CoLo (October's are not imported).
-Line numbers run in one sequence, brand by brand (renumbered 2026-12-09 by a one-time tool, now in git history); new lines take the next number. The header code (TH / ST) only groups a brand's lines per warehouse.
-**Import of the 30 Sep book** (Agmt & Contracts › Import, `backend/services/agreement_import.py`, API `/admin/agreement-import/*`):
-per brand, one proposed line per form line (item → bundle / a-la-carte, add-on under its line; consumables / train refused),
-October evidence (tab 9 bill lines, tab 11 trips, 1–15 Oct) and CoLo's match (rate on 1 Oct); Dry run, then Import (new lines
-+ headers from 1 Oct; optional correction of a 1 Oct rate). Reads `forms/price_book_snapshot.json` (`services/october_form.py`);
-that file is archived (see above), so Import refuses until it is copied back.
+The CoLo DB is the source of truth. **Admin Operations** menu: Customers & Vendors (parties: customers BR##, vendors V###, contacts;
+`PartiesPage.tsx`), Cities & Warehouses, Price Book (v2: Items, Rate Card, Categories; see below), Agmt & Contracts (v2), Vehicles
+(vehicle IDs + trucks, `backend/vehicles_api.py` at `/api/v1/admin/fleet`, `VehiclePicker.tsx`; docs/vehicle_schema.md; Trip Planning /
+Vehicle Assignment / Trips show name + the truck on the date via `vehicles_api.vehicle_extras()` and `trips_api`, searchable by
+registration), Distribution – Stores (`StoresManagement`), Distribution – Warehouses (customers' partner warehouses + vehicle stock
+locations; live rows: only address / coordinates / active editable, `live_locked`). Screens in `frontend/src/components/admin/pricebook/`;
+`backend/admin_api.py` (`/api/v1/admin/*`: the generic `/t/<table>` list / create / update, `/options`, and the helpers the other Admin APIs
+import). The open screen is in the address (`#admin-agreements:transport:vendors`, `#admin-pricebook:rates`). Check after a change:
+`backend/tools/admin_check.py [screen]` (in-process, every write rolled back) and `backend/tools/colo_smoke.py [--live]` (against the running
+server). Business rules: `docs/billing_rulebook.md`.
 **No more Total Sync** (Catch-up / Replay still upsert cities, warehouses, vehicles; new local rows use the next id after
 the table's highest; live creating the same id later would overwrite ours). **Customers (brands) are CoLo's own from 2026-12-11**:
 no sync reads or writes `inventory.brands` (`total_sync.LOCAL_OWNED_TABLES`); a live order of a brand CoLo lacks shows in the
-sync's orphan report, to be added by hand. November's 11 new customers were added 2026-12-11 (tool in git history).
+sync's orphan report, to be added by hand.
 
 ## Transport: quote → trip → bill (phase 1 built 2026-12-07)
 
@@ -177,58 +156,23 @@ tables in migration 027. Rules from the developer brief (`primary-transport-quot
 - Trip drawer GPS map (`TripMap.tsx`, `GET /trips/<id>/track`, `POST /trips/<id>/positions`, table `transport_trip_positions`);
   "Simulate GPS drive" until a device / driver app posts fixes. Places without coordinates are geocoded approximately (not saved).
 
-## Billing stage 1: transactions (built 2026-12-07)
-
-Design, the 12 points and every assumption: `docs/billing_design.md`. Migration 028; `backend/services/billing.py` (never commits;
-hooks run through `billing.safe()` in a savepoint so billing never blocks operations), API `backend/billing_api.py` at
-`/api/v1/billing`, menu **Billing** (Revenue Dashboard, Transactions, Inward / Outward),
-`frontend/src/components/billing/`. Transport and storage txns (header + lines, TT- / ST-YYMM-####), sources contract_month /
-transport_trip / distribution_trip / inward / manual; status draft (in progress) → completed / cancelled. Hooks: transport trip
-start / end (`transport_api`, imported as `billing_svc`), distribution trip status (`statuses.sync_trip`, `complete_trip`).
-Ids written back to `transport_trips.txn_id` and `trips.txn_ids[]`. Billing starts `BILLING_START_DATE` (2026-12-01).
-Demo video: `docs/demo/` (not in git).
-Agreement lines have from / to dates (migration 029; empty = the header's dates) and are **versioned** (migration 032): a change
-from a date (rate, item, committed <-> actuals) = `POST /admin/agreement-lines/<model>/<id>/version`: the version in force is closed
-the day before, a new row starts on the date with prev_line_id = the old one; versions share the number's digits (`line_no`,
-generated; C86 -> A86), add-ons in force move to the new version, dedicated vehicles follow; refused in a month already billed.
-Old versions stay (transactions point at the version they were priced on). **Versioning is off while a brand's book is set up**:
-`/version` refuses and the dialog only corrects in place until the brand's book is confirmed (a row in `inventory.agreement_books`; the tool `confirm_agreement_book.py` was removed 2026-12-19, in git history; `inventory.agreement_books`, migration 035; settings AGREEMENT_VERSIONING = 'on' = all brands).
-Until then main lines can be deleted too (with their add-ons). A new version also re-prices transaction lines dated from its start
-(`billing.reprice_versioned`: trip add-ons, trips on rate lines). Included km: the line's Km, else the standard in `service_terms`
-(`billing.included_km`); the Km / Hours lists have "Other…" (a typed value adds a price_lookups row KM<n>). Pricing and seeding take the version in force on the
-date. Screen "Agmt & Contracts" (was Agreements): v1/2 chips, "All versions", change dialog (new version / correct in place).
-Codes: brands BR##, agreement headers TH### (transport) / ST### (storage), lines C### / A###.
-A contract month is one transaction per line number: each contract version in force gets its share (committed × share at its
-rate; thirds on 10-day cycle boundaries, else days), and a new version re-seeds open months (`billing.reseed_versions`, called by
-`/version`); trips are re-charged against the version in force on their date.
-Use of a contract month (migration 033, `billing.cover_line`): the seeded contract line is the allowance (cost fixed); each trip stays its own transaction line with covered_by_line_id = the seeded line and covered_qty = what it uses. Covered: ₹0, rate_source 'included'; beyond the committed qty: the contract rate, 'overage' (a line split when only part fits); month hire (P1 / P2) is covered without counting down. Nothing is added to the seeded month; used = sum(covered_qty). invoice_id on lines is for invoices (not built). Trip start hook covers automatically; POST /billing/txns/<type>/<id>/lines/<lid>/cover re-applies. Train consignments (service 'train', resource B15; add-ons A11 pickup, A12 delivery, A16 freight at actuals) and transport
-manpower (A17, at actuals) were added by migration 034. What was billed in October (the form's bill lines; for Desi Farm's Pune inter-city the SNA truck bills) is in `inventory.billed_reference`
-(migration 036, loaded once; loader in git history); view `billed_vs_colo` compares it with CoLo's transactions.
-One brand's book + billing can be saved / put back on its own: `tools/brand_extract.py export|restore` (Desi Farm after October:
-`db_backups/desifarm_october_done_20261209.json`, full copy `cologictest_desifarm_october_done_20261209.dump`).
-Desi Farm's October import was a one-time tool (git history). 2026-12-09: agreements rebuilt from
-the October bills: only Desi Farm lines kept, all as rate agreements (A); every header 1 Oct 2026, open-ended.
-2026-12-19: workspace cleaned (one-off scripts, one-time tools and old backups removed; only the desifarm_october_done backups kept).
-**Redesign in progress:** `docs/contracting_model_v2.md` (one items / agreements / usage / invoices / receivables model for all
-categories, vendor side included); table extract `docs/data_model/Contracting_Data_Model_2026-12-19.xlsx`.
-
 ## Contracting v2 build (from 2026-12-19)
 
 Plan and spec: `docs/contracting_model_v2.md`, `docs/data_model/Contracting_Data_Model_2026-12-19.xlsx`; the last step deletes every
 table / view / column the build made unused (§7 of the doc). Apply migrations with `backend/tools/apply_migration.py <file.sql> [more]`
-(dry run = rolled back; `--apply` commits; take a pg_dump first).
+(dry run = rolled back; `--apply` commits; take a pg_dump first). **Schema baseline:** `migrations/000_baseline.sql` = the whole
+`inventory` schema after the clean-up (+ code-table rows); migrations 001–048 are in `migrations/archive/`; new ones start at 049.
 - **Masters (037, done):** `inventory.brands` was renamed to **`parties`** (brand_id → party_id, brand_name → name, customer_code → code,
   billing_gstin → gstin; every FK followed). Customers keep party_id = live brand_id; **vendors are parties with party_id = 100000 + n**
   (old vendor_id 1 / 4 → 100001 / 100004), so a future live brand id never lands on a vendor. **`brands` and `vendors` are now views**
   over parties (brands: plain writable view; vendors: INSTEAD OF trigger `vendors_view_write`, GPS login in `vendor_gps_accounts`,
   which AiCoLo's login cannot read; on the vendors view it gets only non-GPS columns). Existing code still uses them; new code uses parties.
-  New: `party_contacts`, `service_categories` (T / WH / C / TR), `lookups`, `vehicle_types` (`registrations.vehicle_type_id`, kept in step
-  with `size` by a trigger), `cities.state_code`, `warehouses.gstin`. Vehicles stay as vehicle IDs (`vehicles`) + trucks (`registrations`)
-  + `vehicle_regn_periods`. `master_etl._fk_columns` maps brands → parties. Undo: `migrations/037_v2_masters_down.sql`.
+  New: `party_contacts`, `service_categories` (T / WH / C / TR), `lookups`, `vehicle_types` (`registrations.vehicle_type_id` = the truck's size; the old `size` column went at the clean-up), `cities.state_code`, `warehouses.gstin`. Vehicles stay as vehicle IDs (`vehicles`) + trucks (`registrations`)
+  + `vehicle_regn_periods`. `master_etl._fk_columns` maps brands → parties. Undo: `migrations/archive/037_v2_masters_down.sql`.
 - **Masters on the screens (038, done):** Admin › **Customers & Vendors** (`PartiesPage.tsx`, `#admin-customers:customers|vendors|contacts`;
   customers via `/admin/t/customers` = parties, new id = max below 100000 + 1; contacts `/admin/t/contacts`; vendors via `/admin/fleet/vendors`,
   now reading parties + vendor_gps_accounts directly). Vendors left the Vehicles screen. Trucks save `vehicle_type_id` (sizes from
-  `vehicle_types`); a trigger keeps the old `registrations.size` B-code in step both ways (v1 pricing still reads it). parties.state_code
+  `vehicle_types`) and temperature (TA / TC / TF). parties.state_code
   follows the GSTIN (trigger). `/admin/options` has `vehicle_types` and `parties`.
 
 ## One trips table + live from 1 Dec 2026 (built 2026-12-19)
@@ -256,7 +200,7 @@ Admin › Price Book = **Items** (main items + add-ons, the add-ons each main it
 terms columns (included km / hours / drops, extra rates, floor, note) correct every city's row in force) and **Categories** (T / WH / C / TR).
 API `backend/catalogue_api.py` at `/api/v1/admin/catalogue`; screens `ItemsTab.tsx`, `RateCardTab.tsx`, `CategoriesTab.tsx`; check
 `backend/tools/admin_check.py catalogue`. The old Transport / Storage / City Rates & Capacity / Price Check tabs were removed (git
-history); the old catalogue tables are frozen (nothing on a screen reads them since 2026-12-20; dropped at the clean-up).
+history); the old catalogue tables were dropped at the clean-up (048).
 
 ## Agreements on v2 (2026-12-20)
 
@@ -265,11 +209,10 @@ kept), `agreement_lines` (one item each; `line_no` stable for life, code C### wh
 add-ons via `parent_line_id`; a line with `route_km` is priced per trip for that route; included km / hours / drops) and
 `agreement_line_prices` (dated price rows, no overlaps: unit_rate, overage_rate, extra km / hour / drop rates). No line versions: a price
 change from a date closes the price in force the day before; the line id stays. The v1 headers / lines were carried over (versions →
-price rows; `legacy_line_ids`), `vehicles.agreement_line_id` and `colo_trips.agreement_line_id` now point at v2 lines. Undo:
-`migrations/042_v2_agreements_down.sql` or `db_backups/cologictest_before_v2_agreements_20261220.dump`.
+price rows), `vehicles.agreement_line_id` and `colo_trips.agreement_line_id` now point at v2 lines. Undo:
+`migrations/archive/042_v2_agreements_down.sql` or `db_backups/cologictest_before_v2_agreements_20261220.dump`.
 API `backend/agreements_api.py` at `/api/v1/admin/agmt`; screen `AgreementsPage.tsx` (rewritten; Transport / Warehousing, prices on a date,
-price history dialog); check `admin_check.py agmt`. The v1 `/admin/agreements*` and `/admin/agreement-import*` routes have no screen any more
-(removed at the clean-up). The agreement-book set-up mode and versioning described above are v1 only.
+price history dialog); check `admin_check.py agmt`.
 
 ## Trip Board quotes on v2 (2026-12-20)
 
@@ -279,7 +222,7 @@ agreement line for the item (a route line only for its route; per-km items x km)
 per-km fallback any more). Extras at End: agreement add-on line (under the trip's line, else the customer's) > the agreement line's extra km /
 hour / drop rate > Rate Card add-on row (this size first) > the trip item's Rate Card extra rate > at actuals > not billed;
 `transport_trip_charges.item_id` = the add-on item (`addon_code` stays the short A05 / A04 code). Sizes in `/transport/options` come from
-`vehicle_types`. Check `transport_check.py`. Undo: `migrations/043_v2_transport_quotes_down.sql` or
+`vehicle_types`. Check `transport_check.py`. Undo: `migrations/archive/043_v2_transport_quotes_down.sql` or
 `db_backups/cologictest_before_v2_quotes_20261220.dump`. The v1 price book / agreement tables are now read by nothing on a screen.
 
 ## Usage on v2 (2026-12-20)
@@ -336,10 +279,23 @@ item / rate, said in the note). A vehicle dedicated to the customer (`vehicles.a
 customers on it still pay. `backend/services/distribution_pricing.py` (`quote`, `trip_charges`, `trip_totals`, `plan_charges`).
 Usage: one main row per customer whose orders on the trip are all delivered (`usage._distribution`; a customer billed by a matched sheet
 row is skipped), rebuilt by `statuses.sync_trip` / Complete trip (`statuses.usage_for_trip`, savepoint) and every sync. Shown in the
-Trips detail (Trip charges per customer), Trip Planning / Vehicle Assignment (trip and staged plan via `POST /contracts/quote/plan`).
+Trips detail (Trip charges per customer), Trip Planning / Vehicle Assignment (trip and staged plan via `POST /trips/plan-charges`).
 Migration 047 dropped `order_charges` (backup `db_backups/cologictest_before_drop_order_charges_20261220.dump`). Check
 `tools/distribution_check.py`. **No December distribution vehicle has a truck recorded yet**: they price once trucks are added
 on Admin › Vehicles.
+
+## Clean-up of the v2 build (2026-12-20, migration 048)
+
+Dropped (backup `db_backups/cologictest_before_v2_cleanup_20261220.dump`): the first price book (serviceitems, servicecategories,
+citypricelist, brandpricelist, brand_contracts + lines), the v1 catalogue (price_lookups, service_terms, transport_* / warehouse_* resources,
+add-ons, bundles + components, city rates, storage_capacity), v1 agreements (+ agreement_books), v1 billing (transport / storage txns +
+lines, material_movements, `colo_trips.txn_id`, `trips.txn_ids`), fleet_vehicles, billed_reference + billed_vs_colo, `registrations.size` +
+its trigger (temperature now a CHECK on TA / TC / TF), `agreement_lines.legacy_line_ids`, settings BILLING_START_DATE / BILLING_UPI_*.
+Code removed with them: `contracts.py`, `billing_api.py`, `services/billing.py`, `agreement_import.py`, `october_form.py`,
+`tools/brand_extract.py`, the v1 `/admin/*` routes (bundles, city rates, capacity, agreements, import), the screens Transactions, Revenue
+Dashboard, Inward / Outward. Staged plan charges moved to `POST /trips/plan-charges`. **Kept on purpose:** the `brands` / `vendors` views
+(much code still reads them; switch to parties later) and the Trip Board's quote tables + Transport Billing (until quotes move to v2).
+Old design docs (`docs/billing_design.md`, `docs/price_book_schema.md`) are history.
 
 ## Known gaps / ideas not done yet
 

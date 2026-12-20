@@ -20,14 +20,7 @@ REPORT_TABLES = [
     'secondaryorders', 'secondaryorderdetails', 'primaryorders', 'primaryorderdetails',
     'warehouseorders', 'warehouseorderdetails', 'stores', 'products', 'brands', 'warehouses',
     'cities', 'inventories', 'inventoryjournal', 'trips', 'vehicles',
-    # Contract Management (price book)
-    'servicecategories', 'serviceitems', 'citypricelist', 'brandpricelist',
-    'brand_contracts', 'brand_contract_lines', 'status_codes', 'orderjournal', 'planning_rules',
-    # New price book (migrations 007-021)
-    'price_lookups', 'service_terms', 'billed_reference', 'billed_vs_colo', 'transport_resources', 'transport_addons', 'transport_bundles',
-    'transport_bundle_components', 'transport_city_rates', 'transport_agreements', 'transport_agreement_lines',
-    'warehouse_resources', 'warehouse_addons', 'warehouse_bundles', 'warehouse_bundle_components',
-    'warehouse_city_rates', 'storage_capacity', 'warehouse_agreements', 'warehouse_agreement_lines', 'fleet_vehicles',
+    'status_codes', 'orderjournal', 'planning_rules',
     # Vehicle IDs, trucks, vendors (025)
     'registrations', 'vehicle_regn_periods', 'vendors',
     # Transport: quote -> trip -> bill (027)
@@ -38,8 +31,6 @@ REPORT_TABLES = [
     'vendor_bills', 'vendor_bill_lines', 'payments', 'bill_allocations', 'bill_balances', 'vendor_ledger',   # v2 payables (046)
     'colo_trips', 'colo_trip_stops', 'transport_trip_charges', 'transport_rate_decisions', 'transport_alerts',
     'colo_roles', 'colo_login_roles',
-    # Billing transactions (028)
-    'transport_txns', 'transport_txn_lines', 'storage_txns', 'storage_txn_lines', 'material_movements',
     'transport_trip_positions',
     # Contracting v2 masters (037): parties = customers (party_id = brand_id) + vendors (party_id >= 100000);
     # brands / vendors are now views over parties

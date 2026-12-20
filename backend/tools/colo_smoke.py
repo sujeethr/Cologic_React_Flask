@@ -65,12 +65,13 @@ CHECKS = [
     ('GET', '/orders/secondary-orders?per_page=50'), ('GET', '/primary-orders/primary-orders'),
     ('GET', '/orders/trip-planning/pending-orders?city_id=4'), ('GET', '/orders/trip-planning/available-vehicles?city_id=4'),
     ('GET', '/trips'), ('GET', '/planning/rules'), ('GET', '/loadout/warehouse-orders'),
-    ('GET', '/contracts/service-categories'), ('GET', '/contracts/service-items'), ('GET', '/contracts/city-prices'),
-    ('GET', '/contracts/rate-contracts'), ('GET', '/contracts/contracts'), ('GET', '/contracts/lookups'), ('GET', '/contracts/vehicles'),
+    ('GET', '/trips?kind=distribution'), ('POST', '/trips/plan-charges', {'date': '2026-12-07', 'vehicles': {}}),
     ('GET', '/sync/status'),
-    # Admin Operations (the price book form's tabs, rebuilt in CoLo)
-    ('GET', '/admin/options'), ('GET', '/admin/t/customers'), ('GET', '/admin/bundles/transport'), ('GET', '/admin/city-rates/transport'),
-    ('GET', '/admin/city-rates/warehouse'), ('GET', '/admin/agreements/transport'), ('GET', '/admin/agreements/warehouse'), ('GET', '/admin/fleet/vehicles'), ('GET', '/admin/fleet/registrations'), ('GET', '/admin/fleet/vendors'),
+    # Admin Operations and contracting v2
+    ('GET', '/admin/options'), ('GET', '/admin/t/customers'), ('GET', '/admin/t/contacts'), ('GET', '/admin/fleet/vehicles'),
+    ('GET', '/admin/fleet/registrations'), ('GET', '/admin/fleet/vendors'), ('GET', '/admin/catalogue/items'), ('GET', '/admin/catalogue/rate-card'),
+    ('GET', '/admin/agmt/agreements?category=T'), ('GET', '/admin/agmt/agreements?category=T&side=buy'), ('GET', '/admin/usage/'),
+    ('GET', '/admin/invoicing/invoices'), ('GET', '/admin/invoicing/receipts'), ('GET', '/admin/payables/bills'), ('GET', '/admin/payables/payments'),
 ]
 
 

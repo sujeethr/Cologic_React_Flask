@@ -32,7 +32,7 @@ VEHICLES_SQL = f"""
     SELECT v.vehicleid, v.vehicle_name, v.city_id, ci.city_name, v.home_warehouse_id, hw.warehouse_name AS home_warehouse_name,
            v.use_type, v.brand_id, b.brand_name, b.customer_code,
            v.agreement_line_id, l.code AS agreement_no, l.min_qty AS commit_qty, v.active, v.colo_created,
-           p.regn_no, p.from_date AS regn_from, r.size, r.vehicle_type_id, {SIZE_NAME} AS size_name, r.temperature, r.make, r.model,
+           p.regn_no, p.from_date AS regn_from, r.vehicle_type_id, {SIZE_NAME} AS size_name, r.temperature, r.make, r.model,
            r.owner_vendor_id, vd.code AS vendor_code, vd.name AS vendor_name, r.gps_device_id,
            li.vehicle_type_id AS line_vehicle_type_id, (SELECT name FROM inventory.vehicle_types WHERE vehicle_type_id = li.vehicle_type_id) AS line_size_name,
            (SELECT COUNT(*) FROM inventory.colo_trips t WHERE t.trip_vehicle_id = v.vehicleid) AS trips,
@@ -230,7 +230,7 @@ def release(vid):
 @jwt_required()
 @handled
 def periods(vid):
-    return _ok(clean(rows(f"""SELECT p.period_id, p.regn_no, p.from_date, p.to_date, r.size, {SIZE_NAME} AS size_name, r.temperature,
+    return _ok(clean(rows(f"""SELECT p.period_id, p.regn_no, p.from_date, p.to_date, r.vehicle_type_id, {SIZE_NAME} AS size_name, r.temperature,
                                      vd.name AS vendor_name,
                                      (SELECT COUNT(*) FROM inventory.colo_trips t WHERE t.trip_vehicle_id = p.vehicleid
                                          AND t.trip_date::date BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31')) AS trips
@@ -287,7 +287,7 @@ def search():
 
 
 # ---------------------------------------------------------------- registrations (trucks)
-REG_COLS = {'owner_vendor_id': 'int', 'vehicle_type_id': 'int', 'size': 'text',   # size follows vehicle_type_id (038) 'temperature': 'text', 'make': 'text', 'model': 'text',
+REG_COLS = {'owner_vendor_id': 'int', 'vehicle_type_id': 'int', 'temperature': 'text', 'make': 'text', 'model': 'text',   # size = vehicle_type_id
             'gps_device_id': 'text', 'active': 'bool'}
 
 
