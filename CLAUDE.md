@@ -260,7 +260,7 @@ Admin › Price Book = **Items** (main items + add-ons, the add-ons each main it
 terms columns (included km / hours / drops, extra rates, floor, note) correct every city's row in force) and **Categories** (T / WH / C / TR).
 API `backend/catalogue_api.py` at `/api/v1/admin/catalogue`; screens `ItemsTab.tsx`, `RateCardTab.tsx`, `CategoriesTab.tsx`; check
 `backend/tools/admin_check.py catalogue`. The old Transport / Storage / City Rates & Capacity / Price Check tabs were removed (git
-history); the old catalogue tables are frozen and still read by the old Agreements screen and Trip Board pricing until they move to v2.
+history); the old catalogue tables are frozen (nothing on a screen reads them since 2026-12-20; dropped at the clean-up).
 
 ## Agreements on v2 (2026-12-20)
 
@@ -272,9 +272,19 @@ change from a date closes the price in force the day before; the line id stays. 
 price rows; `legacy_line_ids`), `vehicles.agreement_line_id` and `colo_trips.agreement_line_id` now point at v2 lines. Undo:
 `migrations/042_v2_agreements_down.sql` or `db_backups/cologictest_before_v2_agreements_20261220.dump`.
 API `backend/agreements_api.py` at `/api/v1/admin/agmt`; screen `AgreementsPage.tsx` (rewritten; Transport / Warehousing, prices on a date,
-price history dialog); check `admin_check.py agmt`. Still on the frozen v1 tables: Trip Board pricing (`services/transport/pricing.py`,
-`transport_check.py`) until quotes move to v2; the v1 `/admin/agreements*` and `/admin/agreement-import*` routes have no screen any more
+price history dialog); check `admin_check.py agmt`. The v1 `/admin/agreements*` and `/admin/agreement-import*` routes have no screen any more
 (removed at the clean-up). The agreement-book set-up mode and versioning described above are v1 only.
+
+## Trip Board quotes on v2 (2026-12-20)
+
+Migration 043: a quote line / Trip Board trip asks for `vehicle_type_id` + temperature + intra / inter = a v2 trip item (`items.duration
+= 'TRIP'`, stored as `item_id`); `resource_code` and `city_rate_id` are gone. `services/transport/pricing.py`: suggestion = the customer's v2
+agreement line for the item (a route line only for its route; per-km items x km) > Rate Card (item x pickup city) > typed by hand (no truck
+per-km fallback any more). Extras at End: agreement add-on line (under the trip's line, else the customer's) > the agreement line's extra km /
+hour / drop rate > Rate Card add-on row (this size first) > the trip item's Rate Card extra rate > at actuals > not billed;
+`transport_trip_charges.item_id` = the add-on item (`addon_code` stays the short A05 / A04 code). Sizes in `/transport/options` come from
+`vehicle_types`. Check `transport_check.py`. Undo: `migrations/043_v2_transport_quotes_down.sql` or
+`db_backups/cologictest_before_v2_quotes_20261220.dump`. The v1 price book / agreement tables are now read by nothing on a screen.
 
 ## Known gaps / ideas not done yet
 

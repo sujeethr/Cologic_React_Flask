@@ -25,7 +25,7 @@ const QuotesPage: React.FC = () => {
 
   return (
     <Box>
-      <PageTitle title="Quotes" hint="Price a customer's enquiry from the price book (agreement, else city rate, else truck rate), send it, then Confirm: each trip on the quote goes to the Trip Board.">
+      <PageTitle title="Quotes" hint="Price a customer's enquiry from the price book (the customer's agreement, else the Rate Card of the pickup city; else type it), send it, then Confirm: each trip on the quote goes to the Trip Board.">
         <Button variant="contained" onClick={() => setOpen('new')}>New quote</Button>
       </PageTitle>
       <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 1.5 }} flexWrap="wrap">
@@ -77,7 +77,7 @@ const QuotesPage: React.FC = () => {
   );
 };
 
-const blankLine = (): Row => ({ from_location_id: null, to_location_id: null, resource_code: '', temperature: 'TF', pickup_date: '', pickup_time: '', est_km: '', quoted_rate: '', all_inclusive: false });
+const blankLine = (): Row => ({ from_location_id: null, to_location_id: null, vehicle_type_id: '', temperature: 'TF', pickup_date: '', pickup_time: '', est_km: '', quoted_rate: '', all_inclusive: false });
 
 const QuoteEditor: React.FC<{ id: number | null; options: TOptions; reloadOptions: () => void; onClose: () => void; notify: (m: string, ok?: boolean) => void }> =
   ({ id, options, reloadOptions, onClose, notify }) => {
@@ -97,7 +97,7 @@ const QuoteEditor: React.FC<{ id: number | null; options: TOptions; reloadOption
     const total = (q.lines || []).reduce((s: number, l: Row) => s + (Number(l.quoted_rate) || 0), 0);
 
     const price = async (i: number, line: Row) => {
-      if (!q.brand_id || !line.from_location_id || !line.to_location_id || !line.resource_code) {
+      if (!q.brand_id || !line.from_location_id || !line.to_location_id || !line.vehicle_type_id) {
         setErr('Pick the customer, pickup, drop and truck size to price a trip.');
         return;
       }
@@ -106,7 +106,7 @@ const QuoteEditor: React.FC<{ id: number | null; options: TOptions; reloadOption
         setPrices((p) => ({ ...p, [i]: s }));
         setLine(i, {
           service: s.service, est_km: line.est_km || s.est_km || '', price_basis: s.price_basis, price_note: s.note,
-          agreement_line_id: s.agreement_line_id, city_rate_id: s.city_rate_id, suggested_rate: s.rate,
+          agreement_line_id: s.agreement_line_id, rate_card_id: s.rate_card_id, item_id: s.item_id, suggested_rate: s.rate,
           ...(s.rate && !line.quoted_rate ? { quoted_rate: s.rate } : {}),
         });
         setErr('');
@@ -180,8 +180,8 @@ const QuoteEditor: React.FC<{ id: number | null; options: TOptions; reloadOption
                 <LocationPicker label="Drop" value={l.to_location_id} brandId={q.brand_id} options={options}
                   initial={l.to_name ? { location_id: l.to_location_id, name: l.to_name, city_name: l.to_city } : null}
                   onChange={(v) => setLine(i, { to_location_id: v })} />
-                <TextField select size="small" label="Truck size" value={l.resource_code || ''} disabled={!editable} onChange={(e) => setLine(i, { resource_code: e.target.value })} sx={{ width: 130 }}>
-                  {options.sizes.map((s) => <MenuItem key={s.code} value={s.code}>{s.name}</MenuItem>)}
+                <TextField select size="small" label="Truck size" value={l.vehicle_type_id || ''} disabled={!editable} onChange={(e) => setLine(i, { vehicle_type_id: e.target.value })} sx={{ width: 130 }}>
+                  {options.sizes.map((s) => <MenuItem key={s.vehicle_type_id} value={s.vehicle_type_id}>{s.name}</MenuItem>)}
                 </TextField>
                 <TextField select size="small" label="Temp." value={l.temperature || ''} disabled={!editable} onChange={(e) => setLine(i, { temperature: e.target.value })} sx={{ width: 110 }}>
                   {options.temperatures.map((t) => <MenuItem key={t.code} value={t.code}>{t.name}</MenuItem>)}

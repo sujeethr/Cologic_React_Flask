@@ -121,26 +121,40 @@ def run():
     admin('post', '/locations', {'name': 'A store', 'location_type_id': 3, 'city_id': city}, 400)
     found = admin('get', f'/locations?q=Check&brand_id={bid}')
     check(found and found[0]['location_id'] == a['location_id'], "the customer's own place is listed first")
-    ag = sql("""INSERT INTO inventory.transport_agreements (code, brand_id, warehouse_id, start_date, is_active)
-                VALUES ('CHK1', :b, 1, CURRENT_DATE - 30, true) RETURNING agreement_id""", b=bid).scalar()
-    # a parent line (Tata Ace ambient, so it does not change the 14 FT frozen suggestion below) and the extras under it
-    parent = sql("""INSERT INTO inventory.transport_agreement_lines (agreement_no, agreement_id, kind, line_type, service, duration,
-                        resource_code, temperature, rate, billing_cycle, is_active)
-                    VALUES ('CHK-P', :a, 'contract', 'a-la-carte', 'intra', 'P1', 'B01', 'TA', 30000, 'Monthly', true)
-                    RETURNING line_id""", a=ag).scalar()
-    for code, rate in (('A05', 200), ('A04', 15), ('A07', 300)):
-        sql("""INSERT INTO inventory.transport_agreement_lines (agreement_no, agreement_id, kind, line_type, addon_code, parent_line_id,
-                   rate, billing_cycle, is_active)
-               VALUES (:n, :a, 'contract', 'addon', :c, :p, :r, 'Monthly', true)""", n=f'CHK-{code}', a=ag, c=code, p=parent, r=rate)
+    # a v2 agreement (043): a parent line (Tata Ace ambient month, so it does not change the 14 FT frozen suggestion below)
+    # and the extras under it, each with a price row
+    ag = sql("""INSERT INTO inventory.agreements (code, party_id, category_code, warehouse_id, city_id, start_date)
+                VALUES ('CHK1', :b, 'T', 1, :c, CURRENT_DATE - 30) RETURNING agreement_id""", b=bid, c=city).scalar()
+    item = lambda code: sql('SELECT item_id FROM inventory.items WHERE code = :c', c=code).scalar()
+
+    def agline(code, rate, parent=None):
+        lid = sql("""INSERT INTO inventory.agreement_lines (agreement_id, item_id, parent_line_id) VALUES (:a, :i, :p)
+                     RETURNING line_id""", a=ag, i=item(code), p=parent).scalar()
+        sql("""INSERT INTO inventory.agreement_line_prices (line_id, from_date, unit_rate) VALUES (:l, CURRENT_DATE - 30, :r)""",
+            l=lid, r=rate)
+        return lid
+    parent = agline('T-INTRA-M-ACE-A', 30000)
+    for code, rate in (('T-A05', 200), ('T-A04', 15), ('T-A07', 300)):
+        agline(code, rate, parent)
     db.session.commit()      # into the savepoint, so a later refused call (which rolls back) keeps it
-    sug = admin('post', '/suggest-rate', {'brand_id': bid, 'resource_code': 'B04', 'temperature': 'TF',
+    sug = admin('post', '/suggest-rate', {'brand_id': bid, 'vehicle_type_id': 4, 'temperature': 'TF',     # 14 FT
                                           'from_location_id': a['location_id'], 'to_location_id': b['location_id']})
-    check(sug['service'] == 'intra' and sug['price_basis'] == 'city_rate' and sug['rate'] == 9000,
-          f"intra-city 14 FT frozen suggests the Mumbai city rate 9000 ({sug['note']})")
+    check(sug['service'] == 'intra' and sug['price_basis'] == 'rate_card' and sug['rate'] == 9000 and sug['rate_card_id'],
+          f"intra-city 14 FT frozen suggests the Mumbai Rate Card 9000 ({sug['note']})")
+    none = admin('post', '/suggest-rate', {'brand_id': bid, 'vehicle_type_id': 9, 'temperature': 'TA',
+                                           'from_location_id': a['location_id'], 'to_location_id': b['location_id']})
+    check(none['price_basis'] == 'manual' and none['rate'] is None, f"no item -> typed by hand ({none['note']})")
+    l14 = agline('T-INTRA-T-14FT-F', 8500)
+    db.session.commit()
+    sug2 = admin('post', '/suggest-rate', {'brand_id': bid, 'vehicle_type_id': 4, 'temperature': 'TF',
+                                           'from_location_id': a['location_id'], 'to_location_id': b['location_id']})
+    check(sug2['price_basis'] == 'agreement' and sug2['rate'] == 8500 and sug2['agreement_line_id'] == l14,
+          f"the customer's agreement line beats the Rate Card ({sug2['note']})")
+    sql('UPDATE inventory.agreement_lines SET is_active = false WHERE line_id = :l', l=l14)
 
     print('--- 2. quote with 2 trips, edit once, Send, Confirm')
     tomorrow = (now_utc().astimezone(IST).date() + timedelta(days=1)).isoformat()
-    line = {'from_location_id': a['location_id'], 'to_location_id': b['location_id'], 'resource_code': 'B04',
+    line = {'from_location_id': a['location_id'], 'to_location_id': b['location_id'], 'vehicle_type_id': 4,
             'temperature': 'TF', 'pickup_date': tomorrow, 'quoted_rate': 100000}
     admin('post', '/quotes', {'brand_id': bid, 'lines': []}, 400)
     admin('post', '/quotes', {'brand_id': bid, 'lines': [dict(line, quoted_rate=0)]}, 400)
@@ -162,6 +176,7 @@ def run():
     n_conf = sql("SELECT COUNT(*) FROM inventory.transport_alerts WHERE stage = 'Confirmed' AND trip_id = ANY(:t)", t=trips).scalar()
     check(n_conf == 2, '2 Confirmed alerts')
     check(admin('get', f'/trips/{t1}')['city_name'] == 'Mumbai', "trip city = the pickup's city")
+    check(admin('get', f'/trips/{t1}')['item_code'] == 'T-INTRA-T-14FT-F', 'the trip is billed as the v2 trip item')
 
     print('--- 3. rates')
     vendor = sql('SELECT vendor_id FROM inventory.vendors WHERE active ORDER BY vendor_id LIMIT 1').scalar()

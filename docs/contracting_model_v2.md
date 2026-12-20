@@ -166,6 +166,7 @@ erDiagram
    types — **done (038)**.
 1b. Catalogue: items, item_addons, rate card — **done (039, 45 items); Price Book screens on them 2026-12-20** (`catalogue_api.py`).
 2. Rate card and agreements — **done 2026-12-20 (042)**: every v1 line number carried over as one line, versions as price rows; route lines priced per trip; Agmt & Contracts screen on v2 (`agreements_api.py`).
+2b. Trip Board quotes priced from v2 — **done 2026-12-20 (043)**: quote lines / trips carry the vehicle type and v2 trip item; agreement > Rate Card > typed.
 3. Usage: trip hooks write usage; October / December transactions converted.
 4. Invoices and receivables; then the brand portal.
 5. Buy side: vendor agreements, vendor bills, payables.

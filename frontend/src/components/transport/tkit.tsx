@@ -38,7 +38,7 @@ export function useT<T = any>(path: string | null, initial: T) {
 export interface TOptions {
   customers: { brand_id: number; brand_name: string; customer_code: string; colo_created: boolean }[];
   cities: { city_id: number; city_name: string }[];
-  sizes: { code: string; name: string; per_km: number | null; per_hour: number | null }[];
+  sizes: { vehicle_type_id: number; code: string; name: string }[];   // v2 vehicle types (043)
   temperatures: { code: string; name: string }[];
   vendors: { vendor_id: number; vendor_code: string; name: string; phone: string | null }[];
   drivers: { driver_id: number; name: string; phone: string; vendor_id: number | null; vendor_name: string | null }[];

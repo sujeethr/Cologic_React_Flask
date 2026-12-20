@@ -115,6 +115,7 @@ const TripDrawer: React.FC<{ id: number; options: TOptions; onClose: () => void;
                 <Line k="City">{t.city_name} · {t.service === 'inter' ? 'inter-city' : 'within the city'}{t.cologic_warehouse ? ` · via ${t.cologic_warehouse}` : ''}</Line>
                 <Line k="Pickup">{dateText(t.pickup_date)} {t.pickup_time ? String(t.pickup_time).slice(0, 5) : ''}</Line>
                 <Line k="Truck asked">{t.size_name} · {TEMP_NAME[t.temperature] || t.temperature || '—'}</Line>
+                <Line k="Billed as">{t.item_name ? `${t.item_code} · ${t.item_name}` : 'no Price Book item'}</Line>
                 <Line k="Goods">{[t.product_type, t.quantity].filter(Boolean).join(' · ') || '—'}</Line>
                 <Line k="Km (est.)">{t.est_km ?? '—'}</Line>
                 <Line k="Quoted rate">{rupees(t.quoted_rate)}{t.all_inclusive ? ' (all-inclusive)' : ''}</Line>
@@ -394,8 +395,8 @@ const HailDialog: React.FC<{ options: TOptions; onClose: () => void; onSaved: (t
             <LocationPicker label="Drop" value={v.to_location_id || null} brandId={v.brand_id} options={options} onChange={(id) => set({ to_location_id: id })} />
           </Stack>
           <Stack direction="row" spacing={1}>
-            <TextField select size="small" label="Truck size" value={v.resource_code || ''} onChange={(e) => set({ resource_code: e.target.value })} sx={{ width: 140 }}>
-              {options.sizes.map((s) => <MenuItem key={s.code} value={s.code}>{s.name}</MenuItem>)}
+            <TextField select size="small" label="Truck size" value={v.vehicle_type_id || ''} onChange={(e) => set({ vehicle_type_id: e.target.value })} sx={{ width: 140 }}>
+              {options.sizes.map((s) => <MenuItem key={s.vehicle_type_id} value={s.vehicle_type_id}>{s.name}</MenuItem>)}
             </TextField>
             <TextField select size="small" label="Temp." value={v.temperature} onChange={(e) => set({ temperature: e.target.value })} sx={{ width: 120 }}>
               {options.temperatures.map((t) => <MenuItem key={t.code} value={t.code}>{t.name}</MenuItem>)}

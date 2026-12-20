@@ -120,7 +120,7 @@ min_qty set, monthly fee = min_qty x unit_rate, above it overage_rate (empty = u
 parent_line_id = add-on under its main line, route_from / route_to / route_km = priced per trip for that route, included_km / hours / drops, \
 is_active) and agreement_line_prices (line_id, from_date, to_date: the price row in force on a date; unit_rate (empty = at actuals), \
 overage_rate, extra_km_rate, extra_hour_rate, extra_drop_rate). vehicles.agreement_line_id = a vehicle dedicated to a v2 line. \
-The OLD agreement tables below are frozen (carried into v2; still read only by Trip Board pricing):
+The OLD agreement tables below are frozen (carried into v2; nothing reads them since 043):
 - Old agreements: transport_agreements / warehouse_agreements (code TH001 / ST001 (storage), one per customer x warehouse: brand_id, \
 warehouse_id, start_date, end_date, penalty, is_active, is_standard = made automatically for a new customer at the city \
 card rates, payment_terms free text) with transport_agreement_lines / warehouse_agreement_lines (agreement_no: one row per VERSION of a line; versions share the digits (line_no), each has from_date / to_date \
@@ -143,13 +143,13 @@ brand_id, warehouse_id = base, agreement_line_id, ownership, vendor, app_vehicle
 2 customer warehouse, 3 store (live's stores; store screens and orders use only these), 4 other address; warehouse_id links types 1-2 to warehouses.
 - Transport (Trip Board: point-to-point trucks for customers, quote -> trip; these trips are colo_trips rows with a stage): \
 inventory.transport_quotes (quote_no TQ-, brand_id, stage Draft | Sent | Confirmed | Lost, sales_owner = login id, followup_date) with \
-transport_quote_lines (service intra | inter, from_location_id / to_location_id -> locations, stops, resource_code = truck size, temperature, \
-est_km, quoted_rate, price_basis agreement | city_rate | vehicle_km | manual, trip_id once confirmed) and transport_quote_history (old versions); \
+transport_quote_lines (service intra | inter, from_location_id / to_location_id -> locations, stops, vehicle_type_id = truck size (vehicle_types), temperature, \
+item_id = the v2 trip item, est_km, quoted_rate, price_basis agreement | rate_card | manual, agreement_line_id (v2) / rate_card_id, trip_id once confirmed) and transport_quote_history (old versions); \
 colo_trips with stage set (trip_no TRP-, booked_via quote | contract_run | hail, brand_id, city_id = the pickup's city (not a warehouse), \
-from / to_location_id, stage Confirmed | Started | Ended | Billed | Lost, billing_mode individual | monthly, rate_approval Auto | Pending | \
+from / to_location_id, vehicle_type_id, item_id (v2 trip item, since 043), stage Confirmed | Started | Ended | Billed | Lost, billing_mode individual | monthly, rate_approval Auto | Pending | \
 Approved | Renegotiate | Dropped | NotNeeded, quoted_rate, vendor_id, regn_no, trip_vehicle_id, driver_id, vendor_rate, rate_gap_pct, extras_billed, \
 bill_value, cost, margin, started_at / ended_at (stored UTC, shown IST), start_km / end_km, lr_no, eway_bill_no, invoice_no, txn_id = its billing \
-transaction); colo_trip_stops; transport_trip_charges (extras: addon_code, qty, rate, amount billed, billable, paid_amount = our cost, \
+transaction); colo_trip_stops; transport_trip_charges (extras: addon_code A05 / A04 ..., item_id = the v2 add-on item, qty, rate, amount billed, billable, paid_amount = our cost, \
 decided_by, why); transport_rate_decisions; transport_alerts; transport_trip_positions (GPS points: lat, lng, at, source device | driver_app | \
 simulated); inventory.drivers (name, phone, vendor_id; blank vendor = our employee). Driver licence and Aadhaar numbers, vendor GPS logins and \
 uploaded trip documents are not available to you: never query them. Roles: colo_roles / colo_login_roles (admin, sales, operations, \

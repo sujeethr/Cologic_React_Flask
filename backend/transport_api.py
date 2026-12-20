@@ -135,8 +135,8 @@ def options():
                                     WHERE COALESCE(active, true) AND customer_code IS NOT NULL
                                     ORDER BY brand_name""")),
         'cities': clean(rows('SELECT city_id, city_name FROM inventory.cities ORDER BY city_name')),
-        'sizes': clean(rows("""SELECT code, name, per_km, per_hour FROM inventory.transport_resources
-                                WHERE is_active AND counted_in IS DISTINCT FROM 'pallets' ORDER BY rank NULLS LAST, code""")),
+        'sizes': clean(rows("""SELECT vehicle_type_id, code, name FROM inventory.vehicle_types
+                                WHERE is_active ORDER BY rank NULLS LAST, vehicle_type_id""")),      # v2 (043)
         'temperatures': [{'code': c, 'name': n} for c, n in TEMPERATURES],
         'vendors': clean(rows('SELECT vendor_id, vendor_code, name, phone FROM inventory.vendors WHERE active ORDER BY name')),
         'drivers': clean(rows("""SELECT d.driver_id, d.name, d.phone, d.vendor_id, v.name AS vendor_name
@@ -246,7 +246,7 @@ def suggest_rate():
     d = request.get_json() or {}
     f, t = parse('int', d.get('from_location_id'), 'from'), parse('int', d.get('to_location_id'), 'to')
     service = d.get('service') or (service_for(f, t) if f and t else None)
-    out = pricing.suggest_rate(parse('int', d.get('brand_id'), 'brand_id'), service, d.get('resource_code'),
+    out = pricing.suggest_rate(parse('int', d.get('brand_id'), 'brand_id'), service, parse('int', d.get('vehicle_type_id'), 'size'),
                                d.get('temperature') or None, f, t, est_km=parse('num', d.get('est_km'), 'est_km'),
                                on=parse('date', d.get('pickup_date'), 'pickup_date'))
     out['service'] = service
@@ -264,11 +264,12 @@ QUOTE_SQL = """
 
 LINE_SQL = """
     SELECT l.*, fl.name AS from_name, fl.city_name AS from_city, fl.location_type AS from_type,
-           tl.name AS to_name, tl.city_name AS to_city, tl.location_type AS to_type, r.name AS size_name, t.trip_no
+           tl.name AS to_name, tl.city_name AS to_city, tl.location_type AS to_type, vt.name AS size_name, it.code AS item_code, it.name AS item_name, t.trip_no
       FROM inventory.transport_quote_lines l
       JOIN inventory.locations fl ON fl.location_id = l.from_location_id
       JOIN inventory.locations tl ON tl.location_id = l.to_location_id
-      LEFT JOIN inventory.transport_resources r ON r.code = l.resource_code
+      LEFT JOIN inventory.vehicle_types vt ON vt.vehicle_type_id = l.vehicle_type_id
+      LEFT JOIN inventory.items it ON it.item_id = l.item_id
       LEFT JOIN inventory.colo_trips t ON t.trip_id = l.trip_id"""
 
 
@@ -319,8 +320,8 @@ def _line_values(i, ln, brand_id):
         raise ApiError(f'{n}: pickup and drop are required')
     if f == t:
         raise ApiError(f'{n}: pickup and drop are the same place')
-    res = (ln.get('resource_code') or '').strip()
-    if not res:
+    vt = parse('int', ln.get('vehicle_type_id'), 'truck size')
+    if not vt:
         raise ApiError(f'{n}: truck size is required')
     rate = parse('num', ln.get('quoted_rate'), 'quoted rate')
     if rate is None or rate <= 0 or rate > float(MAX_RATE):
@@ -330,14 +331,16 @@ def _line_values(i, ln, brand_id):
     if service not in ('intra', 'inter'):
         raise ApiError(f'{n}: service must be intra or inter')
     km = num(ln.get('est_km'), f'{n}: km', 0, 100000)
+    temp = ln.get('temperature') or None
+    item = pricing.trip_item(service, vt, temp)            # the v2 trip item it is billed as (none = not in the Price Book)
     return {'line_no': i, 'service': service, 'from_location_id': f, 'to_location_id': t, 'stops': stops,
-            'resource_code': res, 'temperature': ln.get('temperature') or None,
+            'vehicle_type_id': vt, 'temperature': temp, 'item_id': item['item_id'] if item else None,
             'product_type': (ln.get('product_type') or '').strip() or None, 'quantity': (str(ln.get('quantity') or '')).strip() or None,
             'pickup_date': parse('date', ln.get('pickup_date'), 'pickup date'),
             'pickup_time': (ln.get('pickup_time') or None), 'est_km': km,
-            'price_basis': ln.get('price_basis') if ln.get('price_basis') in ('agreement', 'city_rate', 'vehicle_km') else 'manual',
+            'price_basis': ln.get('price_basis') if ln.get('price_basis') in ('agreement', 'rate_card') else 'manual',
             'agreement_line_id': parse('int', ln.get('agreement_line_id'), 'agreement line'),
-            'city_rate_id': parse('int', ln.get('city_rate_id'), 'city rate'),
+            'rate_card_id': parse('int', ln.get('rate_card_id'), 'rate card row'),
             'suggested_rate': parse('num', ln.get('suggested_rate'), 'suggested rate'),
             'price_note': ln.get('price_note') or None, 'quoted_rate': round2(rate),
             'all_inclusive': bool(ln.get('all_inclusive'))}
@@ -438,7 +441,7 @@ def confirm_quote(qid):
         raise ApiError('A quote needs at least one trip to be confirmed.')
     nos = []
     for ln in lines:
-        tid = _create_trip({**{k: ln[k] for k in ('service', 'from_location_id', 'to_location_id', 'resource_code', 'temperature',
+        tid = _create_trip({**{k: ln[k] for k in ('service', 'from_location_id', 'to_location_id', 'vehicle_type_id', 'item_id', 'temperature',
                                                   'product_type', 'quantity', 'pickup_date', 'pickup_time', 'est_km',
                                                   'quoted_rate', 'all_inclusive', 'agreement_line_id')},
                             'source': 'quote', 'quote_line_id': ln['line_id'], 'brand_id': cur['brand_id']}, ln['stops'] or [])
@@ -496,7 +499,7 @@ def _alert(trip_id, quote_id, stage, headline, why='', todo=''):
 TRIP_SQL = """
     SELECT t.*, t.trip_date::date AS pickup_date, t.trip_vehicle_id AS vehicleid,
            b.brand_name, b.customer_code, ci.city_name, fl.name AS from_name, fl.city_name AS from_city,
-           tl.name AS to_name, tl.city_name AS to_city, r.name AS size_name, vd.name AS vendor_name, dr.name AS driver_name,
+           tl.name AS to_name, tl.city_name AS to_city, vt.name AS size_name, it.code AS item_code, it.name AS item_name, vd.name AS vendor_name, dr.name AS driver_name,
            dr.phone AS driver_phone, v.vehicle_name, ql.quote_id, qt.quote_no, qt.sales_owner,
            lg."LoginEmailID" AS sales_owner_email,
            (fl.location_type_id = 1 OR tl.location_type_id = 1) AS touches_cologic_wh,
@@ -508,7 +511,8 @@ TRIP_SQL = """
       LEFT JOIN inventory.cities ci ON ci.city_id = t.city_id
       JOIN inventory.locations fl ON fl.location_id = t.from_location_id
       JOIN inventory.locations tl ON tl.location_id = t.to_location_id
-      LEFT JOIN inventory.transport_resources r ON r.code = t.resource_code
+      LEFT JOIN inventory.vehicle_types vt ON vt.vehicle_type_id = t.vehicle_type_id
+      LEFT JOIN inventory.items it ON it.item_id = t.item_id
       LEFT JOIN inventory.vendors vd ON vd.vendor_id = t.vendor_id
       LEFT JOIN inventory.drivers dr ON dr.driver_id = t.driver_id
       LEFT JOIN inventory.vehicles v ON v.vehicleid = t.trip_vehicle_id
@@ -640,7 +644,7 @@ def hail():
     if not brand:
         raise ApiError('customer is required')
     ln = _line_values(1, d, brand)
-    tid = _create_trip({k: ln[k] for k in ('service', 'from_location_id', 'to_location_id', 'resource_code', 'temperature',
+    tid = _create_trip({k: ln[k] for k in ('service', 'from_location_id', 'to_location_id', 'vehicle_type_id', 'item_id', 'temperature',
                                            'product_type', 'quantity', 'pickup_date', 'pickup_time', 'est_km', 'quoted_rate',
                                            'all_inclusive')} | {'source': 'hail', 'brand_id': brand}, ln['stops'])
     _alert(tid, None, 'Confirmed', 'Truck hailed before a confirmed quote.', why='Created on the Trip Board without a quote.',
@@ -683,17 +687,20 @@ def assign(tid):
     vendor = parse('int', d.get('vendor_id'), 'vendor')
     size_warn = []
     if vehicleid:
-        veh = one("""SELECT v.vehicleid, p.regn_no, r.owner_vendor_id, r.size, r.temperature FROM inventory.vehicles v
+        veh = one("""SELECT v.vehicleid, p.regn_no, r.owner_vendor_id, r.vehicle_type_id, rt.name AS size_name, r.temperature,
+                          (SELECT name FROM inventory.vehicle_types WHERE vehicle_type_id = :vt) AS asked_name
+                     FROM inventory.vehicles v
                       LEFT JOIN inventory.vehicle_regn_periods p ON p.vehicleid = v.vehicleid
                             AND COALESCE(CAST(:d AS date), CURRENT_DATE) BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31')
                       LEFT JOIN inventory.registrations r ON r.regn_no = p.regn_no
-                     WHERE v.vehicleid = :v""", v=vehicleid, d=t['trip_date'])
+                      LEFT JOIN inventory.vehicle_types rt ON rt.vehicle_type_id = r.vehicle_type_id
+                     WHERE v.vehicleid = :v""", v=vehicleid, d=t['trip_date'], vt=t['vehicle_type_id'])
         if not veh:
             raise ApiError('vehicle not found')
         regn_no = regn_no or veh['regn_no']
         vendor = vendor or veh['owner_vendor_id']
-        if veh['size'] and veh['size'] != t['resource_code']:
-            size_warn.append(f"the truck is {veh['size']}, the trip asks for {t['resource_code']}")
+        if veh['vehicle_type_id'] and t['vehicle_type_id'] and veh['vehicle_type_id'] != t['vehicle_type_id']:
+            size_warn.append(f"the truck is {veh['size_name']}, the trip asks for {veh['asked_name']}")
         if veh['temperature'] and t['temperature'] and veh['temperature'] != t['temperature']:
             size_warn.append(f"the truck is {veh['temperature']}, the trip needs {t['temperature']}")
     if not vendor:
@@ -803,9 +810,9 @@ def end(tid):
     at, km, charges, m = _end_values(t, d)
     q('DELETE FROM inventory.transport_trip_charges WHERE trip_id = :t', t=tid)
     for c in charges:
-        q("""INSERT INTO inventory.transport_trip_charges (trip_id, addon_code, name, qty, unit, rate, amount, billable, paid_amount,
+        q("""INSERT INTO inventory.transport_trip_charges (trip_id, addon_code, item_id, name, qty, unit, rate, amount, billable, paid_amount,
                                                            decided_by, why)
-             VALUES (:t, :addon_code, :name, :qty, :unit, :rate, :amount, :billable, :paid_amount, :decided_by, :why)""", t=tid, **c)
+             VALUES (:t, :addon_code, :item_id, :name, :qty, :unit, :rate, :amount, :billable, :paid_amount, :decided_by, :why)""", t=tid, **c)
     first = t['stage'] == 'Started'
     q("""UPDATE inventory.colo_trips SET stage = 'Ended', ended_at = :at, end_km = :km, end_note = :n,
              extras_billed = :extras_billed, bill_value = :bill_value, cost = :cost, margin = :margin, updated_at = now()
@@ -947,11 +954,11 @@ def approvals():
         r['route_history'] = clean(rows("""
             SELECT t2.trip_no, t2.trip_date::date AS pickup_date, t2.vendor_rate, t2.quoted_rate, vd.name AS vendor_name
               FROM inventory.colo_trips t2 LEFT JOIN inventory.vendors vd ON vd.vendor_id = t2.vendor_id
-             WHERE t2.trip_id <> :t AND t2.resource_code = :res AND t2.rate_approval IN ('Auto', 'Approved')
+             WHERE t2.trip_id <> :t AND t2.vehicle_type_id = :vt AND t2.rate_approval IN ('Auto', 'Approved')
                AND t2.from_location_id IN (SELECT store_id FROM inventory.stores WHERE city_id = (SELECT city_id FROM inventory.stores WHERE store_id = :f))
                AND t2.to_location_id IN (SELECT store_id FROM inventory.stores WHERE city_id = (SELECT city_id FROM inventory.stores WHERE store_id = :to))
              ORDER BY t2.assigned_at DESC NULLS LAST LIMIT 5""",
-            t=r['trip_id'], res=r['resource_code'], f=r['from_location_id'], to=r['to_location_id']))
+            t=r['trip_id'], vt=r['vehicle_type_id'], f=r['from_location_id'], to=r['to_location_id']))
         pending.append(r)
     history = [jsonrow(r) for r in rows("""
         SELECT d.*, t.trip_no, b.brand_name FROM inventory.transport_rate_decisions d
