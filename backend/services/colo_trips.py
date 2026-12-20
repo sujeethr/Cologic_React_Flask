@@ -123,4 +123,6 @@ def load_live_trips(cur, d_from=None):
     out['drops refreshed'] = refresh_stops(cur)
     from services import trip_import
     out['Excel trips flagged as possible duplicates'] = trip_import.flag_duplicates(cur)
+    from services import usage                              # sheet usage follows the duplicate flags (044)
+    out['sheet usage rebuilt'] = usage.build_sheet_trips(cur, 'sync')['usage rows']
     return out

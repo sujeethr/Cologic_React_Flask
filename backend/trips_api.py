@@ -435,7 +435,12 @@ def decide_duplicate(trip_id):
     from services import trip_import, colo_trips
     decision = (request.get_json() or {}).get('decision')
     try:
-        trip_import.decide_duplicate(colo_trips.cursor_of(db.session), trip_id, decision)
+        cur = colo_trips.cursor_of(db.session)
+        trip_import.decide_duplicate(cur, trip_id, decision)
+        from services import usage                          # usage (044): held while open; 'same trip' moves it to the other trip
+        cur.execute('SELECT dup_of FROM inventory.colo_trips WHERE trip_id = %s', (trip_id,))
+        for tid in (trip_id, cur.fetchone()[0]):
+            usage.build_for_trip(cur, tid, user_label(get_jwt_identity()))
         db.session.commit()
     except ValueError as e:
         db.session.rollback()

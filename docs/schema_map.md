@@ -59,7 +59,7 @@ Code that only serves B goes with it: `backend/contracts.py`, `services/pricing.
 | Catalogue | items, item_addons, rate_card | built (039); Price Book › Items / Rate Card / Categories (2026-12-20) |
 | Agreements | agreements, agreement_lines, agreement_line_prices | built (042); Agmt & Contracts on them (2026-12-20); v1 agreement tables frozen |
 | Adhoc | quotes, quote_lines, approvals | to build |
-| Usage | usage | to build |
+| Usage | usage | built (044); Billing › Usage; from Trip Board trips and trip sheets (distribution at step 6) |
 | Sell side | invoices, invoice_lines, credit_notes (+ lines), receipts, invoice_allocations, view customer_ledger | to build |
 | Buy side | vendor_bills (+ lines), payments, bill_allocations, view vendor_ledger | to build |
 | Shared | number_series, documents | to build |

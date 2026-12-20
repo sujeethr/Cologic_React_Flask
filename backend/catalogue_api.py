@@ -14,8 +14,8 @@ PUT  /rate-card/<item>/<city>            {rate, from_date, vehicle_type_id}: dat
                                          starts on the date itself is corrected in place.
 PUT  /rate-card/<item>/terms             {vehicle_type_id, on, <term>: value}: corrects a term on every row in force on the date
 
-The old price book (bundles, resources, city rates, capacity) is frozen: its screens are gone and only the old Agreements screen and
-Trip Board pricing still read it until they move to v2 (docs/schema_map.md, group B).
+The old price book (bundles, resources, city rates, capacity) is frozen: nothing on a screen reads it since agreements (042) and Trip
+Board pricing (043) moved to v2; dropped at the clean-up (docs/schema_map.md, group B).
 """
 from datetime import date, timedelta
 

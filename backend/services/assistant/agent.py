@@ -113,6 +113,14 @@ level detail) instead of the form lines, which are kept with in_total false) and
 city_id, amount, unit, rate_basis unit | per_km, extra_km_rate, extra_hour_rate); dated: current when from_date <= d \
 AND (to_date IS NULL OR to_date >= d). storage_capacity = storage booked per warehouse x measure x temperature (dated). \
 - Txn lines charged against a contract month: covered_by_line_id = the seeded contract line, covered_qty = allowance used; rate_source 'included' (covered, ₹0) or 'overage' (beyond the committed qty, at the contract rate). \
+- Usage (v2, migration 044; screen Billing > Usage): inventory.usage = what each customer used, priced; one main row per trip \
+(parent_usage_id NULL) with its extras as rows under it (parent_usage_id = the main row). usage_date, party_id (customer), item_id -> items \
+(NULL = no Price Book item yet), description, qty, unit, source_type trip (Trip Board trip, written when it ends) | trip_charge (its extras) | \
+sheet_row (a trip-sheet row, billed AS WRITTEN in the sheet) | manual, trip_id -> colo_trips, sell_line_id -> agreement_lines, quote_line_id, \
+sell_rate, sell_amount (what we bill), rate_source agreement | quote | rate_card | sheet | actuals | manual | none, book_amount + book_note = \
+what the agreement / Rate Card would charge (compare with sell_amount), vendor_id -> parties, vehicleid, buy_amount = our cost, \
+invoice_line_id (invoices not built yet), status draft | confirmed | cancelled. Revenue / margin by customer or month = sum(sell_amount) - \
+sum(buy_amount) over status <> 'cancelled'. Possible-duplicate sheet trips get usage only once decided; contract allowances are applied at invoice.
 - Agreements (v2, migration 042; screen Agmt & Contracts since 2026-12-20): inventory.agreements (code TH### transport / ST### \
 warehousing, side sell | buy, party_id -> parties, category_code T | WH (train lines sit on T), warehouse_id, city_id, start_date, end_date, \
 billing_cycle monthly | 10-day, payment_terms_days, status draft | active | closed) with agreement_lines (line_no stable; code C### = contract: \

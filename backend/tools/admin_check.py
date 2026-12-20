@@ -3,7 +3,7 @@
     backend\\venv\\Scripts\\python.exe -X utf8 backend\\tools\\admin_check.py [screen ...]
 
 Runs the Flask app in-process with a test client; every write goes into one transaction that is rolled back at the end
-(db.session.commit is replaced by flush). Screens: cities customers categories transport warehouse rates agreements vehicles distribution catalogue agmt
+(db.session.commit is replaced by flush). Screens: cities customers categories transport warehouse rates agreements vehicles distribution catalogue agmt usage
 (catalogue = the v2 Price Book: catalogue_api.py at /admin/catalogue; agmt = v2 agreements: agreements_api.py at /admin/agmt).
 """
 import os
@@ -315,7 +315,23 @@ def agmt(call):
     call('delete', f"/agmt/prices/{only['price_id']}", None, 400)
 
 
-CHECKS = {f.__name__: f for f in (cities, customers, categories, transport, warehouse, rates, agreements, vehicles, distribution, catalogue, agmt)}
+
+def usage(call):
+    summ = call('get', '/usage/summary?month=2026-12')
+    assert summ and sum(x['trips'] for x in summ) >= 211, summ[:2]
+    rows_ = call('get', '/usage?month=2026-12')
+    assert len(rows_) == sum(x['trips'] for x in summ) and all('extras' in r for r in rows_)
+    assert any(r['extras'] for r in rows_), 'sheet extras under their trip'
+    desi = next(x for x in summ if x['party_id'] == 38)
+    assert len(call('get', '/usage?month=2026-12&party_id=38')) == desi['trips']
+    for f in ('diff', 'noitem', 'nocost', 'noamount'):
+        assert len(call('get', f'/usage?month=2026-12&flag={f}')) == sum(x[f] for x in summ), f
+    assert call('get', '/usage?month=2026-11') == []
+    call('get', '/usage?month=2026-12&flag=bad', None, 400)
+    call('get', '/usage?month=dec', None, 400)
+
+
+CHECKS = {f.__name__: f for f in (cities, customers, categories, transport, warehouse, rates, agreements, vehicles, distribution, catalogue, agmt, usage)}
 
 if __name__ == '__main__':
     sys.exit(0 if run(sys.argv[1:] or list(CHECKS)) else 1)

@@ -760,8 +760,7 @@ def start(tid):
       at=at, km=km, n=(d.get('note') or '').strip() or None, lr=(d.get('lr_no') or '').strip() or None, t=tid)
     _alert(tid, None, 'Started', 'Trip started (on road).', why=f'Started at {ist(at)} IST.',
            todo='Operations ends it on delivery with the extras.')
-    # (v1 billing hook removed 2026-12-19: trips are charged through usage, contracting v2)
-    db.session.commit()
+    db.session.commit()                                    # usage is written at End (services/usage.py)
     return _ok(_trip_full(tid))
 
 
@@ -820,7 +819,8 @@ def end(tid):
     if first:
         _alert(tid, None, 'Ended', 'Trip delivered.', why=f'Ended at {ist(at)} IST; bill {m["bill_value"]:,.2f}, margin {m["margin"]:,.2f}.',
                todo='Finance bills it in Transport Billing.')
-    # (v1 billing hook removed 2026-12-19: trips are charged through usage, contracting v2)
+    from services import colo_trips, usage                 # contracting v2 usage (044): the trip + its extras, rebuilt each time
+    usage.build_for_trip(colo_trips.cursor_of(db.session), tid, me_label())
     db.session.commit()
     return _ok({'billed': float(m['extras_billed']), 'bill_value': float(m['bill_value']), 'cost': float(m['cost']),
                 'margin': float(m['margin']), 'extras': charges, 'trip': _trip_full(tid)})

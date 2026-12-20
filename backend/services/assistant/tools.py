@@ -32,6 +32,7 @@ REPORT_TABLES = [
     'registrations', 'vehicle_regn_periods', 'vendors',
     # Transport: quote -> trip -> bill (027)
     'location_types', 'locations', 'drivers', 'transport_quotes', 'transport_quote_lines', 'transport_quote_history',
+    'usage',                                  # v2 usage (044)
     'colo_trips', 'colo_trip_stops', 'transport_trip_charges', 'transport_rate_decisions', 'transport_alerts',
     'colo_roles', 'colo_login_roles',
     # Billing transactions (028)

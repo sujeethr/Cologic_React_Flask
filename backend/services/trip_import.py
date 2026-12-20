@@ -7,7 +7,7 @@ Frozen/Chilled/Ambient, From, To, Amount, Trip Status, Supplier, Cost, then pair
 * Suppliers become vendors (spelling / case merged, VENDOR_ALIASES); places become locations ('warehouse' = the city's main
   Cologic warehouse; else a Cologic / customer warehouse or a location of that name in the city; else a new 'other address'
   location). Anything created carries import_note 'from trip import …, check'.
-* Amount, cost, extras, status text and the row as written stay in colo_trips.import_row until usage is built.
+* Amount, cost, extras, status text and the row as written stay in colo_trips.import_row; services/usage.py turns them into usage.
 * Re-running the same sheet adds only rows not imported before (same batch + row fingerprint); decisions on duplicates stay.
 * flag_duplicates(): an Excel trip on the same date + city as a distribution trip carrying an order of the same brand is a
   possible duplicate (dup_of = that trip, dup_status 'open'); also run after every sync.
@@ -222,6 +222,8 @@ def import_rows(cur, rows, batch, dry_run=False):
         report['trip_ids'].append(tid)
     report['created'] = ctx.created
     report['duplicates'] = flag_duplicates(cur)
+    from services import usage                              # each row's amount / cost / extras as usage (044)
+    report['usage'] = usage.build_sheet_trips(cur, 'trip import')
     return report
 
 
@@ -251,12 +253,13 @@ def flag_duplicates(cur):
 def decide_duplicate(cur, trip_id, decision):
     """'same_trip': the Excel row describes the distribution trip; its details (vendor, size, amounts) go onto that trip and
     the Excel trip is cancelled (kept for the record). 'different': both are real trips."""
-    cur.execute("SELECT dup_of, dup_status, vendor_id, vendor_name, vehicle_type_id, import_row FROM inventory.colo_trips "
+    cur.execute("SELECT dup_of, dup_status, vendor_id, vendor_name, vehicle_type_id, import_row, brand_id FROM inventory.colo_trips "
                 "WHERE trip_id = %s AND source = 'excel'", (trip_id,))
     r = cur.fetchone()
     if not r or not r[0]:
         raise ValueError('not an Excel trip flagged as a possible duplicate')
-    dup, _, vendor, vname, vt, row = r
+    dup, _, vendor, vname, vt, row, party = r
+    row = dict(row or {}, party_id=party, trip_id=trip_id)     # the customer goes with the row (distribution trips carry many)
     if decision == 'same_trip':
         cur.execute("""UPDATE inventory.colo_trips SET vendor_id = COALESCE(vendor_id, %s), vendor_name = COALESCE(vendor_name, %s),
                               vehicle_type_id = COALESCE(vehicle_type_id, %s),

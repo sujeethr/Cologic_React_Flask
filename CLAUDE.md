@@ -286,6 +286,19 @@ hour / drop rate > Rate Card add-on row (this size first) > the trip item's Rate
 `vehicle_types`. Check `transport_check.py`. Undo: `migrations/043_v2_transport_quotes_down.sql` or
 `db_backups/cologictest_before_v2_quotes_20261220.dump`. The v1 price book / agreement tables are now read by nothing on a screen.
 
+## Usage on v2 (2026-12-20)
+
+Migration 044: `inventory.usage` (one main row per trip, extras under it via `parent_usage_id`; sell / rate_source / book_amount /
+cost / vendor; invoice_line_id for invoices later). Built from trips by `backend/services/usage.py` (cursor, never commits):
+`build_for_trip` rebuilds a trip's draft usage (rows on an invoice / confirmed are never touched); called at Trip Board End and its
+correction (`transport_api`), the duplicate decision (`trips_api`), the trip sheet import and every sync (`load_live_trips`).
+Trip Board trip = quoted rate (agreement / quote / hail = manual) + its charges. Sheet row = billed AS WRITTEN (Amount = sell,
+Cost = buy, extras matched to add-ons by name, `SHEET_EXTRAS`), with the price book's amount in `book_amount`; cancelled sheet trips and
+open possible duplicates get none; "Same trip" moves the row (with its customer) onto the distribution trip. The 211 AdHoc trips got
+usage 2026-12-20 (`tools/build_usage.py [--apply]` rebuilds all). Screen Billing › Usage (`UsagePage.tsx`, `usage_api.py` at
+`/api/v1/admin/usage`). Checks: `tools/usage_check.py`, `admin_check.py usage`, `transport_check.py` §6. Distribution trips get
+usage when distribution pricing moves to v2 (step 6). Sizes without a Price Book trip item (e.g. 8 FT Chilled inter-city) keep item empty.
+
 ## Known gaps / ideas not done yet
 
 - Settle Routes page is a placeholder, so the end-of-day "received into warehouse" step (which makes

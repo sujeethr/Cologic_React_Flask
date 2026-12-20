@@ -234,6 +234,15 @@ def run():
     check(e2['billed'] == exp_extra + 200 and e2['margin'] == e['margin'] + 200, 'correction (waiting 4 h) recomputes')
     if not drops['billable']:
         check(any(c['addon_code'] == 'A01' and not c['billable'] for c in e2['trip']['charges']), 'unbilled extra still shown')
+    # usage (044): the ended trip at its quoted rate + extras under it, rebuilt by the correction
+    u = sql("""SELECT count(*) FILTER (WHERE parent_usage_id IS NULL), count(*) FILTER (WHERE parent_usage_id IS NOT NULL),
+                      sum(sell_amount), max(rate_source) FILTER (WHERE parent_usage_id IS NULL),
+                      max(buy_amount) FILTER (WHERE parent_usage_id IS NULL)
+                 FROM inventory.usage WHERE trip_id = :t""", t=t1).one()
+    check(u[0] == 1 and u[3] == 'quote' and float(u[2]) == e2['bill_value'] and float(u[4]) == 105000,
+          f'usage at End: 1 trip + {u[1]} extras, sell {u[2]} = bill value, cost 105000, priced by quote')
+    check(sql("SELECT count(*) FROM inventory.usage WHERE trip_id = :t AND item_id IS NULL AND parent_usage_id IS NULL", t=t1).scalar() == 0,
+          'usage carries the trip item')
     pv = admin('post', f'/trips/{t1}/price-extras', {'waiting_hours': 1})
     check(pv['charges'][0]['amount'] == 200, 'End preview prices without saving')
 
