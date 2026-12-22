@@ -20,9 +20,8 @@ import {
   Typography,
   Tooltip,
 } from '@mui/material';
-import { Close as CloseIcon, Map as MapIcon, LocalShipping as TruckIcon } from '@mui/icons-material';
+import { Close as CloseIcon, LocalShipping as TruckIcon } from '@mui/icons-material';
 import OrderJournalDialog, { JournalTarget } from './OrderJournalDialog';
-import RouteOptimizationModal from './RouteOptimizationModal';
 
 const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000/api/v1';
 
@@ -115,7 +114,6 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [journal, setJournal] = useState<JournalTarget | null>(null);
-  const [routeOpen, setRouteOpen] = useState(false);
   const [reload, setReload] = useState(0);
   const [completing, setCompleting] = useState(false);
 
@@ -161,7 +159,7 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
               Trip {trip?.trip_no && trip.kind !== 'distribution' ? trip.trip_no : tripId}
             </Typography>
             {trip && trip.kind !== 'distribution' && (
-              <Chip label={`${trip.kind === 'inter' ? 'Inter-city' : 'Intra-city'} · ${trip.source === 'excel' ? 'from Excel' : 'Trip Board'}`}
+              <Chip label={`${trip.kind === 'inter' ? 'Inter-city' : 'Intra-city'} · ${trip.source === 'sheet' ? 'from the trip sheet' : 'Trip Board'}`}
                 size="small" variant="outlined" sx={{ ml: 1, verticalAlign: 'middle' }} />
             )}
             {trip && (
@@ -192,9 +190,6 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
               </span>
             </Tooltip>
           )}
-          <Button startIcon={<MapIcon />} onClick={() => setRouteOpen(true)} disabled={!trip || trip.secondary_orders.length === 0}>
-            Route
-          </Button>
           <Button startIcon={<CloseIcon />} onClick={onClose}>
             Close
           </Button>
@@ -415,7 +410,6 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
       </Dialog>
 
       <OrderJournalDialog target={journal} onClose={() => setJournal(null)} />
-      <RouteOptimizationModal open={routeOpen} tripId={routeOpen ? tripId : null} onClose={() => setRouteOpen(false)} />
     </>
   );
 };

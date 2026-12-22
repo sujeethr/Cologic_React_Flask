@@ -19,7 +19,7 @@ MAX_ROWS = 200  # rows returned to the model per tool call
 REPORT_TABLES = [
     'secondaryorders', 'secondaryorderdetails', 'primaryorders', 'primaryorderdetails',
     'warehouseorders', 'warehouseorderdetails', 'stores', 'products', 'brands', 'warehouses',
-    'cities', 'inventories', 'inventoryjournal', 'trips', 'vehicles',
+    'cities', 'inventories', 'inventoryjournal', 'vehicles',
     'status_codes', 'orderjournal', 'planning_rules',
     # Vehicle IDs, trucks, vendors (025)
     'registrations', 'vehicle_regn_periods', 'vendors',

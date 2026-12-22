@@ -11,7 +11,7 @@ category for cancelled, which is not "after" Completed.
 
 When the app changes a status it writes status_id AND the live text column (the status's
 live_text) so reports and live-compatible code keep working. Syncs copy live's text only;
-refresh_from_text() then sets status_id from the text, keeping a finer local status (e.g.
+sync/common.refresh_from_text() then sets status_id from the text, keeping a finer local status (e.g.
 Loaded out, whose text is still 'Planned') when the text still matches it.
 """
 from sqlalchemy import text
@@ -132,37 +132,3 @@ def sync_trip(session, trip_id):
         session.execute(text("UPDATE inventory.colo_trips SET status_id = :s WHERE trip_id = :t"), {'s': new, 't': trip_id})
     usage_for_trip(session, trip_id)          # a customer is charged once all its orders on the trip are delivered
     return new
-
-
-# --- after a sync (psycopg2 cursor, inside the sync's transaction) --------------------------
-def refresh_from_text(cur):
-    """Set status_id from live's text where it is missing or no longer matches the text.
-    Returns counts and any status text we don't know."""
-    out = {}
-    for entity, table, col in (('secondary', 'secondaryorders', 'order_status'),
-                               ('primary', 'primaryorders', 'primary_order_status')):
-        cur.execute(f"""
-            UPDATE inventory.{table} o SET status_id = m.status_id
-            FROM inventory.status_text_map m
-            WHERE m.entity = %(e)s AND m.text_value = LOWER(TRIM(o.{col}))
-              AND (o.status_id IS NULL OR NOT EXISTS (
-                    SELECT 1 FROM inventory.status_codes c
-                    WHERE c.entity = %(e)s AND c.status_id = o.status_id AND LOWER(c.live_text) = m.text_value))
-        """, {'e': entity})
-        changed = cur.rowcount
-        cur.execute(f"""UPDATE inventory.{table} SET status_id = 20
-                        WHERE status_id IS NULL AND COALESCE(TRIM({col}), '') = ''""")
-        changed += cur.rowcount
-        cur.execute(f"""SELECT {col}, COUNT(*) FROM inventory.{table} WHERE status_id IS NULL GROUP BY 1""")
-        out[entity] = {'updated': changed, 'unknown_text': {r[0]: r[1] for r in cur.fetchall()}}
-
-    # trips: from their orders; synced trips whose orders are all Completed count as completed
-    cur.execute(f"""
-        WITH d AS ({_TRIP_DERIVED} GROUP BY t.trip_id, t.status_id)
-        UPDATE inventory.colo_trips t SET status_id = d.derived
-        FROM d
-        WHERE d.trip_id = t.trip_id
-          AND (t.status_id IS NULL OR (t.status_id NOT IN (60, 90) AND d.derived > t.status_id))
-    """)
-    out['trip'] = {'updated': cur.rowcount}
-    return out

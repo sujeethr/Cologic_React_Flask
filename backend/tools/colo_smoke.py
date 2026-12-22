@@ -1,7 +1,7 @@
 """Smoke test for CoLo after each master-data import: calls the main read APIs on the running backend (port 8000).
 
     backend\\venv\\Scripts\\python.exe -X utf8 backend\\tools\\colo_smoke.py            # local APIs only
-    backend\\venv\\Scripts\\python.exe -X utf8 backend\\tools\\colo_smoke.py --live     # + Catch-up preview (dry run; one live connection)
+
 
 Signs its own token with JWT_SECRET_KEY (identity "2", the admin login), so no password is needed. Read-only, except that showing
 secondary orders recomputes their estimated charges (as the app always does). Prints status, row count and time per call.
@@ -66,7 +66,6 @@ CHECKS = [
     ('GET', '/orders/trip-planning/pending-orders?city_id=4'), ('GET', '/orders/trip-planning/available-vehicles?city_id=4'),
     ('GET', '/trips'), ('GET', '/planning/rules'), ('GET', '/loadout/warehouse-orders'),
     ('GET', '/trips?kind=distribution'), ('POST', '/trips/plan-charges', {'date': '2026-12-07', 'vehicles': {}}),
-    ('GET', '/sync/status'),
     # Admin Operations and contracting v2
     ('GET', '/admin/options'), ('GET', '/admin/t/customers'), ('GET', '/admin/t/contacts'), ('GET', '/admin/fleet/vehicles'),
     ('GET', '/admin/fleet/registrations'), ('GET', '/admin/fleet/vendors'), ('GET', '/admin/catalogue/items'), ('GET', '/admin/catalogue/rate-card'),
@@ -77,10 +76,9 @@ CHECKS = [
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--live', action='store_true', help='also run a Catch-up preview (dry run) from today')
     a = ap.parse_args()
     tok = token(); bad = 0
-    checks = CHECKS + ([('POST', '/sync/catch-up', {'from_date': datetime.date.today().isoformat(), 'dry_run': True})] if a.live else [])
+    checks = CHECKS
     for c in checks:
         code, info, secs = call(tok, *c)
         ok = code == 200; bad += not ok

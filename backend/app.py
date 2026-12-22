@@ -76,7 +76,6 @@ from auth import auth_bp
 from orders import orders_bp
 from warehouse_orders_api import warehouse_orders_bp
 from loadout_api import loadout_bp
-from sync_api import sync_bp
 from assistant_api import assistant_bp
 from planning_api import planning_bp
 from trips_api import trips_bp
@@ -97,7 +96,6 @@ app.register_blueprint(orders_bp, url_prefix='/api/v1/orders')
 app.register_blueprint(primary_orders_bp, url_prefix='/api/v1/primary-orders')
 app.register_blueprint(warehouse_orders_bp, url_prefix='/api/v1')
 app.register_blueprint(loadout_bp, url_prefix='/api/v1/loadout')
-app.register_blueprint(sync_bp, url_prefix='/api/v1/sync')
 app.register_blueprint(assistant_bp, url_prefix='/api/v1/assistant')
 app.register_blueprint(planning_bp, url_prefix='/api/v1/planning')
 app.register_blueprint(trips_bp, url_prefix='/api/v1/trips')

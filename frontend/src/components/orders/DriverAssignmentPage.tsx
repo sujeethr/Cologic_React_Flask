@@ -47,7 +47,7 @@ import { Switch, FormControlLabel } from '@mui/material';
 
 import { beatManagementService } from '../../services/beatManagementService';
 import { tripPlanningService, PlanningWarehouse } from '../../services/tripPlanningService';
-import RouteOptimizationModal from './RouteOptimizationModal';
+import TripDetailDialog from './TripDetailDialog';
 
 const DriverAssignmentPage: React.FC = () => {
   // State for users management
@@ -608,7 +608,7 @@ const DriverAssignmentPage: React.FC = () => {
                                 size="small" 
                                 color="info"
                                 onClick={() => handleViewTrip(beat.trip_id)}
-                                title="View route"
+                                title="View trip"
                               >
                                 <VisibilityIcon fontSize="small" />
                               </IconButton>
@@ -827,12 +827,7 @@ const DriverAssignmentPage: React.FC = () => {
         </DialogActions>
       </Dialog>
 
-      {/* Route Optimization Modal */}
-      <RouteOptimizationModal
-        open={routeModalOpen}
-        tripId={selectedTripId}
-        onClose={handleCloseRouteModal}
-      />
+      <TripDetailDialog tripId={routeModalOpen ? selectedTripId : null} onClose={handleCloseRouteModal} />
     </Box>
   );
 };

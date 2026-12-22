@@ -48,7 +48,7 @@ import {
 import { SecondaryOrder } from '../../types/orders';
 import { ordersApiService } from '../../services/ordersApi';
 import SecondaryOrderForm from './SecondaryOrderForm';
-import RouteOptimizationModal from './RouteOptimizationModal';
+import TripDetailDialog from './TripDetailDialog';
 import InvoiceUploader from '../InvoiceUploader';
 import InvoiceProcessor from './InvoiceProcessor';
 import OrderViewDialog from './OrderViewDialog';
@@ -927,15 +927,7 @@ const SecondaryOrders: React.FC = () => {
         />
       </Dialog>
 
-      {/* Route Optimization Modal */}
-      <RouteOptimizationModal
-        open={routeModalOpen}
-        tripId={selectedTripId}
-        onClose={() => {
-          setRouteModalOpen(false);
-          setSelectedTripId(null);
-        }}
-      />
+      <TripDetailDialog tripId={routeModalOpen ? selectedTripId : null} onClose={() => { setRouteModalOpen(false); setSelectedTripId(null); }} />
 
       {/* Invoice Upload Dialog */}
       {showInvoiceUploader && !uploadedInvoice && (

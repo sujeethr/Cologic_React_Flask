@@ -303,10 +303,7 @@ def trip_detail(trip_id):
         LEFT JOIN inventory.warehouses ow ON ow.warehouse_id = w.origin_wh_id
         LEFT JOIN inventory.warehouses dw ON dw.warehouse_id = w.destination_wh_id
         WHERE w.trip_id = :t ORDER BY w.wh_order_id''')]
-    route = [dict(zip(['sequence', 'store', 'invoice_id', 'status'], r)) for r in q('''
-        SELECT a.delivery_sequence, s.store_name, a.invoice_id, a.assignment_status
-        FROM inventory.trip_assignments a LEFT JOIN inventory.stores s ON s.store_id = a.store_id
-        WHERE a.trip_id = :t ORDER BY a.delivery_sequence, a.assignment_id''')]
+    route = []                                          # route plans were dropped (migration 050)
 
     so_n = len(secondary)
     for o in secondary:
@@ -460,8 +457,9 @@ def list_duplicates():
 @trips_bp.route('/<int:trip_id>/duplicate', methods=['POST'])
 @jwt_required()
 def decide_duplicate(trip_id):
-    """Body {decision: 'same_trip' | 'different'} (services/trip_import.decide_duplicate)."""
-    from services import trip_import, colo_trips
+    """Body {decision: 'same_trip' | 'different'} (sync/trip_sheet.decide_duplicate)."""
+    from services import colo_trips
+    from sync import trip_sheet as trip_import
     decision = (request.get_json() or {}).get('decision')
     try:
         cur = colo_trips.cursor_of(db.session)

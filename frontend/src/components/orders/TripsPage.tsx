@@ -68,7 +68,7 @@ interface TripRow {
   attention: string[];
   matched_on?: string | null;
   kind?: 'distribution' | 'intra' | 'inter';
-  source?: 'live' | 'colo' | 'excel';
+  source?: 'colo' | 'sheet';
   trip_no?: string | null;
   brand_name?: string | null;
   vendor_name?: string | null;
@@ -102,7 +102,7 @@ interface DupRow {
 }
 
 const KIND_LABEL: Record<string, string> = { distribution: 'Distribution', intra: 'Intra-city', inter: 'Inter-city' };
-const SOURCE_LABEL: Record<string, string> = { live: 'Live', colo: 'CoLo', excel: 'Excel' };
+const SOURCE_LABEL: Record<string, string> = { sheet: 'Trip sheet', colo: 'CoLo' };
 const authHeaders = () => ({ Authorization: `Bearer ${localStorage.getItem('access_token') || ''}` });
 
 /** Imported trips that may be the same run as a distribution trip (same date, city, customer): decide each. */
@@ -246,7 +246,7 @@ const TripsPage: React.FC = () => {
               Trips
             </Typography>
             <Typography variant="subtitle2" color="text.secondary" sx={{ ml: 1 }}>
-              Every trip: distribution (live and CoLo) and intra / inter-city trips (Trip Board, Excel imports).
+              Every trip: the field team's trip sheet (Google Sheet), distribution runs planned in CoLo and Trip Board trips.
             </Typography>
           </Box>
           <TextField

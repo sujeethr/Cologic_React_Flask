@@ -28,7 +28,7 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
 
 ## Working agreement with the user
 
-- **The user runs Replay, Catch-up, Total Sync and all planning activity** (creating orders,
+- **Claude runs the syncs** (`-m sync.run`, see Syncing); **the user runs all planning activity** (creating orders,
   assigning trips, loadout, delivery, inwarding). Don't change their practice data. Verify with
   previews (`dry_run`), read-only queries, transactions you roll back, or a background browser tab
   where you don't commit. Ask before any test that must change data.
@@ -44,8 +44,8 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
   → 40 Loaded out → 50 Delivered → 60 Completed (90 Cancelled). Primary: 10/20/60/90. Trip: 30 Planned → 40 Loaded
   out → 50 Delivered (all orders delivered) → 60 Completed (only via "Complete trip", `POST /trips/<id>/complete`).
   Use the constants/helpers (`statuses.set_secondary`, `>= statuses.DELIVERED`, `sync_trip`); the app also writes
-  the live text (`order_status` etc., e.g. Loaded out → 'Planned') for reports. Every Total Sync / Replay / Catch-up
-  calls `statuses.refresh_from_text()` (keeps a finer local status while live's text still matches it).
+  the live text (`order_status` etc., e.g. Loaded out → 'Planned') for reports. Every Replay / Catch-up
+  calls `sync.common.refresh_from_text()` (keeps a finer local status while live's text still matches it).
   Reports may use the text until the one-time migration. Planned orders stay editable until the last moment.
   (`beat_management.py` still uses its own `trips.trip_status` text values.)
 - `trips.trip_status` is **never updated** by the order flow (always `planned`); work out a trip's
@@ -69,26 +69,36 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
 - JWT identity from the web app is the numeric login id (`admin."Logins"."LoginIID"`, e.g. "2"),
   not the email; use `models.user_label()` for logs and `_user_numeric_id()` for integer columns.
 
-## Sync from Live (`backend/sync_api.py`, `backend/services/*_sync.py`, page "Sync from Live")
+## Syncing (temporary, `backend/sync/`, from 2026-12-22)
 
-- **Total Sync** mirrors the synced tables (`total_sync.SYNC_TABLES`) from live; local-only tables
-  and columns are kept. See `SCHEMA_COMPARISON.md`.
-- **Replay from date** rewinds local data and stock to a date and brings live's orders from that
-  date **up to today** back as Accepted practice orders (with their "booked" journal entries).
-- **Catch-up from date** (screen name: **"Roll back and refresh from live"**) resets everything from a date (incl. older orders worked on after it) to
-  live's current state. Finish practice with Catch-up from the replay's date.
-- **Master-data ETL** (`backend/services/master_etl.py`, `TRANSFORMS` ETL01, ETL02 …): CoLo's corrections to live's master
-  data, run at the end of every Catch-up / Replay / Total Sync (and `backend/tools/master_etl.py [--apply]`). Idempotent and
+Three systems until cut-over: **live** (.NET) gives only **inventory and the secondary orders (incl. delivery status)**; the field
+team's **Google Sheet** (AdHoc tab; id in `.env` `TRIP_SHEET_ID`) gives **every trip**; **CoLo** is the master of all trips. Live's trip
+tables are not kept (migration 050 dropped `trips`, `tripplannigs`, `trip_assignments` and the route plans; orders keep live's trip numbers
+in `trip_assigned` / `trip_number` / `warehouseorders.trip_id` as plain references). **Claude runs the syncs** (no screen; "Sync from
+Live" was removed). Run from `backend\`: `venv\Scripts\python.exe -X utf8 -m sync.run <cmd>` (dry run unless `--apply`; real runs logged
+in `inventory.sync_history`):
+- `trips` — fetch the sheet (export as xlsx, cached in `backend/cache/trip_sheet`) and upsert by **Row_ID** (`colo_trips.sheet_row_id`;
+  trip_no GS-#####, `source 'sheet'`, `sheet_source` = Tank / Satyam / …). Rules in `sync/trip_sheet.py`: columns found by header; a 10:30
+  time = the sheet's US time-zone slip (+13h30); dates before Dec 2026 read as December; customer names kept as CoLo's own (aliases
+  `BRAND_ALIASES`, base name before '(' / '-'); unknown customers **held and reported**; unknown suppliers / places created and flagged
+  in `import_note`; unchanged rows skipped (fingerprint); a row gone from the sheet → status 90 (`removed_from_sheet`). Then duplicates
+  are flagged (sheet trip vs a CoLo-planned distribution trip: same date + city + customer) and sheet usage is rebuilt. **List possible
+  duplicates to the user; decide only on their word** (Trips screen or `trip_sheet.decide_duplicate`). The Contract tab is not read yet.
+- `catchup --from D` / `replay --from D [--to D]` — orders and stock from live (`sync/catchup.py`, `sync/replay.py`; not before
+  1 Dec 2026, `sync.common.SYNC_START`). Afterwards `common.after_orders` drops empty CoLo-planned distribution trips in scope, refreshes
+  statuses from live's text, rebuilds stops and distribution usage.
+- `etl` — the master-data ETL below; `status` — last runs.
+- **Master-data ETL** (`backend/sync/master_etl.py`, `TRANSFORMS` ETL01, ETL02 …): CoLo's corrections to live's master
+  data, run at the end of every Catch-up / Replay (and `-m sync.run etl [--apply]`). Idempotent and
   guarded by name. ETL01 merges city MumbaiB2B (6) into Mumbai (4); ETL02 puts warehouse 113 in Mumbai; ETL03 keeps ids of
   rows created in CoLo (`brands.colo_created`, ids 40–60 + new ones max + 1): `master_etl.begin()` runs before a sync writes,
   gives a live row whose id is taken the next free id (`inventory.etl_id_map`), and `map_rows()` in every copy path switches
   that row and live rows pointing at it; colo_created rows are never deleted as missing. Covers cities (Ahmedabad 7),
   brands and warehouses (WH_Ahm 01 292); Admin-created rows are flagged. ETL04 marks test brands inactive; ETL05: a customer (partner)
   warehouse from live is active (`warehouses.active`, local) only when used = a primary order picked up from it (intercity
-  deliveries to be added), else idle; CoLo-added ones are left to the user; a primary-order booking activates its origin; ETL06 trims warehouse names; ETL07 hides 7 unused vehicle-type warehouses; ETL08 lists new live vehicle IDs; ETL09 fills trips / vehicles / planning rules' warehouse where empty (trip: its orders' warehouse, else the vehicle's home; vehicle: its trips', else its city's main warehouse) and makes city text follow city ids; ETL10 adds new own / partner warehouses as locations (ETL03 also protects CoLo store / location ids).
+  deliveries to be added), else idle; CoLo-added ones are left to the user; a primary-order booking activates its origin; ETL06 trims warehouse names; ETL07 hides 7 unused vehicle-type warehouses; ETL08 lists new live vehicle IDs; ETL09 fills colo_trips / vehicles / planning rules' warehouse where empty (trip: its orders' warehouse, else the vehicle's home; vehicle: its trips', else its city's main warehouse) and makes city text follow city ids; ETL10 adds new own / partner warehouses as locations (ETL03 also protects CoLo store / location ids).
   All live and CoLo brands are kept (no merging). Add new fixes there.
-- Real runs are logged in `inventory.sync_history`; the page shows an active replay and pre-fills
-  Catch-up's date. Backups: `C:\Cologic_Skien\db_backups\` (`pg_restore … --clean --if-exists`).
+- Backups: `C:\Cologic_Skien\db_backups\` (`pg_restore … --clean --if-exists`). Delete `backend/sync/` at go-live.
 
 ## Features added in 2026-11 (where to look)
 
@@ -112,12 +122,12 @@ SELECT on schema `inventory` only), `GOOGLE_MAPS_API_KEY`. The Vertex AI service
   store; 2 invoices agreeing wins; an invoice point shared by 3+ stores = head office, redone without
   invoices) → Places search by name near the locality → locality centre. Results 15+ km from the store's
   locality are `far`, 75+ km from every Cologic city `out_of_city`; only high/medium/low are copied into
-  `stores.latitude/longitude` (never replacing live's own coordinates). **Total Sync overwrites them:
+  `stores.latitude/longitude` (never replacing live's own coordinates). **A live sync of stores overwrites them:
   run `geocode_stores.py --apply` after a sync.** `--check N` measures accuracy against live's coordinates.
   (The old address-only scripts `bulk_geocode_stores.py` / `manual_bulk_geocode.py` were removed 2026-12-19.)
 
-Local-only tables the syncs never touch: `sync_history`, `planning_rules`, `assistant_audit_log`,
-`trip_assignments` (route plans; cleared for trips that syncs reset), `store_geocodes`, and every contracting v2 table.
+Local-only tables the syncs never touch: `sync_history`, `planning_rules`, `assistant_audit_log`, `store_geocodes`, and every
+contracting v2 table.
 
 ## Admin Operations (CoLo's master data)
 
@@ -138,7 +148,7 @@ sync's orphan report, to be added by hand.
 
 ## Transport: quote → trip → bill (phase 1 built 2026-12-07)
 
-Point-to-point trucks for customers, separate from distribution trips (`inventory.trips`). Menu **Transport** (Sales Dashboard,
+Point-to-point trucks for customers, separate from distribution trips. Menu **Transport** (Sales Dashboard,
 Quotes, Trip Board, Rate Approvals, Transport Settings), `frontend/src/components/transport/`, API
 `backend/transport_api.py` at `/api/v1/transport`, rules / price-book pricing / e-way bill adapter in `backend/services/transport/`,
 tables in migration 027. Rules from the developer brief (`primary-transport-quote-to-bill-react-brief.md`) copied as is; design
@@ -179,18 +189,12 @@ table / view / column the build made unused (§7 of the doc). Apply migrations w
 
 What is old / live / kept / v2: `docs/schema_map.md`. **Only live's orders and inventory are real**; CoLo's agreements, Trip Board and
 billing data are dev data (old billing / quote tables emptied by migration 040; the v1 billing hooks are gone).
-- **`inventory.colo_trips`** (was transport_trips) + `colo_trip_stops` hold every trip: kind distribution / intra / inter, source live
-  (live's id) / colo (ids from 1,000,001) / excel. Trip Planning, Vehicle Assignment, Loadout, Driver Assignment and the Trips screen
-  read and write it (`models.Trip`); filter `kind = 'distribution'` where only vehicle runs with orders make sense. The order tables'
-  trip ids point here (their FKs to `inventory.trips` were dropped). `inventory.trips` = live's raw copy, never written by CoLo.
-- **Syncs start 1 Dec 2026** (`colo_trips.SYNC_START`; Catch-up / Replay refuse earlier dates, API and screen). After each one
-  `colo_trips.load_live_trips` upserts live's trips from that date (and older ones still carrying orders), drops CoLo-only
-  distribution trips in scope with nothing on them, rebuilds drops and re-flags duplicates.
-- **Trip sheets:** `backend/tools/import_trips_excel.py <xlsx> [--sheet AdHoc] [--batch NAME] [--apply]` (rules in
-  `services/trip_import.py`: a row = a trip; dates before Dec 2026 read as December; unknown suppliers / places created and flagged in
-  `import_note`; blank customer held; re-run adds only new rows). The AdHoc sheet (226 trips, batch "AdHoc Dec 2026") was loaded
-  2026-12-19. Possible duplicates (same date + city + customer as a distribution trip) are decided on the Trips screen: "Same trip"
-  copies the sheet row onto the distribution trip and cancels the Excel one; nothing merges by itself.
+- **`inventory.colo_trips`** (was transport_trips) + `colo_trip_stops` hold every trip: kind distribution / intra / inter, source sheet
+  (the Google Sheet, see Syncing) / colo (planned or booked in CoLo); ids from 1,000,001. Trip Planning, Vehicle Assignment, Loadout, Driver Assignment and the Trips screen
+  read and write it (`models.Trip`); filter `kind = 'distribution'` where only vehicle runs with orders make sense. Order tables'
+  trip ids point here once a trip is planned in CoLo (synced orders keep live's numbers as references).
+- Possible duplicates (a sheet trip with the same date + city + customer as a CoLo-planned distribution trip) are decided on the Trips
+  screen: "Same trip" copies the sheet row onto the distribution trip and cancels the sheet one; nothing merges by itself.
 - Trip Board (`transport_api.py`) shows only trips with a `stage`; its old `source` column is `booked_via`, `pickup_date` → `trip_date`.
 
 ## Price Book on v2 (2026-12-20)
@@ -230,7 +234,7 @@ hour / drop rate > Rate Card add-on row (this size first) > the trip item's Rate
 Migration 044: `inventory.usage` (one main row per trip, extras under it via `parent_usage_id`; sell / rate_source / book_amount /
 cost / vendor; invoice_line_id for invoices later). Built from trips by `backend/services/usage.py` (cursor, never commits):
 `build_for_trip` rebuilds a trip's draft usage (rows on an issued invoice / confirmed are never touched; a draft invoice holding it is dropped); called at Trip Board End and its
-correction (`transport_api`), the duplicate decision (`trips_api`), the trip sheet import and every sync (`load_live_trips`).
+correction (`transport_api`), the duplicate decision (`trips_api`), the trip sheet sync and every orders sync (`sync.common.after_orders`).
 Trip Board trip = quoted rate (agreement / quote / hail = manual) + its charges. Sheet row = billed AS WRITTEN (Amount = sell,
 Cost = buy, extras matched to add-ons by name, `SHEET_EXTRAS`), with the price book's amount in `book_amount`; cancelled sheet trips and
 open possible duplicates get none; "Same trip" moves the row (with its customer) onto the distribution trip. The 211 AdHoc trips got

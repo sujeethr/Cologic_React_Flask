@@ -11,24 +11,23 @@ Steps (one transaction; dry_run rolls everything back and just reports the numbe
     then those journal rows are deleted. orderjournal rows dated >= D are deleted too.
  3. Transactions from D onward are removed: secondary orders booked >= D, primary orders
     booked >= D, warehouse orders dated >= D or linked to a removed order, their details
-    and attachments, and trips dated >= D that nothing remaining still uses (plus their
-    rows in the local-only trip_assignments table).
+    and attachments, and CoLo-planned distribution trips dated >= D that nothing remaining still uses (live's trips are
+    not kept locally since 050).
  4. Live's secondary orders booked D..to_date come back as 'Accepted' (booked, as when first entered on
     live) with no trip, no vehicle and actual_qty 0; live's primary orders booked D..to_date
     also come back as 'Accepted', with no trip, no vehicle, no actual date and no
     actual_qty. Their attachments (invoices) come along.
 
 Choosing D after the last local order gives a pure incremental top-up (step 3 removes
-nothing). Local-only tables other than trip_assignments are never touched.
+nothing). Local-only tables are never touched.
 """
 from datetime import date, timedelta
 
 import psycopg2.extras
-from services import statuses, master_etl, colo_trips
 from psycopg2 import sql
 
-from services import total_sync
-from services.total_sync import SCHEMA
+from sync import common, master_etl, total_sync
+from sync.total_sync import SCHEMA
 
 MASTER_TABLES = ['cities', 'warehouses', 'vehicles', 'products', 'stores']   # brands are CoLo's own (total_sync.LOCAL_OWNED_TABLES)
 
@@ -119,21 +118,7 @@ def _remove_from_date(lc, d_from):
         lc.execute(sql.SQL('DELETE FROM {} WHERE ' + where).format(_q(table)))
         out[table] = lc.rowcount
 
-    # trips from D onward that nothing remaining refers to
-    lc.execute(sql.SQL("""CREATE TEMP TABLE _tr ON COMMIT DROP AS
-        SELECT t.trip_id FROM {trips} t WHERE t.trip_date >= %s
-          AND NOT EXISTS (SELECT 1 FROM {so} s WHERE s.trip_assigned = t.trip_id)
-          AND NOT EXISTS (SELECT 1 FROM {po} p WHERE p.trip_assigned = t.trip_id)
-          AND NOT EXISTS (SELECT 1 FROM {wo} w WHERE w.trip_id = t.trip_id)""").format(
-        trips=_q('trips'), so=_q('secondaryorders'), po=_q('primaryorders'), wo=_q('warehouseorders')),
-        (d_from,))
-    lc.execute(sql.SQL('DELETE FROM {} WHERE trip_id IN (SELECT trip_id FROM _tr)').format(
-        _q('trip_assignments')))
-    out['trip_assignments (local-only)'] = lc.rowcount
-    lc.execute(sql.SQL('DELETE FROM {} WHERE trip_id IN (SELECT trip_id FROM _tr)').format(_q('trips')))
-    out['trips'] = lc.rowcount
-    lc.execute(sql.SQL('SELECT COUNT(*) FROM {} WHERE trip_date >= %s').format(_q('trips')), (d_from,))
-    out['trips kept (still used by earlier orders)'] = lc.fetchone()[0]
+    # CoLo-planned distribution trips from D onward that nothing remaining refers to go in common.after_orders
     return out
 
 
@@ -205,7 +190,7 @@ def _replay(lc, live_conn, d_from, d_to):
 
 
 def run(local_conn, live_conn, d_from: date, d_to: date, dry_run=True, log=print):
-    colo_trips.check_sync_date(d_from)          # never before 1 Dec 2026
+    common.check_sync_date(d_from)          # never before 1 Dec 2026
     if d_from > d_to:
         raise ValueError('from_date must be on or before to_date')
     lc = local_conn.cursor()
@@ -234,8 +219,7 @@ def run(local_conn, live_conn, d_from: date, d_to: date, dry_run=True, log=print
             'orphan_references': orphans,
         }
         result['master_etl'] = master_etl.run(lc, log)   # CoLo's corrections to live's master data
-        result['trips'] = colo_trips.load_live_trips(lc, d_from)   # unused trips from D go; live's earlier trips stay (040)
-        result['status_refresh'] = statuses.refresh_from_text(lc)   # numeric statuses from live's text
+        result['after'] = common.after_orders(lc, d_from)   # unused CoLo-planned trips from D go; statuses from live's text
         if dry_run:
             local_conn.rollback()
         else:

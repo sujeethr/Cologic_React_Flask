@@ -2,7 +2,7 @@
 
 build_for_trip(cur, trip_id)  rebuilds one trip's draft usage from the trip as it stands now (rows already on an invoice are kept
                               and the trip is then left alone). Called by: Trip Board End / correction / drop (transport_api), the
-                              duplicate decision (trips_api), the trip sheet import and every sync (load_live_trips).
+                              duplicate decision (trips_api), the trip sheet sync (sync/trip_sheet.py) and every sync from live.
 build_sheet_trips(cur)        rebuilds every trip that carries sheet rows (Excel trips + distribution trips a sheet row was matched to).
 
 Sources (decided 2026-12-20):
@@ -18,8 +18,7 @@ Functions take a DB-API cursor and never commit.
 import re
 from decimal import Decimal
 
-from services import trip_import
-from services.trip_import import TEMP
+TEMP = {'frozen': 'TF', 'chilled': 'TC', 'ambient': 'TA'}   # the sheet's Frozen/Chilled/Ambient
 
 # extras as written in trip sheets -> v2 add-on item code (first match wins); unknown names keep item empty + the text
 SHEET_EXTRAS = [(r'mathadi|loading|unloading|labou?r', 'T-A10'), (r'halt|wait|detention|hold', 'T-A05'), (r'toll', 'T-A03'),
@@ -100,7 +99,7 @@ def _sheet_row(cur, t, row, user):
     for e in row.get('extras') or []:
         if e.get('amount') not in (None, '') and _num(e['amount']) is None:
             notes.append(str(e['amount']))                     # text typed in an amount cell
-    if row.get('status_text') and trip_import._status(row['status_text']) != 60:      # not completed: say what the sheet said
+    if row.get('status_text') and not re.search(r'complet', row['status_text'], re.I):   # not completed: say what the sheet said
         notes.append(f"sheet status: {row['status_text']}")
     main = _insert(cur, usage_date=day, party_id=t['brand_id'], item_id=item, qty=1, unit='TRIP', source_type='sheet_row',
                    source_id=row.get('row'), trip_id=t['trip_id'],
@@ -242,7 +241,7 @@ def _build(cur, trip_id, user):
         return 1 if t['stage'] == 'Ended' and _trip_board(cur, t, user) else 0
     row = t['import_row'] or {}
     rows = list(row.get('matched_rows') or [])                    # sheet rows matched onto this (distribution) trip
-    if t['source'] == 'excel' and t['status_id'] != 90 and t['dup_status'] != 'open' and row.get('row'):
+    if t['source'] == 'sheet' and t['status_id'] != 90 and t['dup_status'] != 'open' and row.get('row'):
         rows.append(row)
     n = sum(1 for r in rows if _sheet_row(cur, t, r, user))
     if t['kind'] == 'distribution' and t['status_id'] != 90:
@@ -290,7 +289,7 @@ def build_distribution_trips(cur, since, user=None):
 def build_sheet_trips(cur, user=None):
     """Rebuild usage of every trip carrying sheet rows (and drop it from sheet trips that no longer qualify)."""
     cur.execute("""SELECT trip_id FROM inventory.colo_trips
-                    WHERE source = 'excel' OR import_row ? 'matched_rows'
+                    WHERE source = 'sheet' OR import_row ? 'matched_rows'
                        OR trip_id IN (SELECT trip_id FROM inventory.usage WHERE source_type = 'sheet_row')
                     ORDER BY trip_id""")
     out = {'trips': 0, 'usage rows': 0, 'left alone (invoiced)': 0}

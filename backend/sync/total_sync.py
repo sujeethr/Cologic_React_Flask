@@ -1,27 +1,18 @@
 """
-Total Sync: mirror selected inventory tables from the live DB into the local DB.
-
-Rules
------
-* Only tables in SYNC_TABLES are touched. Everything else (contracts, price lists,
-  service items, app users, trip assignments, hr.* ...) is left exactly as it is.
-* For each synced table, live wins: rows are upserted by primary key and local rows
-  whose key no longer exists on live are removed.
-* Columns that exist only locally (e.g. stores.google_place_id, warehouses.latitude)
-  are never overwritten; columns that exist only on live are ignored.
-* LOCAL_MANAGED_COLUMNS are kept as-is on existing rows and set to NULL on new rows.
-* The whole run is one transaction with FK triggers disabled
-  (session_replication_role = replica), so it either fully applies or changes nothing,
-  and no ON DELETE CASCADE can reach a table outside the sync list.
-* Afterwards sequences are bumped past the synced IDs, and any references from
-  non-synced tables to rows that disappeared are reported.
+Table copy helpers for the syncs from live (Catch-up / Replay, sync/catchup.py, sync/replay.py). Total Sync itself is retired
+(2026-12-11); this module keeps its rules and helpers:
+* Only tables in SYNC_TABLES are copied from live. Everything else is left exactly as it is.
+* Live wins on a copied row (upsert by primary key); columns that exist only locally are never overwritten; columns that exist
+  only on live are ignored. LOCAL_MANAGED_COLUMNS are kept as-is on existing rows and set to NULL on new rows.
+* Live's trips are not copied (2026-12-22): CoLo's trips come from the Google Sheet (sync/trip_sheet.py). Orders keep live's
+  trip number as a plain reference.
+* Afterwards sequences are bumped past the copied ids, and references from other tables to rows that disappeared are reported.
 """
 import re
-import time
 
 import psycopg2
 
-from services import statuses, master_etl
+from sync import master_etl
 import psycopg2.extras
 from psycopg2 import sql
 from psycopg2.extensions import register_adapter
@@ -35,8 +26,8 @@ SCHEMA = 'inventory'
 SYNC_TABLES = [
     # master data
     'cities', 'warehouses', 'vehicles', 'products', 'stores',
-    # trips / planning / state
-    'trips', 'city_trip_dates', 'order_counter', 'tripplannigs',
+    # state (live's trips are not copied: trips come from the Google Sheet)
+    'city_trip_dates', 'order_counter',
     'inventories', 'inventoryjournal', 'orderjournal',
     # transactions
     'primaryorders', 'primaryorderdetails', 'primaryattachmentmaps',
@@ -49,9 +40,7 @@ SYNC_TABLES = [
 LOCAL_OWNED_TABLES = ['brands']
 
 # Live columns whose local value must be kept (they point at local-only data)
-LOCAL_MANAGED_COLUMNS = {
-    'trips': {'assigned_driver'},
-}
+LOCAL_MANAGED_COLUMNS = {}
 
 BATCH = 5000
 
@@ -112,52 +101,7 @@ def _table_plan(local_cur, live_cur, table):
     }
 
 
-# --------------------------------------------------------------------------- preview
-
-def preview(local_conn, live_conn):
-    lc, rc = local_conn.cursor(), live_conn.cursor()
-    tables, errors = [], []
-    for t in SYNC_TABLES:
-        try:
-            p = _table_plan(lc, rc, t)
-            entry = {
-                'table': t,
-                'live_rows': _count(rc, t),
-                'local_rows': _count(lc, t),
-                'preserved_local_columns': p['local_only_cols'] + sorted(LOCAL_MANAGED_COLUMNS.get(t, [])),
-                'ignored_live_columns': p['live_only_cols'],
-            }
-            if p['pk']:
-                live_ids, local_ids = _pk_set(rc, t, p['pk']), _pk_set(lc, t, p['pk'])
-                entry.update(to_insert=len(live_ids - local_ids),
-                             to_update=len(live_ids & local_ids),
-                             to_delete=len(local_ids - live_ids),
-                             mode='mirror')
-            else:
-                entry.update(to_insert=entry['live_rows'], to_update=0,
-                             to_delete=entry['local_rows'], mode='replace')
-            tables.append(entry)
-        except Exception as e:  # report per table, keep going
-            live_conn.rollback()
-            local_conn.rollback()
-            errors.append(t)
-            tables.append({'table': t, 'error': str(e)})
-    return {
-        'tables': tables,
-        'protected_tables': _protected_tables(lc),
-        'errors': errors,
-    }
-
-
-def _protected_tables(cur):
-    """Local inventory tables Total Sync never touches."""
-    cur.execute(
-        """SELECT table_name FROM information_schema.tables
-           WHERE table_schema = %s AND table_type = 'BASE TABLE' ORDER BY 1""", (SCHEMA,))
-    return [r[0] for r in cur.fetchall() if r[0] not in SYNC_TABLES]
-
-
-# --------------------------------------------------------------------------- execute
+# --------------------------------------------------------------------------- copy one table
 
 def _sync_table(lc, live_conn, table, plan, log, delete_missing=True):
     cols = plan['common']
@@ -278,39 +222,3 @@ def _orphan_report(lc):
             report.append({'table': f'{c_schema}.{child}', 'column': ccol,
                            'references': f'{parent}.{pcol}', 'missing_rows': n})
     return report
-
-
-def execute(local_conn, live_conn, log=print):
-    started = time.time()
-    lc = local_conn.cursor()
-    results = []
-    try:
-        lc.execute("SET LOCAL session_replication_role = replica")
-        lc.execute("SET LOCAL statement_timeout = 0")
-        master_etl.begin(lc, live_conn, log)
-        for t in SYNC_TABLES:
-            plan = _table_plan(lc, live_conn.cursor(), t)
-            n, deleted = _sync_table(lc, live_conn, t, plan, log)
-            results.append({'table': t, 'action': 'mirror' if plan['pk'] else 'replace',
-                            'records_synced': n, 'records_removed': deleted,
-                            'preserved_local_columns': plan['local_only_cols']})
-        _bump_sequences(lc, log)
-        orphans = _orphan_report(lc)
-        etl = master_etl.run(lc, log)   # CoLo's corrections to live's master data
-        status_refresh = statuses.refresh_from_text(lc)   # numeric statuses from live's text
-        log(f'Statuses refreshed: {status_refresh}')
-        local_conn.commit()
-    except Exception:
-        local_conn.rollback()
-        raise
-    finally:
-        live_conn.rollback()
-    return {
-        'completed_tables': results,
-        'failed_tables': [],
-        'total_records_synced': sum(r['records_synced'] for r in results),
-        'total_records_removed': sum(r['records_removed'] for r in results),
-        'orphan_references': orphans,
-        'master_etl': etl,
-        'duration_seconds': round(time.time() - started, 1),
-    }

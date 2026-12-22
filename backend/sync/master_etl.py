@@ -216,7 +216,7 @@ def operating_warehouses(cur):
                      WHERE c.city_id = v.city_id AND v.city IS DISTINCT FROM c.city_name""")
     out['vehicle city text fixed'] = cur.rowcount
     # a trip leaves from the warehouse most of its orders ship from
-    cur.execute(f"""UPDATE {S}.trips t SET warehouse_id = x.wh FROM (
+    cur.execute(f"""UPDATE {S}.colo_trips t SET warehouse_id = x.wh FROM (
                        SELECT DISTINCT ON (trip_assigned) trip_assigned AS trip_id, origin_warehouse_id AS wh
                          FROM {S}.secondaryorders WHERE trip_assigned IS NOT NULL AND origin_warehouse_id IS NOT NULL
                         GROUP BY trip_assigned, origin_warehouse_id ORDER BY trip_assigned, count(*) DESC, origin_warehouse_id) x
@@ -224,8 +224,8 @@ def operating_warehouses(cur):
     out['trips given a warehouse (from orders)'] = cur.rowcount
     # a vehicle works from the warehouse of most of its trips, else its city's main warehouse (where that city's orders ship from)
     cur.execute(f"""UPDATE {S}.vehicles v SET home_warehouse_id = x.wh FROM (
-                       SELECT DISTINCT ON (trip_vehicle_id) trip_vehicle_id AS vid, warehouse_id AS wh FROM {S}.trips
-                        WHERE warehouse_id IS NOT NULL GROUP BY trip_vehicle_id, warehouse_id
+                       SELECT DISTINCT ON (trip_vehicle_id) trip_vehicle_id AS vid, warehouse_id AS wh FROM {S}.colo_trips
+                        WHERE warehouse_id IS NOT NULL AND trip_vehicle_id IS NOT NULL GROUP BY trip_vehicle_id, warehouse_id
                         ORDER BY trip_vehicle_id, count(*) DESC, warehouse_id) x
                      WHERE v.vehicleid = x.vid AND v.home_warehouse_id IS NULL""")
     n = cur.rowcount
@@ -235,7 +235,7 @@ def operating_warehouses(cur):
     cur.execute(f"""UPDATE {S}.vehicles v SET home_warehouse_id = m.wh FROM {city_main} m
                      WHERE m.city_id = v.city_id AND v.home_warehouse_id IS NULL""")
     out['vehicles given a home warehouse'] = n + cur.rowcount
-    cur.execute(f"""UPDATE {S}.trips t SET warehouse_id = v.home_warehouse_id FROM {S}.vehicles v
+    cur.execute(f"""UPDATE {S}.colo_trips t SET warehouse_id = v.home_warehouse_id FROM {S}.vehicles v
                      WHERE v.vehicleid = t.trip_vehicle_id AND t.warehouse_id IS NULL AND v.home_warehouse_id IS NOT NULL""")
     out['trips given a warehouse (from vehicle)'] = cur.rowcount
     cur.execute(f"""UPDATE {S}.planning_rules r SET warehouse_id = m.wh FROM {city_main} m JOIN {S}.cities c ON c.city_id = m.city_id

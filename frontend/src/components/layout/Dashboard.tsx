@@ -36,7 +36,6 @@ import {
   People,
   AccountTree,
   Logout,
-  CloudSync,
   AutoAwesome,
   LocationCity,
   MenuBook,
@@ -66,7 +65,6 @@ import AgreementsPage from '../admin/pricebook/AgreementsPage';
 import PriceBookPage from '../admin/pricebook/PriceBookPage';
 import PartiesPage from '../admin/pricebook/PartiesPage';
 import WarehouseLoadoutPage from '../warehouse/WarehouseLoadoutPage';
-import SyncFromLive from '../admin/SyncFromLive';
 import UserManagement from '../admin/UserManagement';
 import InwardStock from '../inventory/InwardStock';
 import StoresManagement from '../stores/StoresManagement';
@@ -94,7 +92,6 @@ const ADMIN_ITEMS: { view: string; label: string; Icon: React.ElementType }[] = 
   { view: 'stores-management', label: 'Distribution – Stores', Icon: AccountTree },
   { view: 'distribution-warehouses', label: 'Distribution – Warehouses', Icon: Warehouse },
   { view: 'user-management', label: 'Users', Icon: People },
-  { view: 'sync-from-live', label: 'Sync from Live', Icon: CloudSync },
 ];
 
 /** Transport menu: point-to-point trucks for customers, quote -> trip -> bill (backend/transport_api.py). Separate from
@@ -251,8 +248,6 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <Box sx={{ p: 3 }}><DistributionWarehousesPage /></Box>;
       case 'user-management':
         return <UserManagement />;
-      case 'sync-from-live':
-        return <SyncFromLive />;
       default:
         return (
           <Box sx={{ p: 3 }}>
