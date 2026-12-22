@@ -146,8 +146,7 @@ def _adhoc(b, vendor):
     for (bid, item, veh), g in groups.items():
         amts = {D(u['buy_amount']) for u in g}
         b.line(bid, [u['usage_id'] for u in g], kind='trip', item_id=item, vehicleid=veh,
-               description=f"{g[0]['item_name'] or 'Trip (no Price Book item)'}{f' · {veh}' if veh else ''} · {len(g)} trip{'s' if len(g) > 1 else ''}"
-               + (' · as per trip sheet' if g[0]['source_type'] == 'sheet_row' else ''),
+               description=f"{g[0]['item_name'] or 'Trip (no Price Book item)'}{f' · {veh}' if veh else ''} · {len(g)} trip{'s' if len(g) > 1 else ''}",
                qty=len(g), unit='trip', rate=amts.pop() if len(amts) == 1 else None, amount=r2(sum(D(u['buy_amount']) for u in g)))
         for u in g:
             b.placed[u['usage_id']] = bid

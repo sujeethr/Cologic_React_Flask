@@ -70,7 +70,7 @@ const UsageRow: React.FC<{ r: Row }> = ({ r }) => {
 };
 
 /** Billing › Usage (contracting v2, migration 044): what each customer used in a month, priced, from trips (Trip Board End, trip
- * sheets, duplicate decisions). Read-only; usage_api.py at /admin/usage, built by services/usage.py. */
+ * sheet rows replayed on the Trip Board, distribution trips). Read-only; usage_api.py at /admin/usage, built by services/usage.py. */
 const UsagePage: React.FC = () => {
   const [month, setMonth] = useState(thisMonth());
   const [party, setParty] = useState('');
@@ -81,9 +81,8 @@ const UsagePage: React.FC = () => {
   return (
     <>
       <PageTitle title="Usage" hint={<>What each customer used, priced: one row per trip with its extras under it. Built from the trips
-        themselves (a Trip Board trip when it ends; a trip-sheet row as written in the sheet, with the price book's amount next to it).
-        Sheet trips that may duplicate a distribution trip get usage once decided on the Trips screen. Contract allowances are applied
-        on the invoice.</>} />
+        themselves (a Trip Board trip when it ends, trip-sheet rows included; a distribution trip per delivered customer). Contract
+        allowances are applied on the invoice.</>} />
       <Stack direction="row" spacing={2} alignItems="center" sx={{ mb: 2, flexWrap: 'wrap', rowGap: 1 }}>
         <TextField type="month" size="small" label="Month" value={month} onChange={(e) => setMonth(e.target.value || thisMonth())}
           InputLabelProps={{ shrink: true }} sx={{ width: 170 }} />

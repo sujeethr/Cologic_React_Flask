@@ -75,12 +75,12 @@ built from the field team's Google Sheet since 22 Dec 2026, live's trips are not
 (seq, kind pickup | drop, location_id -> locations, order_no / primary_order_id, brand_id, place_text = place as written). \
 kind distribution (orders on a Cologic vehicle from a warehouse; secondaryorders.trip_assigned, primaryorders.trip_assigned and \
 warehouseorders.trip_id point at the CoLo trip once planned in CoLo; orders synced from live keep live's trip number there as a \
-plain reference that matches no colo_trips row) | intra | inter (loads for a customer). source sheet (trip_no GS-, from the Google Sheet: \
-sheet_row_id = its Row_ID, sheet_source = the team sheet, import_row jsonb holds the sheet's amount, cost, extras, status_text; \
-dup_of / dup_status open | same_trip | different = possible duplicate of a CoLo-planned distribution trip) | colo (planned / booked in CoLo). \
+plain reference that matches no colo_trips row) | intra | inter (loads for a customer, run on the Trip Board). source sheet (a Google \
+Sheet row replayed on the Trip Board as if done on the screen: its own quote, assign, start, end; sheet_row_id = its Row_ID, sheet_source = \
+the team sheet, import_row jsonb holds the row as written: amount, cost, extras, status_text) | colo (planned / booked in CoLo). \
 Ids from 1,000,001. Columns: trip_date, trip_vehicle_id, warehouse_id, city_id, brand_id, vendor_id / vendor_name, vehicle_type_id, \
-temperature, status_id (30 Planned, 40 Loaded out, 50 Delivered, 60 Completed, 90 Cancelled). Exclude status 90 and dup_status \
-'same_trip' when counting trips.
+temperature, status_id (distribution: 30 Planned, 40 Loaded out, 50 Delivered, 60 Completed, 90 Cancelled); intra / inter trips \
+follow stage (below). Exclude status 90 and stage 'Lost' when counting trips.
 - Warehouse orders (inventory.warehouseorders) are the stock movements created when trips are loaded and unloaded.
 - Stock on hand: inventory.inventories (quantity_available per warehouse, product and batch). Every stock movement \
 is in inventory.inventoryjournal (inward_quantity to destination_wh_id, outward_quantity from origin_wh_id).
@@ -107,7 +107,7 @@ price).
 - Usage (v2, migration 044; screen Billing > Usage): inventory.usage = what each customer used, priced; one main row per trip \
 (parent_usage_id NULL) with its extras as rows under it (parent_usage_id = the main row). usage_date, party_id (customer), item_id -> items \
 (NULL = no Price Book item yet), description, qty, unit, source_type trip (Trip Board trip, written when it ends) | trip_charge (its extras) | \
-sheet_row (a trip-sheet row, billed AS WRITTEN in the sheet) | manual, trip_id -> colo_trips, sell_line_id -> agreement_lines, quote_line_id, \
+manual, trip_id -> colo_trips, sell_line_id -> agreement_lines, quote_line_id, \
 sell_rate, sell_amount (what we bill), rate_source agreement | quote | rate_card | sheet | actuals | manual | none, book_amount + book_note = \
 what the agreement / Rate Card would charge (compare with sell_amount), vendor_id -> parties, vehicleid, buy_amount = our cost, \
 invoice_line_id -> invoice_lines (set = on an invoice), status draft | confirmed | cancelled. Revenue / margin by customer or month = sum(sell_amount) - \
@@ -162,7 +162,7 @@ Auto or Approved = Ready to start / else Needs vendor.
 
 
 Screens (the app's address is #<screen>; point users to them, e.g. "open Agreements (#admin-agreements:transport)"): \
-#secondary-orders, #primary-orders, #warehouse-orders, #trip-planning, #vehicle-assignment-new, #trips, #driver-assignment, \
+#secondary-orders, #primary-orders, #warehouse-orders, #trip-planning, #vehicle-assignment-new, #driver-assignment, \
 #warehouse-loadout, #inward-stock, #settle-routes (placeholder); Admin Operations: #admin-customers:customers | :vendors | :contacts (Customers & Vendors = parties), #admin-cities (Cities & Warehouses), \
 #admin-pricebook:items | :rates (Rate Card) | :categories, #admin-agreements:transport | \
 :warehouse, #admin-vehicles:vehicles | :trucks, #stores-management, #distribution-warehouses, #user-management; \

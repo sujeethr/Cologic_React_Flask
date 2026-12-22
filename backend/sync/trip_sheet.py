@@ -1,22 +1,17 @@
-"""The field team's Google Sheet into the one trips table (inventory.colo_trips, source 'sheet'); CoLo is the master of every
-trip and builds them from this sheet (decided 2026-12-22; live's trips are ignored). Temporary sync code (sync/__init__.py).
+"""Reading the field team's Google Sheet (AdHoc tab) and resolving its names to CoLo's masters. sync/trip_board.py replays each row
+on the Trip Board. Temporary sync code (sync/__init__.py).
 
 * The sheet is read through its xlsx export link (TRIP_SHEET_ID in backend/.env; the link must be "anyone with the link").
-  Columns are found by their header (AdHoc tab): Date, Brand, Location (city), Inter/Intra, Vehicle, Frozen/Chilled/Ambient,
-  From, To, TripCharge (the trip's amount), Trip Status, Supplier, Cost, Extras / Amount pairs, Trip ID, Source, Row_ID.
-* One row = one trip, keyed on Row_ID: a new Row_ID adds a trip, a changed row updates its trip, a Row_ID gone from the sheet
-  cancels its trip (kept for the record). Unchanged rows are left alone.
+  Columns are found by their header: Date, Brand, Location (city), Inter/Intra, Vehicle, Frozen/Chilled/Ambient, From, To,
+  TripCharge (the trip's amount), Trip Status, Supplier, Cost, Extras / Amount pairs, Trip ID, Source, Row_ID.
 * Dates: a value at 10:30 is midnight India time written into a sheet set to US Pacific time; it is read as the next day.
   Dates before SYNC_START are typing slips: read as the same day in December 2026.
 * Customers: the sheet's name is mapped to CoLo's own customer (BRAND_ALIASES, then the name before any '(' / '-' note);
   CoLo's customer names never change from the sheet (different bill-to accounts / billing cycles are handled in billing).
-  A row whose customer is unknown is held and reported, not loaded.
+  A row whose customer is unknown is held and reported.
 * Suppliers become vendors (spelling / case merged, VENDOR_ALIASES); places become locations ('warehouse' = the city's main
   Cologic warehouse; else a Cologic / customer warehouse or a location of that name in the city; else a new 'other address'
   location). Anything created carries import_note 'from trip sheet …, check'.
-* Amount, cost, extras, status text and the row as written stay in colo_trips.import_row; services/usage.py turns them into usage.
-* flag_duplicates(): a sheet trip on the same date + city as a CoLo-planned distribution trip carrying an order of the same
-  customer is a possible duplicate (dup_of, dup_status 'open'), decided by the user on the Trips screen; nothing merges by itself.
 Functions take a DB-API cursor and never commit.
 """
 import hashlib
@@ -26,7 +21,6 @@ import re
 import urllib.request
 from datetime import date, datetime, timedelta
 
-from services.colo_trips import next_trip_id
 from sync.common import SYNC_START
 
 BRAND_ALIASES = {        # sheet name (lower case, before any '(' / ' - ' note) -> parties.party_id
@@ -248,119 +242,3 @@ def _values(ctx, r):
             'temp': TEMP.get(r['temperature'].lower()), 'v': vendor_id, 'vn': vendor_label or r['supplier'] or None,
             'st': _status(r['status']), 'row': json.dumps(row, default=str), 'rid': r['row_id'], 'src': r['sheet_source'],
             'batch': ctx.batch, 'from_txt': r['from'], 'to_txt': r['to']}, None, slip
-
-
-def _stops(cur, tid, v):
-    cur.execute("DELETE FROM inventory.colo_trip_stops WHERE trip_id = %s", (tid,))
-    for seq, (loc, k, txt) in enumerate([(v['f'], 'pickup', v['from_txt']), (v['t'], 'drop', v['to_txt'])], 1):
-        cur.execute("""INSERT INTO inventory.colo_trip_stops (trip_id, seq, location_id, kind, brand_id, place_text)
-                       VALUES (%s, %s, %s, %s, %s, %s)""", (tid, seq, loc, k, v['b'], txt))
-
-
-def sync_rows(cur, rows, batch):
-    """Bring the sheet's rows into colo_trips (keyed on Row_ID). Returns a report: added, updated, unchanged, cancelled (gone
-    from the sheet), held (with reasons), dates corrected, created vendors / locations, duplicates flagged, usage."""
-    ctx = _Ctx(cur, batch)
-    cur.execute("""SELECT sheet_row_id, trip_id, import_row->>'fingerprint', status_id,
-                           COALESCE((import_row->>'removed_from_sheet')::boolean, false)
-                      FROM inventory.colo_trips WHERE source = 'sheet' AND sheet_row_id IS NOT NULL""")
-    have = {r[0]: (r[1], r[2], r[3], r[4]) for r in cur.fetchall()}
-    report = {'rows read': len(rows), 'added': 0, 'updated': 0, 'unchanged': 0, 'cancelled (gone from the sheet)': 0,
-              'held': [], 'dates corrected': [], 'touched': []}
-    seen = set()
-    for r in rows:
-        if r['row_id'] in seen:
-            report['held'].append({'row': r['row'], 'why': f"Row_ID {r['row_id']} appears twice"})
-            continue
-        seen.add(r['row_id'])
-        old = have.get(r['row_id'])
-        if old and old[1] == _fingerprint(r) and not old[3]:      # same row, not back after leaving the sheet
-            report['unchanged'] += 1
-            continue
-        v, why, slip = _values(ctx, r)
-        if why:
-            report['held'].append({'row': r['row'], 'brand': r['brand'], 'date': str(r['date']), 'why': why})
-            continue
-        if slip:
-            report['dates corrected'].append({'row': r['row'], 'written': slip, 'read as': v['d'].isoformat()})
-        if old:
-            tid = old[0]
-            cur.execute("""UPDATE inventory.colo_trips SET kind = %(kind)s, trip_date = %(d)s, trip_city = %(city)s, city_id = %(cid)s,
-                                  warehouse_id = %(wh)s, brand_id = %(b)s, service = %(kind)s, from_location_id = %(f)s,
-                                  to_location_id = %(t)s, vehicle_type_id = %(vt)s, temperature = %(temp)s, vendor_id = %(v)s,
-                                  vendor_name = %(vn)s, status_id = %(st)s, import_row = %(row)s, sheet_source = %(src)s,
-                                  import_batch = %(batch)s, updated_at = now()
-                            WHERE trip_id = %(id)s""", dict(v, id=tid))
-            report['updated'] += 1
-        else:
-            tid = next_trip_id(cur)
-            cur.execute("""
-                INSERT INTO inventory.colo_trips (trip_id, trip_no, kind, source, trip_date, trip_city, city_id, warehouse_id, brand_id,
-                                                  service, from_location_id, to_location_id, vehicle_type_id, temperature, vendor_id,
-                                                  vendor_name, status_id, import_row, import_batch, sheet_row_id, sheet_source, created_by)
-                VALUES (%(id)s, %(no)s, %(kind)s, 'sheet', %(d)s, %(city)s, %(cid)s, %(wh)s, %(b)s, %(kind)s, %(f)s, %(t)s, %(vt)s,
-                        %(temp)s, %(v)s, %(vn)s, %(st)s, %(row)s, %(batch)s, %(rid)s, %(src)s, 'trip sheet')""",
-                        dict(v, id=tid, no=f'GS-{tid - 1000000:05d}'))
-            report['added'] += 1
-        _stops(cur, tid, v)
-        report['touched'].append(tid)
-    gone = [t for rid, (t, _, _, removed) in have.items() if rid not in seen and not removed]
-    if gone and rows:                                     # never cancel everything on an empty read
-        cur.execute("""UPDATE inventory.colo_trips SET status_id = 90, updated_at = now(),
-                              import_row = import_row || '{"removed_from_sheet": true}'::jsonb
-                        WHERE trip_id = ANY(%s)""", (gone,))
-        report['cancelled (gone from the sheet)'] = len(gone)
-        report['touched'] += gone
-    report['created'] = ctx.created
-    report['duplicates flagged'] = flag_duplicates(cur)
-    from services import usage                              # each row's amount / cost / extras as usage (044)
-    report['usage'] = usage.build_sheet_trips(cur, 'trip sheet')
-    return report
-
-
-def flag_duplicates(cur):
-    """Sheet trips not yet decided: same date + city as a CoLo-planned distribution trip with an order of the same customer -> 'open'.
-    A decided one ('same_trip' / 'different') is left alone. Picks the trip of the same vehicle size when there are several."""
-    cur.execute("""UPDATE inventory.colo_trips SET dup_of = NULL, dup_status = NULL
-                    WHERE source = 'sheet' AND dup_status = 'open'""")
-    cur.execute("""
-        WITH cand AS (
-            SELECT DISTINCT ON (x.trip_id) x.trip_id, d.trip_id AS dup
-              FROM inventory.colo_trips x
-              JOIN inventory.colo_trips d ON d.kind = 'distribution' AND d.trip_date::date = x.trip_date::date
-               AND COALESCE(d.status_id, 0) <> 90
-              JOIN inventory.secondaryorders o ON o.trip_assigned = d.trip_id AND o.order_brand = x.brand_id
-              LEFT JOIN inventory.warehouses w ON w.warehouse_id = d.warehouse_id
-              LEFT JOIN inventory.vehicle_regn_periods p ON p.vehicleid = d.trip_vehicle_id
-                    AND d.trip_date::date BETWEEN p.from_date AND COALESCE(p.to_date, '9999-12-31')
-              LEFT JOIN inventory.registrations r ON r.regn_no = p.regn_no
-             WHERE x.source = 'sheet' AND x.dup_status IS NULL AND COALESCE(x.status_id, 0) <> 90
-               AND COALESCE(w.warehouse_parent_city_id, o.order_city_id) = x.city_id
-             ORDER BY x.trip_id, (r.vehicle_type_id IS NOT DISTINCT FROM x.vehicle_type_id) DESC, d.trip_id)
-        UPDATE inventory.colo_trips t SET dup_of = c.dup, dup_status = 'open' FROM cand c WHERE c.trip_id = t.trip_id""")
-    return cur.rowcount
-
-
-def decide_duplicate(cur, trip_id, decision):
-    """'same_trip': the sheet row describes the distribution trip; its details (vendor, size, amounts) go onto that trip and
-    the sheet trip is cancelled (kept for the record). 'different': both are real trips."""
-    cur.execute("SELECT dup_of, dup_status, vendor_id, vendor_name, vehicle_type_id, import_row, brand_id FROM inventory.colo_trips "
-                "WHERE trip_id = %s AND source = 'sheet'", (trip_id,))
-    r = cur.fetchone()
-    if not r or not r[0]:
-        raise ValueError('not a sheet trip flagged as a possible duplicate')
-    dup, _, vendor, vname, vt, row, party = r
-    row = dict(row or {}, party_id=party, trip_id=trip_id)     # the customer goes with the row (distribution trips carry many)
-    if decision == 'same_trip':
-        cur.execute("""UPDATE inventory.colo_trips SET vendor_id = COALESCE(vendor_id, %s), vendor_name = COALESCE(vendor_name, %s),
-                              vehicle_type_id = COALESCE(vehicle_type_id, %s),
-                              import_row = jsonb_build_object('matched_rows',
-                                  COALESCE(import_row->'matched_rows', '[]'::jsonb) || jsonb_build_array(%s::jsonb)),
-                              updated_at = now()
-                        WHERE trip_id = %s""", (vendor, vname, vt, json.dumps(row), dup))
-        cur.execute("UPDATE inventory.colo_trips SET dup_status = 'same_trip', status_id = 90, updated_at = now() WHERE trip_id = %s",
-                    (trip_id,))
-    elif decision == 'different':
-        cur.execute("UPDATE inventory.colo_trips SET dup_status = 'different', updated_at = now() WHERE trip_id = %s", (trip_id,))
-    else:
-        raise ValueError("decision must be 'same_trip' or 'different'")

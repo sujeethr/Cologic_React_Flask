@@ -68,7 +68,7 @@ const linkSx = {
 
 const money = (v: any) => (v === null || v === undefined || v === '' ? '-' : `₹${Number(v).toLocaleString('en-IN')}`);
 
-/** An intra / inter-city trip (load is a black box): its stops and, for an Excel row, what the sheet said. */
+/** An intra / inter-city trip (load is a black box): its stops and, for a trip sheet row, what the sheet said. */
 const BlackBoxTrip: React.FC<{ trip: any }> = ({ trip }) => {
   const row = trip.import_row || {};
   return (
@@ -209,12 +209,6 @@ const TripDetailDialog: React.FC<{ tripId: number | null; onClose: () => void }>
                 </Alert>
               )}
               {trip.kind !== 'distribution' && <BlackBoxTrip trip={trip} />}
-              {trip.import_row?.matched_rows && (
-                <Alert severity="info" sx={{ mb: 2 }}>
-                  Matched to Excel row(s): {trip.import_row.matched_rows.map((r: any) =>
-                    `row ${r.row} · ${r.supplier || 'no supplier'} · ${r.vehicle || ''} · amount ${r.amount ?? '-'} · cost ${r.cost ?? '-'}`).join('; ')}
-                </Alert>
-              )}
               {trip.kind === 'distribution' && (<>
               <Stack direction="row" spacing={1} sx={{ mb: 2, flexWrap: 'wrap' }} useFlexGap>
                 <Chip variant="outlined" label={`${trip.secondary_orders.length} secondary orders · ${num(trip.totals.secondary_qty)} units`} />

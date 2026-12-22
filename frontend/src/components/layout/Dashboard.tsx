@@ -50,7 +50,6 @@ import {
   Payments, QueryStats,
 } from '@mui/icons-material';
 import AssistantPanel from '../assistant/AssistantPanel';
-import TripsPage from '../orders/TripsPage';
 import { User } from '../../types/auth';
 import SecondaryOrders from '../orders/SecondaryOrders';
 import PrimaryOrders from '../orders/PrimaryOrders';
@@ -195,8 +194,6 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
         return <TripPlanningPage onOpenNewUi={() => setActiveView('vehicle-assignment-new')} />;
       case 'vehicle-assignment-new':
         return <VehicleAssignmentPage onOpenClassic={() => setActiveView('trip-planning')} />;
-      case 'trips':
-        return <TripsPage />;
       case 'driver-assignment':
         return <DriverAssignmentPage />;
       case 'warehouse-loadout':
@@ -486,38 +483,6 @@ const Dashboard: React.FC<DashboardProps> = ({ user, onLogout }) => {
                 primaryTypographyProps={{
                   fontSize: '14px',
                   color: activeView === 'driver-assignment' ? 'white' : 'rgba(255,255,255,0.9)'
-                }}
-              />
-            </ListItemButton>
-            <ListItemButton
-              sx={{
-                pl: 5,
-                backgroundColor: 'rgba(255,255,255,0.05)',
-                '&:hover': {
-                  backgroundColor: 'rgba(255,255,255,0.15)',
-                },
-                '&.Mui-selected': {
-                  backgroundColor: 'rgba(255,255,255,0.25)',
-                  borderLeft: '3px solid white',
-                  '&:hover': {
-                    backgroundColor: 'rgba(255,255,255,0.35)',
-                  },
-                },
-              }}
-              selected={activeView === 'trips'}
-              onClick={() => handleMenuItemClick('trips')}
-            >
-              <ListItemIcon sx={{ minWidth: 40 }}>
-                <LocalShipping sx={{
-                  fontSize: 20,
-                  color: '#87CEEB'
-                }} />
-              </ListItemIcon>
-              <ListItemText
-                primary="Trips"
-                primaryTypographyProps={{
-                  fontSize: '14px',
-                  color: activeView === 'trips' ? 'white' : 'rgba(255,255,255,0.9)'
                 }}
               />
             </ListItemButton>

@@ -77,13 +77,17 @@ tables are not kept (migration 050 dropped `trips`, `tripplannigs`, `trip_assign
 in `trip_assigned` / `trip_number` / `warehouseorders.trip_id` as plain references). **Claude runs the syncs** (no screen; "Sync from
 Live" was removed). Run from `backend\`: `venv\Scripts\python.exe -X utf8 -m sync.run <cmd>` (dry run unless `--apply`; real runs logged
 in `inventory.sync_history`):
-- `trips` — fetch the sheet (export as xlsx, cached in `backend/cache/trip_sheet`) and upsert by **Row_ID** (`colo_trips.sheet_row_id`;
-  trip_no GS-#####, `source 'sheet'`, `sheet_source` = Tank / Satyam / …). Rules in `sync/trip_sheet.py`: columns found by header; a 10:30
-  time = the sheet's US time-zone slip (+13h30); dates before Dec 2026 read as December; customer names kept as CoLo's own (aliases
-  `BRAND_ALIASES`, base name before '(' / '-'); unknown customers **held and reported**; unknown suppliers / places created and flagged
-  in `import_note`; unchanged rows skipped (fingerprint); a row gone from the sheet → status 90 (`removed_from_sheet`). Then duplicates
-  are flagged (sheet trip vs a CoLo-planned distribution trip: same date + city + customer) and sheet usage is rebuilt. **List possible
-  duplicates to the user; decide only on their word** (Trips screen or `trip_sheet.decide_duplicate`). The Contract tab is not read yet.
+- `trips [--fresh]` — fetch the sheet (export as xlsx, cached in `backend/cache/trip_sheet`) and **replay each row on the Trip Board**
+  (`sync/trip_board.py`) through the Board's own endpoints, in-process, one transaction (the app's commits become savepoints), as if
+  done on the screen: quote (TripCharge; below the floor → approved "agreed in the sheet") → send → confirm → assign (Supplier, Cost,
+  truck `NOTRECORDED`, driver "NOT RECORDED"; a rate over the limit → approved the same way) → start 09:00 / end 18:00 IST on the trip
+  date by Trip Status (Mathadi → mathadi, Loading/Unloading → loading; other extras added by hand) or drop (cancelled / rejected).
+  No supplier / cost → stays in Needs vendor. The trip keeps its row (`source 'sheet'`, `sheet_row_id` = Row_ID, `import_row`).
+  Re-runs move trips forward only; a row changed after its quote was confirmed is reported, not rewritten; a row gone from the sheet is
+  dropped if not started. `--fresh` removes every sheet trip (quote, approvals, usage) and replays the whole sheet. Reading and name
+  rules in `sync/trip_sheet.py`: columns found by header; a 10:30 time = the sheet's US time-zone slip (+13h30); dates before Dec 2026
+  read as December; customer names kept as CoLo's own (`BRAND_ALIASES`, base name before '(' / '-'); unknown customers **held and
+  reported**; unknown suppliers / places created and flagged in `import_note`. The Contract tab is not read yet.
 - `catchup --from D` / `replay --from D [--to D]` — orders and stock from live (`sync/catchup.py`, `sync/replay.py`; not before
   1 Dec 2026, `sync.common.SYNC_START`). Afterwards `common.after_orders` drops empty CoLo-planned distribution trips in scope, refreshes
   statuses from live's text, rebuilds stops and distribution usage.
@@ -110,7 +114,7 @@ in `inventory.sync_history`):
 - **Planning assistant**: `backend/planning_api.py`, `backend/services/planning/suggest.py`,
   `TripPlanningPage.tsx` ("Suggest", "Rules"). Rules first (`inventory.planning_rules`), then past
   trips (a store's usual vehicle predicts 90–100%); suggestions are only staged, never committed.
-- **Trips** screen: `backend/trips_api.py`, `TripsPage.tsx`, `TripDetailDialog.tsx`.
+- **Trip popup** (the order screens' trip links, Complete trip): `backend/trips_api.py`, `TripDetailDialog.tsx`. The Trips screen was removed 2026-12-22.
 - **Order screens**: `OrderViewDialog.tsx` (order + invoice side by side), `OrderJournalDialog.tsx`,
   "Search all orders" on Secondary Orders.
 - **Invoice extraction**: Vertex AI `gemini-2.5-flash-lite` (`backend/config/vertex_ai_config.py`;
@@ -190,11 +194,9 @@ table / view / column the build made unused (§7 of the doc). Apply migrations w
 What is old / live / kept / v2: `docs/schema_map.md`. **Only live's orders and inventory are real**; CoLo's agreements, Trip Board and
 billing data are dev data (old billing / quote tables emptied by migration 040; the v1 billing hooks are gone).
 - **`inventory.colo_trips`** (was transport_trips) + `colo_trip_stops` hold every trip: kind distribution / intra / inter, source sheet
-  (the Google Sheet, see Syncing) / colo (planned or booked in CoLo); ids from 1,000,001. Trip Planning, Vehicle Assignment, Loadout, Driver Assignment and the Trips screen
+  (the Google Sheet, see Syncing) / colo (planned or booked in CoLo); ids from 1,000,001. Trip Planning, Vehicle Assignment, Loadout, Driver Assignment and the Trip Board
   read and write it (`models.Trip`); filter `kind = 'distribution'` where only vehicle runs with orders make sense. Order tables'
   trip ids point here once a trip is planned in CoLo (synced orders keep live's numbers as references).
-- Possible duplicates (a sheet trip with the same date + city + customer as a CoLo-planned distribution trip) are decided on the Trips
-  screen: "Same trip" copies the sheet row onto the distribution trip and cancels the sheet one; nothing merges by itself.
 - Trip Board (`transport_api.py`) shows only trips with a `stage`; its old `source` column is `booked_via`, `pickup_date` → `trip_date`.
 
 ## Price Book on v2 (2026-12-20)
@@ -234,11 +236,9 @@ hour / drop rate > Rate Card add-on row (this size first) > the trip item's Rate
 Migration 044: `inventory.usage` (one main row per trip, extras under it via `parent_usage_id`; sell / rate_source / book_amount /
 cost / vendor; invoice_line_id for invoices later). Built from trips by `backend/services/usage.py` (cursor, never commits):
 `build_for_trip` rebuilds a trip's draft usage (rows on an issued invoice / confirmed are never touched; a draft invoice holding it is dropped); called at Trip Board End and its
-correction (`transport_api`), the duplicate decision (`trips_api`), the trip sheet sync and every orders sync (`sync.common.after_orders`).
-Trip Board trip = quoted rate (agreement / quote / hail = manual) + its charges. Sheet row = billed AS WRITTEN (Amount = sell,
-Cost = buy, extras matched to add-ons by name, `SHEET_EXTRAS`), with the price book's amount in `book_amount`; cancelled sheet trips and
-open possible duplicates get none; "Same trip" moves the row (with its customer) onto the distribution trip. The 211 AdHoc trips got
-usage 2026-12-20 (`tools/build_usage.py [--apply]` rebuilds all). Screen Billing › Usage (`UsagePage.tsx`, `usage_api.py` at
+correction (`transport_api`) and every orders sync (`sync.common.after_orders`).
+Trip Board trip (trip sheet rows included, they are replayed on the Board) = quoted rate (agreement / quote / hail = manual) + its charges.
+`tools/build_usage.py [--apply]` rebuilds all. Screen Billing › Usage (`UsagePage.tsx`, `usage_api.py` at
 `/api/v1/admin/usage`). Checks: `tools/usage_check.py`, `admin_check.py usage`, `transport_check.py` §6. Distribution trips get
 usage when distribution pricing moves to v2 (step 6). Sizes without a Price Book trip item (e.g. 8 FT Chilled inter-city) keep item empty.
 
@@ -318,7 +318,7 @@ issued invoice holding the trip's usage; a billed trip can no longer be correcte
   orders Completed) can't be practised locally.
 - Planning assistant phase B (AI for "needs you" orders, plain-English rules); capacity checks
   need product weights.
-- CoLo phase 2 (actions with approval cards); Trips screen is read-only (apart from Complete trip and duplicate decisions).
+- CoLo phase 2 (actions with approval cards).
 
 ## Shell gotchas (Windows)
 

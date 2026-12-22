@@ -1,30 +1,20 @@
 """Usage (contracting v2, migration 044): what each customer used, priced. Built from the operations record, never typed in.
 
 build_for_trip(cur, trip_id)  rebuilds one trip's draft usage from the trip as it stands now (rows already on an invoice are kept
-                              and the trip is then left alone). Called by: Trip Board End / correction / drop (transport_api), the
-                              duplicate decision (trips_api), the trip sheet sync (sync/trip_sheet.py) and every sync from live.
-build_sheet_trips(cur)        rebuilds every trip that carries sheet rows (Excel trips + distribution trips a sheet row was matched to).
+                              and the trip is then left alone). Called by: Trip Board End / correction / drop (transport_api),
+                              Complete trip / statuses.sync_trip (distribution) and every sync from live.
 
 Sources (decided 2026-12-20):
 * Trip Board trip, once Ended: main = its v2 trip item at the quoted rate (rate source 'agreement' when the quote was priced on the
   customer's agreement line, else 'quote'; a hailed trip 'manual'), cost = vendor rate; each extra (transport_trip_charges) an
   add-on row under it (billed amount; paid toll / labour = cost). Lost / not ended = no usage.
-* Sheet row (Excel trip, or a row matched onto a distribution trip by "Same trip"): billed AS WRITTEN in the sheet (rate source
-  'sheet'): Amount = sell, Cost = buy, extras = add-on rows; book_amount = what the agreement / Rate Card would charge, so
-  differences can be flagged. Cancelled sheet trips and possible duplicates still to decide get no usage.
+  Trip sheet rows are replayed on the Trip Board (sync/trip_board.py), so they are Trip Board trips here.
+* Distribution trip: one row per customer whose orders on it are delivered (services/distribution_pricing.py).
 Contract coverage (first min_qty of a line in a month included) is worked out at invoice time, not here.
 Functions take a DB-API cursor and never commit.
 """
 import re
 from decimal import Decimal
-
-TEMP = {'frozen': 'TF', 'chilled': 'TC', 'ambient': 'TA'}   # the sheet's Frozen/Chilled/Ambient
-
-# extras as written in trip sheets -> v2 add-on item code (first match wins); unknown names keep item empty + the text
-SHEET_EXTRAS = [(r'mathadi|loading|unloading|labou?r', 'T-A10'), (r'halt|wait|detention|hold', 'T-A05'), (r'toll', 'T-A03'),
-                (r'extra km|km', 'T-A04'), (r'drop', 'T-A01'), (r'delivery boy|helper', 'T-A02'), (r'man ?power', 'T-A17')]
-SERVICE = {'intra city': 'intra', 'intra': 'intra', 'inter city': 'inter', 'inter': 'inter'}
-
 
 def _named(sql):
     """SQLAlchemy-style :name params -> psycopg2 %(name)s (casts written CAST(x AS t), so no '::' clash)."""
@@ -44,80 +34,10 @@ def _num(v):
         return None
 
 
-def book_price(cur, party_id, service, vehicle_type_id, temperature, from_loc, to_loc, on, km=None):
-    """What the price book says for a trip: (item_id, amount or None, note). Agreement line > Rate Card (see pricing.py)."""
-    from services.transport import pricing
-    item = _one(cur, pricing.TRIP_ITEM_SQL, service=service, vt=vehicle_type_id, temp=temperature) if service and vehicle_type_id else None
-    if not item:
-        return None, None, 'no Price Book trip item for this size / temperature'
-    loc = lambda i: _one(cur, 'SELECT city_id, city_name FROM inventory.locations WHERE location_id = :i', i=i) if i else None
-    a, b = loc(from_loc), loc(to_loc)
-    per_km = item['unit'] == 'KM'
-
-    def amount(rate, label, route_km=None):
-        if per_km and not route_km:
-            return (rate * km, f'{label}: {rate:,.0f}/km × {km:,.0f} km') if km else (None, f'{label}: {rate:,.0f}/km, no km on the trip')
-        return rate, f'{label}: {rate:,.0f} per trip'
-
-    if a and b:
-        line = _one(cur, pricing.AGREEMENT_SQL, party=party_id, item=item['item_id'], d=on, fc=a['city_name'] or '', tc=b['city_name'] or '')
-        if line:
-            amt, note = amount(line['unit_rate'], f"agreement {line['agreement_code']} {line['code']}", line['route_km'])
-            return item['item_id'], amt, note
-    if a and a['city_id']:
-        rc = _one(cur, pricing.RATE_CARD_SQL, item=item['item_id'], city=a['city_id'], d=on)
-        if rc:
-            amt, note = amount(rc['rate'], f"Rate Card {a['city_name']}")
-            return item['item_id'], amt, note
-    return item['item_id'], None, f"no agreement or Rate Card rate for {item['code']}"
-
-
 def _insert(cur, **v):
     v.setdefault('category_code', 'T')
     cur.execute(f"INSERT INTO inventory.usage ({', '.join(v)}) VALUES ({', '.join('%(' + k + ')s' for k in v)}) RETURNING usage_id", v)
     return cur.fetchone()[0]
-
-
-def _addon(cur, code):
-    cur.execute('SELECT item_id FROM inventory.items WHERE code = %s', (code,))
-    r = cur.fetchone()
-    return r[0] if r else None
-
-
-def _sheet_row(cur, t, row, user):
-    """One sheet row on trip t -> a main usage row (+ extras under it). A row matched onto a distribution trip brings its customer."""
-    t = dict(t, brand_id=row.get('party_id') or t['brand_id'])
-    if not t['brand_id']:
-        return None
-    service = SERVICE.get(str(row.get('type') or '').strip().lower()) or t['service'] or ('inter' if t['kind'] == 'inter' else 'intra')
-    temp = TEMP.get(str(row.get('temperature') or '').strip().lower()) or t['temperature']
-    day = t['trip_date'].date() if hasattr(t['trip_date'], 'date') else t['trip_date']
-    item, book, book_note = book_price(cur, t['brand_id'], service, t['vehicle_type_id'], temp, t['from_location_id'],
-                                       t['to_location_id'], day, _num(t['est_km']))
-    sell, cost = _num(row.get('amount')), _num(row.get('cost'))
-    notes = []
-    for e in row.get('extras') or []:
-        if e.get('amount') not in (None, '') and _num(e['amount']) is None:
-            notes.append(str(e['amount']))                     # text typed in an amount cell
-    if row.get('status_text') and not re.search(r'complet', row['status_text'], re.I):   # not completed: say what the sheet said
-        notes.append(f"sheet status: {row['status_text']}")
-    main = _insert(cur, usage_date=day, party_id=t['brand_id'], item_id=item, qty=1, unit='TRIP', source_type='sheet_row',
-                   source_id=row.get('row'), trip_id=t['trip_id'],
-                   description=f"{row.get('from') or '?'} → {row.get('to') or '?'} (sheet row {row.get('row')})",
-                   sell_rate=sell, sell_amount=sell, rate_source='sheet' if sell is not None else 'none',
-                   book_amount=book, book_note=book_note, vendor_id=t['vendor_id'], vehicleid=t['trip_vehicle_id'],
-                   buy_rate=cost, buy_amount=cost, note='; '.join(notes) or None, created_by=user)
-    for e in row.get('extras') or []:
-        amt = _num(e.get('amount'))
-        if amt is None:
-            continue
-        name = str(e.get('name') or '').strip()
-        code = next((c for pat, c in SHEET_EXTRAS if name and re.search(pat, name, re.I)), None)
-        _insert(cur, usage_date=day, party_id=t['brand_id'], item_id=_addon(cur, code) if code else None, qty=1, unit=None,
-                parent_usage_id=main, source_type='sheet_row', source_id=row.get('row'), trip_id=t['trip_id'],
-                description=name or 'extra (no name in the sheet)', sell_rate=amt, sell_amount=amt, rate_source='sheet',
-                vendor_id=t['vendor_id'], created_by=user)
-    return main
 
 
 def _trip_board(cur, t, user):
@@ -231,7 +151,7 @@ def build_for_trip(cur, trip_id, user=None):
 def _build(cur, trip_id, user):
     t = _one(cur, """SELECT trip_id, trip_no, trip_date, kind, source, service, stage, status_id, brand_id, vehicle_type_id, temperature,
                             item_id, from_location_id, to_location_id, est_km, quote_line_id, quoted_rate, vendor_id, vendor_rate,
-                            trip_vehicle_id, ended_at, import_row, dup_status
+                            trip_vehicle_id, ended_at
                        FROM inventory.colo_trips WHERE trip_id = :t""", t=trip_id)
     if not t:
         return 0
@@ -239,26 +159,21 @@ def _build(cur, trip_id, user):
         if not t['brand_id']:
             return 0
         return 1 if t['stage'] == 'Ended' and _trip_board(cur, t, user) else 0
-    row = t['import_row'] or {}
-    rows = list(row.get('matched_rows') or [])                    # sheet rows matched onto this (distribution) trip
-    if t['source'] == 'sheet' and t['status_id'] != 90 and t['dup_status'] != 'open' and row.get('row'):
-        rows.append(row)
-    n = sum(1 for r in rows if _sheet_row(cur, t, r, user))
     if t['kind'] == 'distribution' and t['status_id'] != 90:
-        n += _distribution(cur, t, {r.get('party_id') for r in rows if r.get('party_id')}, user)
-    return n
+        return _distribution(cur, t, user)
+    return 0
 
 
-def _distribution(cur, t, sheet_parties, user):
+def _distribution(cur, t, user):
     """A distribution trip: one usage row per customer whose orders on it are delivered, priced per trip by vehicle size
-    (services/distribution_pricing.py); a customer billed by a matched trip-sheet row is not charged twice."""
+    (services/distribution_pricing.py)."""
     from services import distribution_pricing as dp
     trip = _one(cur, dp.TRIP_SQL, t=t['trip_id'])
     day = trip['trip_date'].date() if hasattr(trip['trip_date'], 'date') else trip['trip_date']
     tr = dp.truck(cur, t['trip_vehicle_id'], day)
     n = 0
     for c in dp.trip_customers(cur, t['trip_id']):
-        if not c['delivered'] or c['party_id'] in sheet_parties or not c['party_id']:
+        if not c['delivered'] or not c['party_id']:
             continue
         q = dp.quote(cur, c['party_id'], trip['city_id'], t['trip_vehicle_id'], day)
         src = {'included': 'agreement', 'agreement': 'agreement', 'rate_card': 'rate_card'}.get(q['basis'], 'none')
@@ -275,23 +190,6 @@ def _distribution(cur, t, sheet_parties, user):
 def build_distribution_trips(cur, since, user=None):
     """Rebuild usage of every distribution trip from `since` (syncs; a trip on an issued invoice / approved bill is left alone)."""
     cur.execute("""SELECT trip_id FROM inventory.colo_trips WHERE kind = 'distribution' AND trip_date >= %s ORDER BY trip_id""", (since,))
-    out = {'trips': 0, 'usage rows': 0, 'left alone (invoiced)': 0}
-    for (tid,) in cur.fetchall():
-        n = build_for_trip(cur, tid, user)
-        if n is None:
-            out['left alone (invoiced)'] += 1
-        elif n:
-            out['trips'] += 1
-            out['usage rows'] += n
-    return out
-
-
-def build_sheet_trips(cur, user=None):
-    """Rebuild usage of every trip carrying sheet rows (and drop it from sheet trips that no longer qualify)."""
-    cur.execute("""SELECT trip_id FROM inventory.colo_trips
-                    WHERE source = 'sheet' OR import_row ? 'matched_rows'
-                       OR trip_id IN (SELECT trip_id FROM inventory.usage WHERE source_type = 'sheet_row')
-                    ORDER BY trip_id""")
     out = {'trips': 0, 'usage rows': 0, 'left alone (invoiced)': 0}
     for (tid,) in cur.fetchall():
         n = build_for_trip(cur, tid, user)

@@ -64,8 +64,8 @@ CHECKS = [
     ('GET', '/orders/dropdown/warehouses'), ('GET', '/loadout/cities'), ('GET', '/loadout/warehouses'),
     ('GET', '/orders/secondary-orders?per_page=50'), ('GET', '/primary-orders/primary-orders'),
     ('GET', '/orders/trip-planning/pending-orders?city_id=4'), ('GET', '/orders/trip-planning/available-vehicles?city_id=4'),
-    ('GET', '/trips'), ('GET', '/planning/rules'), ('GET', '/loadout/warehouse-orders'),
-    ('GET', '/trips?kind=distribution'), ('POST', '/trips/plan-charges', {'date': '2026-12-07', 'vehicles': {}}),
+    ('GET', '/planning/rules'), ('GET', '/loadout/warehouse-orders'),
+    ('POST', '/trips/plan-charges', {'date': '2026-12-07', 'vehicles': {}}),
     # Admin Operations and contracting v2
     ('GET', '/admin/options'), ('GET', '/admin/t/customers'), ('GET', '/admin/t/contacts'), ('GET', '/admin/fleet/vehicles'),
     ('GET', '/admin/fleet/registrations'), ('GET', '/admin/fleet/vendors'), ('GET', '/admin/catalogue/items'), ('GET', '/admin/catalogue/rate-card'),

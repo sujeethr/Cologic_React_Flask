@@ -27,7 +27,6 @@ def main():
                          user=os.environ['DB_USER'], password=os.environ['DB_PASSWORD'])
     try:
         cur = c.cursor()
-        print('Sheet trips:', usage.build_sheet_trips(cur, 'build_usage tool'))
         cur.execute("SELECT trip_id FROM inventory.colo_trips WHERE stage = 'Ended'")
         tb = [usage.build_for_trip(cur, t, 'build_usage tool') for (t,) in cur.fetchall()]
         print(f'Trip Board trips: {len(tb)}')

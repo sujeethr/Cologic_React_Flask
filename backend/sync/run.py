@@ -1,6 +1,6 @@
 """Run a sync from the command line (backend/): dry run by default, --apply commits; real runs go into inventory.sync_history.
 
-  venv\\Scripts\\python.exe -X utf8 -m sync.run trips [--apply] [--file sheet.xlsx] [--sheet-id ID]   trips from the Google Sheet
+  venv\\Scripts\\python.exe -X utf8 -m sync.run trips [--fresh] [--apply] [--file sheet.xlsx] [--sheet-id ID]   trips from the Google Sheet, replayed on the Trip Board
   venv\\Scripts\\python.exe -X utf8 -m sync.run catchup --from 2026-12-20 [--apply]   orders / stock from live = live's state
   venv\\Scripts\\python.exe -X utf8 -m sync.run replay --from 2026-12-20 [--to 2026-12-21] [--apply]   live's orders as practice
   venv\\Scripts\\python.exe -X utf8 -m sync.run etl [--apply]      master-data corrections (sync/master_etl.py) on their own
@@ -70,6 +70,7 @@ def main(argv=None):
     ap.add_argument('--sheet-id', help='Google Sheet id (default TRIP_SHEET_ID in .env)')
     ap.add_argument('--tab', default='AdHoc')
     ap.add_argument('--apply', action='store_true', help='commit (default: dry run, rolled back)')
+    ap.add_argument('--fresh', action='store_true', help='trips: remove every sheet trip first and replay the whole sheet')
     a = ap.parse_args(argv)
     sys.path.insert(0, HERE)
 
@@ -81,23 +82,16 @@ def main(argv=None):
         return 0
 
     if a.what == 'trips':
-        from sync import trip_sheet
+        from sync import trip_board, trip_sheet
         path = a.file or trip_sheet.fetch(a.sheet_id)
         rows = trip_sheet.read_sheet(path, a.tab)
-        conn = local_conn()
-        try:
-            rep = trip_sheet.sync_rows(conn.cursor(), rows, f'Google Sheet {date.today():%d %b %Y}')
-            rep['touched'] = len(rep['touched'])
-            show(rep)
-            if a.apply:
-                conn.commit()
-                record('trip_sheet', summary=rep)
-                print('COMMITTED')
-            else:
-                conn.rollback()
-                print('dry run: rolled back (add --apply to commit)')
-        finally:
-            conn.close()
+        rep = trip_board.run(rows, f'Google Sheet {date.today():%d %b %Y}', apply=a.apply, fresh=a.fresh)
+        show(rep)
+        if a.apply:
+            record('trip_sheet', summary=rep)
+            print('COMMITTED')
+        else:
+            print('dry run: rolled back (add --apply to commit)')
         return 0
 
     if a.what == 'etl':

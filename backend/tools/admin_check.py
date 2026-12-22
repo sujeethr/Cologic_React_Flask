@@ -242,7 +242,7 @@ def agmt(call):
 
 def usage(call):
     summ = call('get', '/usage/summary?month=2026-12')
-    assert summ and sum(x['trips'] for x in summ) >= 211, summ[:2]
+    assert summ and sum(x['trips'] for x in summ) >= 200, summ[:2]
     rows_ = call('get', '/usage?month=2026-12')
     assert len(rows_) == sum(x['trips'] for x in summ) and all('extras' in r for r in rows_)
     assert any(r['extras'] for r in rows_), 'sheet extras under their trip'
@@ -267,7 +267,7 @@ def invoicing(call):
              SELECT make_date(2026, 12, :d), 'T', :p, item_id, 1, 'TRIP', 'manual', line_id, 52500, 52500, 'agreement', 'check trip'
                FROM inventory.agreement_lines WHERE line_id = :l""", d=dday * 2, p=c9[1], l=c9[0])
     out = call('post', '/invoicing/build', {'month': '2026-12'})
-    assert out['invoices'] >= 29 and out['usage rows'] >= 228, out
+    assert out['invoices'] >= 25 and out['usage rows'] >= 200, out
     invs = call('get', '/invoicing/invoices?month=2026-12')
     th35 = [i for i in invs if i['agreement_code'] == 'TH035']
     assert len(th35) == 3 and [i['period_to'] for i in th35] == ['2026-12-10', '2026-12-20', '2026-12-31'], th35
