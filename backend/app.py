@@ -30,7 +30,6 @@ app.config['SQLALCHEMY_DATABASE_URI'] = (
     f"{os.getenv('DB_NAME', 'cologictest')}"
 )
 
-print(app.config['SQLALCHEMY_DATABASE_URI'])
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
 
 # Database connection settings for better error handling
